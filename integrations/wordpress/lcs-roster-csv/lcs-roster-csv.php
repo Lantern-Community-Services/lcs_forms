@@ -2,7 +2,7 @@
 /**
  * Plugin Name: LCS Roster CSV (Lantern Forms)
  * Description: Builds a tenant CSV from the Lantern Forms roster (lcsforms.lanterncommunity.org) every 10 minutes and points chosen Gravity Forms at it instead of the Excel-fed Tenant_List.csv.
- * Version:     1.0.0
+ * Version:     1.1.0
  * Author:      Collin Falkowski
  * Requires PHP: 7.4
  *
@@ -14,14 +14,23 @@
  *    Property is the site's legal-entity name ("Amber Hall LP", "Mi Casa HDFC"),
  *    because that is what the Basic Info fields, form 35's picker and every
  *    downstream Power Automate flow key on.
- * 2. For the forms listed in settings only, any field markup that names
- *    Tenant_List.csv is rewritten to the new file as the form renders. That covers
- *    the Basic Info fields' data-csv-url and form 35's hard-coded FILE_NAME, with
- *    no change to either. Every other form keeps reading the Excel CSV.
+ * 2. Resident rosters are never served as plain files. A .htaccess block in
+ *    uploads/CSVs denies every Tenant_List* file (rewritten on each sync), and
+ *    forms read the roster from admin-ajax.php?action=lcs_roster_csv&form=<id>
+ *    instead. As a form renders, any markup that points at Tenant_List.csv or
+ *    Tenant_List_LanternForms.csv is rewritten to that address: the Basic Info
+ *    fields' data-csv-url, CSV Dropdown fields, and the scripts in forms 26 and
+ *    35 that join '/wp-content/uploads/CSVs' and a file name.
+ * 3. The endpoint picks the file per form (the Lantern Forms roster for the forms
+ *    listed in settings, the Excel-fed Tenant_List.csv for the rest) and sends
+ *    only what that form uses: site names alone to a form with no tenant or room
+ *    field, and the High Acuity column only to a form whose own code reads it.
+ *    A form behind a password (Lantern Gravity Forms Password) or a sign-in gets
+ *    resident names only after the visitor has unlocked or signed in.
  *
  * Safety: a sync that fails part-way, or that would shrink the roster by more
  * than half, leaves the last good file in place. Until a first good sync has
- * written the file, nothing is redirected.
+ * written the file, every form is served the Excel-fed file.
  *
  * Settings: Tools → Lantern roster CSV. REST (admins only): GET lcs-roster-csv/v1/status,
  * POST lcs-roster-csv/v1/sync, POST lcs-roster-csv/v1/config.
@@ -31,12 +40,14 @@ if ( ! defined( 'ABSPATH' ) ) {
 	exit;
 }
 
-define( 'LCS_ROSTER_CSV_VERSION', '1.0.0' );
+define( 'LCS_ROSTER_CSV_VERSION', '1.1.0' );
 define( 'LCS_ROSTER_CSV_OPTION', 'lcs_roster_csv_settings' );
 define( 'LCS_ROSTER_CSV_STATUS', 'lcs_roster_csv_status' );
 define( 'LCS_ROSTER_CSV_HOOK', 'lcs_roster_csv_sync' );
 define( 'LCS_ROSTER_CSV_OLD_FILE', 'Tenant_List.csv' );
 define( 'LCS_ROSTER_CSV_FILE', 'Tenant_List_LanternForms.csv' );
+define( 'LCS_ROSTER_CSV_AJAX', 'lcs_roster_csv' );
+define( 'LCS_ROSTER_CSV_MARKER', 'LCS Roster CSV' );
 
 /**
  * Legal-entity name per Lantern Forms site code. The roster:read API does not
@@ -135,6 +146,45 @@ function lcs_roster_csv_paths() {
 	);
 }
 
+// ── Keep the files themselves off the web ────────────────────────────────
+
+/** The .htaccess lines that deny every Tenant_List* file in uploads/CSVs. */
+function lcs_roster_csv_htaccess_lines() {
+	return array(
+		'# Resident rosters are only handed out by admin-ajax.php?action=' . LCS_ROSTER_CSV_AJAX . '.',
+		'<FilesMatch "(?i)^tenant_list">',
+		'<IfModule mod_authz_core.c>',
+		'Require all denied',
+		'</IfModule>',
+		'<IfModule !mod_authz_core.c>',
+		'Order allow,deny',
+		'Deny from all',
+		'</IfModule>',
+		'</FilesMatch>',
+	);
+}
+
+/**
+ * Write (or repair) the deny block in uploads/CSVs/.htaccess. Runs on every
+ * sync, so a deleted or edited block comes back within 10 minutes. Anything
+ * else in the file is left alone.
+ * @return bool whether the block is in place
+ */
+function lcs_roster_csv_protect_dir( $dir ) {
+	if ( ! wp_mkdir_p( $dir ) ) {
+		return false;
+	}
+	if ( ! function_exists( 'insert_with_markers' ) ) {
+		require_once ABSPATH . 'wp-admin/includes/misc.php';
+	}
+	return (bool) insert_with_markers( trailingslashit( $dir ) . '.htaccess', LCS_ROSTER_CSV_MARKER, lcs_roster_csv_htaccess_lines() );
+}
+
+function lcs_roster_csv_is_protected( $dir ) {
+	$file = trailingslashit( $dir ) . '.htaccess';
+	return is_readable( $file ) && false !== strpos( (string) file_get_contents( $file ), 'BEGIN ' . LCS_ROSTER_CSV_MARKER );
+}
+
 // ── Sync ─────────────────────────────────────────────────────────────────
 
 function lcs_roster_csv_get( $path ) {
@@ -192,6 +242,9 @@ function lcs_roster_csv_sync( $force = false ) {
 		'error' => null,
 	);
 	$prev = get_option( LCS_ROSTER_CSV_STATUS, array() );
+
+	// First, before anything can fail: keep both roster files off the web.
+	lcs_roster_csv_protect_dir( $paths['dir'] );
 
 	$fail = function ( $msg ) use ( &$status, $prev ) {
 		$status['error'] = $msg;
@@ -322,8 +375,9 @@ register_deactivation_hook(
 	}
 );
 
-// ── Point the chosen forms at the new file ───────────────────────────────
+// ── Serve the roster to forms ────────────────────────────────────────────
 
+/** Whether this form reads the Lantern Forms roster (else the Excel-fed file). */
 function lcs_roster_csv_redirect_active_for( $form_id ) {
 	static $ready = null;
 	$s = lcs_roster_csv_settings();
@@ -337,16 +391,208 @@ function lcs_roster_csv_redirect_active_for( $form_id ) {
 	return $ready;
 }
 
+/** The address a form reads its roster from. */
+function lcs_roster_csv_endpoint( $form_id ) {
+	return set_url_scheme( admin_url( 'admin-ajax.php' ) ) . '?action=' . LCS_ROSTER_CSV_AJAX . '&form=' . (int) $form_id;
+}
+
+/**
+ * What a form needs from the roster, worked out from the form itself, or null
+ * if it does not use the roster at all.
+ *   names  – it shows residents: a Tenant/Client Name or Room Number field, or
+ *            its own code reads Tenant_List (forms 26, 35, 42).
+ *   acuity – its own code reads the High Acuity column (form 26).
+ * A form with only a Site Location field gets site names and nothing else.
+ */
+function lcs_roster_csv_form_profile( $form ) {
+	if ( ! is_array( $form ) || empty( $form['id'] ) ) {
+		return null;
+	}
+	$sites = false;
+	$names = false;
+	foreach ( (array) ( $form['fields'] ?? array() ) as $field ) {
+		$type = is_object( $field ) ? (string) $field->type : (string) ( $field['type'] ?? '' );
+		if ( 'basic_info_site_location' === $type ) {
+			$sites = true;
+		} elseif ( 'basic_info_tenant_client_name' === $type || 'basic_info_room_number' === $type ) {
+			$names = true;
+		}
+	}
+	$json = (string) wp_json_encode( $form );
+	if ( false !== stripos( $json, 'Tenant_List' ) ) {
+		$names = true;
+	}
+	if ( ! $sites && ! $names ) {
+		return null;
+	}
+	return array(
+		'names'  => $names,
+		'acuity' => $names && false !== stripos( $json, 'acuity' ),
+	);
+}
+
+/**
+ * Whether the current request may read this form's slice of the roster.
+ * Site names are not private, so a site-only form always may (that also keeps
+ * the Metro Card and OMNY pickers working behind their password popup).
+ */
+function lcs_roster_csv_may_read( array $form, array $profile ) {
+	if ( current_user_can( 'manage_options' ) || current_user_can( 'gform_full_access' ) || current_user_can( 'gravityforms_edit_forms' ) ) {
+		return true;
+	}
+	if ( ( isset( $form['is_active'] ) && empty( $form['is_active'] ) ) || ! empty( $form['is_trash'] ) ) {
+		return false;
+	}
+	if ( empty( $profile['names'] ) ) {
+		return true;
+	}
+	if ( ! empty( $form['requireLogin'] ) && ! is_user_logged_in() ) {
+		return false;
+	}
+	if ( class_exists( 'Lantern_GF_Password' ) && method_exists( 'Lantern_GF_Password', 'get_form_config' ) ) {
+		$gate = Lantern_GF_Password::get_form_config( $form );
+		if ( ! empty( $gate ) && ! Lantern_GF_Password::has_valid_unlock( (int) $form['id'] ) ) {
+			return false;
+		}
+	}
+	return true;
+}
+
+/**
+ * Read a roster file and keep only what the profile allows.
+ * @return string|null CSV text, or null if the file can't be read.
+ */
+function lcs_roster_csv_render( $file, array $profile ) {
+	if ( ! is_readable( $file ) ) {
+		return null;
+	}
+	$fh = fopen( $file, 'rb' );
+	if ( ! $fh ) {
+		return null;
+	}
+	$head = fgetcsv( $fh, 0, ',', '"', '' );
+	if ( ! is_array( $head ) || array( null ) === $head ) {
+		fclose( $fh );
+		return null;
+	}
+	$head[0] = preg_replace( '/^\xEF\xBB\xBF/', '', (string) $head[0] );
+
+	$keep = array();
+	if ( empty( $profile['names'] ) ) {
+		// Site names only: the first column the Basic Info script reads as the location.
+		$site_headers = array( 'property', 'location', 'site', 'hall', 'building', 'location name', 'hall name', 'campus' );
+		foreach ( $head as $i => $h ) {
+			if ( in_array( strtolower( trim( (string) $h ) ), $site_headers, true ) ) {
+				$keep[] = $i;
+				break;
+			}
+		}
+		if ( ! $keep ) {
+			$keep[] = 0;
+		}
+	} else {
+		foreach ( $head as $i => $h ) {
+			if ( empty( $profile['acuity'] ) && false !== stripos( (string) $h, 'acuity' ) ) {
+				continue;
+			}
+			$keep[] = $i;
+		}
+	}
+
+	$pick = function ( array $row ) use ( $keep ) {
+		$out = array();
+		foreach ( $keep as $i ) {
+			$out[] = isset( $row[ $i ] ) ? trim( (string) $row[ $i ] ) : '';
+		}
+		return $out;
+	};
+
+	$csv  = lcs_roster_csv_line( $pick( $head ) );
+	$seen = array();
+	while ( false !== ( $row = fgetcsv( $fh, 0, ',', '"', '' ) ) ) {
+		if ( array( null ) === $row ) {
+			continue; // blank line
+		}
+		$cells = $pick( $row );
+		if ( '' === implode( '', $cells ) ) {
+			continue;
+		}
+		if ( empty( $profile['names'] ) ) {
+			$key = strtolower( implode( "\x1f", $cells ) );
+			if ( isset( $seen[ $key ] ) ) {
+				continue;
+			}
+			$seen[ $key ] = true;
+		}
+		$csv .= lcs_roster_csv_line( $cells );
+	}
+	fclose( $fh );
+	return $csv;
+}
+
+/** admin-ajax.php?action=lcs_roster_csv&form=<id> — the only way a form reads the roster. */
+function lcs_roster_csv_serve() {
+	$form_id = isset( $_GET['form'] ) ? absint( wp_unslash( $_GET['form'] ) ) : 0;
+	$form    = ( $form_id && class_exists( 'GFAPI' ) ) ? GFAPI::get_form( $form_id ) : false;
+	$profile = is_array( $form ) ? lcs_roster_csv_form_profile( $form ) : null;
+
+	nocache_headers();
+	header( 'X-Robots-Tag: noindex, nofollow', true );
+	header( 'X-Content-Type-Options: nosniff', true );
+
+	if ( ! $profile || ! lcs_roster_csv_may_read( $form, $profile ) ) {
+		status_header( 403 );
+		header( 'Content-Type: text/plain; charset=utf-8', true );
+		echo 'Not allowed.';
+		exit;
+	}
+
+	$paths = lcs_roster_csv_paths();
+	$csv   = lcs_roster_csv_render( lcs_roster_csv_redirect_active_for( $form_id ) ? $paths['file'] : $paths['old'], $profile );
+	if ( null === $csv ) {
+		status_header( 503 );
+		header( 'Content-Type: text/plain; charset=utf-8', true );
+		echo 'The roster is not available right now.';
+		exit;
+	}
+
+	status_header( 200 );
+	header( 'Content-Type: text/csv; charset=utf-8', true );
+	echo $csv; // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped -- CSV, not HTML.
+	exit;
+}
+add_action( 'wp_ajax_' . LCS_ROSTER_CSV_AJAX, 'lcs_roster_csv_serve' );
+add_action( 'wp_ajax_nopriv_' . LCS_ROSTER_CSV_AJAX, 'lcs_roster_csv_serve' );
+
+/**
+ * Point a field's markup at the endpoint instead of the file.
+ *  - Whole URLs (Basic Info and CSV Dropdown data-csv-url) are swapped outright.
+ *  - Scripts that join a folder and a file name (forms 26 and 35:
+ *    CSV_DIR '/wp-content/uploads/CSVs' + '/' + 'Tenant_List.csv' + '?t=…')
+ *    get the endpoint as their folder; the file name and cache-buster land in
+ *    a "file" parameter the endpoint ignores.
+ */
+function lcs_roster_csv_rewrite_markup( $content, $form_id ) {
+	$url     = lcs_roster_csv_endpoint( $form_id );
+	$content = preg_replace(
+		'#(?:https?:)?//[^\s"\'<>]+?/wp-content/uploads/CSVs/Tenant_List(?:_LanternForms)?\.csv#i',
+		$url,
+		$content
+	);
+	if ( preg_match( '#[\'"`]Tenant_List(?:_LanternForms)?\.csv[\'"`]#i', $content ) ) {
+		$dir     = wp_parse_url( $url, PHP_URL_PATH ) . '?action=' . LCS_ROSTER_CSV_AJAX . '&form=' . (int) $form_id . '&file=';
+		$content = preg_replace( '#([\'"`])/wp-content/uploads/CSVs/?\1#', '${1}' . $dir . '${1}', $content );
+	}
+	return $content;
+}
+
 add_filter(
 	'gform_field_content',
 	function ( $content, $field, $value, $entry_id, $form_id ) {
-		if ( ! is_string( $content ) || false === strpos( $content, LCS_ROSTER_CSV_OLD_FILE ) ) {
+		if ( ! is_string( $content ) || false === stripos( $content, 'Tenant_List' ) ) {
 			return $content;
 		}
-		if ( ! lcs_roster_csv_redirect_active_for( $form_id ) ) {
-			return $content;
-		}
-		return str_replace( LCS_ROSTER_CSV_OLD_FILE, LCS_ROSTER_CSV_FILE, $content );
+		return lcs_roster_csv_rewrite_markup( $content, (int) $form_id );
 	},
 	20,
 	5
@@ -364,7 +610,8 @@ function lcs_roster_csv_public_status() {
 		'api_key_set'  => '' !== $s['api_key'],
 		'form_ids'     => array_map( 'intval', (array) $s['form_ids'] ),
 		'enabled'      => (bool) $s['enabled'],
-		'file_url'     => $paths['url'],
+		'endpoint'     => set_url_scheme( admin_url( 'admin-ajax.php' ) ) . '?action=' . LCS_ROSTER_CSV_AJAX . '&form=<id>',
+		'protected'    => lcs_roster_csv_is_protected( $paths['dir'] ),
 		'file_exists'  => is_readable( $paths['file'] ),
 		'file_rows'    => lcs_roster_csv_count_rows( $paths['file'] ),
 		'file_mtime'   => is_readable( $paths['file'] ) ? gmdate( 'c', filemtime( $paths['file'] ) ) : null,
@@ -459,7 +706,8 @@ function lcs_roster_csv_render_page() {
 	?>
 	<div class="wrap">
 		<h1>Lantern roster CSV</h1>
-		<p>Builds <code><?php echo esc_html( LCS_ROSTER_CSV_FILE ); ?></code> from the Lantern Forms roster every 10 minutes. The forms listed below read it instead of the Excel-fed <code><?php echo esc_html( LCS_ROSTER_CSV_OLD_FILE ); ?></code>; every other form is unchanged.</p>
+		<p>Builds <code><?php echo esc_html( LCS_ROSTER_CSV_FILE ); ?></code> from the Lantern Forms roster every 10 minutes. The forms listed below read it instead of the Excel-fed <code><?php echo esc_html( LCS_ROSTER_CSV_OLD_FILE ); ?></code>; every other form keeps the Excel list.</p>
+		<p>Neither file can be downloaded by its address. Forms read the roster through <code>admin-ajax.php?action=<?php echo esc_html( LCS_ROSTER_CSV_AJAX ); ?>&amp;form=&lt;id&gt;</code>, which sends each form only the columns it uses and respects a form's password or sign-in.</p>
 		<?php if ( 'saved' === $msg ) : ?>
 			<div class="notice notice-success"><p>Settings saved.</p></div>
 		<?php elseif ( 'synced' === $msg ) : ?>
@@ -510,7 +758,7 @@ function lcs_roster_csv_render_page() {
 				<tr><td>Last good</td><td><?php echo esc_html( $last['last_ok_at'] ?? '—' ); ?></td></tr>
 				<tr><td>Residents in file</td><td><?php echo (int) $st['file_rows']; ?></td></tr>
 				<tr><td>Next run</td><td><?php echo esc_html( $st['next_run'] ?? '—' ); ?></td></tr>
-				<tr><td>File</td><td><a href="<?php echo esc_url( $st['file_url'] ); ?>" target="_blank" rel="noopener"><?php echo esc_html( LCS_ROSTER_CSV_FILE ); ?></a></td></tr>
+				<tr><td>File links blocked</td><td><?php echo $st['protected'] ? '✅ Yes (uploads/CSVs/.htaccess)' : '❌ No — the next sync writes the block'; ?></td></tr>
 			</tbody>
 		</table>
 		<?php if ( ! empty( $last['sites'] ) && is_array( $last['sites'] ) ) : ?>
