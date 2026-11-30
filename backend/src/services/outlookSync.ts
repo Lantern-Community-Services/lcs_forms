@@ -5,6 +5,7 @@ import { roleFor } from "./permissions.js";
 import { NoGraphToken, graphAccessTokenFor, graphTokensEnabled, useTokensForTests, withGraphToken } from "./graphTokens.js";
 import { graphToken as appGraphToken } from "./mailer.js";
 import { addDays, toGraphRecurrence, type Recurrence } from "../calendar/recurrence.js";
+import { isStaffDomain } from "../auth/entra.js";
 
 /**
  * The calendar in people's own Outlook.
@@ -286,8 +287,14 @@ const saveCopy = (eventId: string, userId: string, data: { mailbox: string; outl
 const toTrash = (ownerId: string, meeting: boolean, outlookEventId: string, title: string) =>
   prisma.calendarOutlookTrash.create({ data: { ownerId, meeting, outlookEventId, title } });
 
-/** A mailbox that isn't in this organization (a partner account): Graph has nowhere to write. */
-const noMailbox = (e: unknown) => e instanceof GraphError && (e.status === 404 || /MailboxNotEnabled|InvalidUser|not found/i.test(e.message));
+/**
+ * A mailbox that isn't in this organization (a partner account): Graph has nowhere to write.
+ * A partner signed in as a guest (e.g. aretenyc.com) has no mailbox in this tenant, and Graph
+ * answers them 401 rather than 404; on a Lantern address a 401 stays a real failure.
+ */
+const noMailbox = (e: unknown, email: string) =>
+  e instanceof GraphError &&
+  (e.status === 404 || /MailboxNotEnabled|InvalidUser|not found/i.test(e.message) || (e.status === 401 && !isStaffDomain(email)));
 
 /**
  * Bring one event in line with Outlook. People who want it as an invite are
@@ -392,6 +399,12 @@ export async function syncEvent(id: string): Promise<void> {
   const { attendees: _attendees, ...withoutPeople } = meeting;
   const coreHash = needMeeting ? sha1({ organizerId, meeting: withoutPeople, body, exceptions }) : "none";
   const hash = `${meetingHash}|${sha1({ meetingHash, quietKey, fallback: [...fallback], category: ev.category?.name, exceptions, body })}|${coreHash}`;
+  // Saved when the meeting went out as it should but something else needs another go (a quiet copy failed,
+  // someone turned out to need the invite instead): the meeting's own fingerprints stay, so the next run
+  // leaves the meeting alone, and the middle never matches, so the run isn't skipped as unchanged.
+  // Clearing the whole hash instead would send the meeting again on every run, and Exchange emails
+  // every invitee an "updated" invite each time.
+  const retryHash = `${meetingHash}|retry|${coreHash}`;
   const [sentMeetingHash, , sentCoreHash] = (ev.outlookHash ?? "").split("|");
 
   // Unchanged: nothing to send. One still missing the Teams link it asked for is
@@ -413,13 +426,17 @@ export async function syncEvent(id: string): Promise<void> {
   const problems: string[] = [];
   type Created = { id: string; onlineMeeting?: { joinUrl?: string } | null };
   const retryTeams = ev.teamsMeeting && !joinUrl;
+  // Whether Outlook now has the meeting it should (or none, when nobody wants the invite).
+  let meetingInLine = true;
   if (needMeeting && stuck) {
+    meetingInLine = false;
     problems.push(`It was sent from ${await nameOf(organizerId)}'s Outlook, and they've signed out of Lantern Forms, so changes can't reach it. They can sign in again, or anyone who can edit the event can save it to send it from their own Outlook.`);
   } else if (needMeeting && !organizerId) {
+    meetingInLine = false;
     const who = senders.length ? await nameOf(senders[0]) : "Whoever changes it next";
     problems.push(`Not sent: invites go out from the Outlook of the person who changed the event, and ${who} hasn't signed in to Lantern Forms with Microsoft (or has signed out).`);
-  } else if (needMeeting && outlookId && meetingHash === sentMeetingHash && !retryTeams) {
-    // The meeting is as sent: leave it (and its invitees' inboxes) alone.
+  } else if (needMeeting && outlookId && meetingHash === sentMeetingHash && !(retryTeams && (await teamsAvailable(organizerId!)))) {
+    // The meeting is as sent (and a missing Teams link can't be had yet): leave it (and its invitees' inboxes) alone.
   } else if (needMeeting) {
     const sender = organizerId!;
     const create = async () => {
@@ -502,7 +519,7 @@ export async function syncEvent(id: string): Promise<void> {
         waiting++;
         continue;
       }
-      if (!row?.outlookEventId && noMailbox(e)) {
+      if (!row?.outlookEventId && noMailbox(e, p.email)) {
         // No mailbox here to write into (a partner account): they get the invite instead.
         await saveCopy(id, p.userId, { mailbox: p.email, outlookEventId: null, fallbackInvite: true, error: "No mailbox in this organization; sent as an invite." });
         newFallback = true;
@@ -528,20 +545,24 @@ export async function syncEvent(id: string): Promise<void> {
   }
 
   if (newFallback) {
-    // Someone turned out to have no mailbox here: go round again so they're invited.
-    await prisma.calendarEvent.update({ where: { id }, data: { outlookDirty: true, outlookHash: null } });
+    // Someone turned out to have no mailbox here: go round again so they're invited
+    // (just them: the rest of the meeting is as sent, so only its attendees change).
+    await prisma.calendarEvent.update({ where: { id }, data: { outlookDirty: true, outlookHash: meetingInLine ? retryHash : null } });
     kick(1_000);
     return;
   }
   if (problems.length) {
-    await done(id, { outlookError: problems.length === 1 ? problems[0] : `${problems.length} problems. First: ${problems[0]}`, outlookHash: null });
+    // The failed copies are tried again at the next run; the meeting isn't sent again unless it changed.
+    await done(id, { outlookError: problems.length === 1 ? problems[0] : `${problems.length} problems. First: ${problems[0]}`, outlookHash: meetingInLine ? retryHash : null });
     return;
   }
   if (needMeeting && ev.teamsMeeting && !joinUrl) {
     // Exchange takes the request and quietly leaves the Teams link off when the
-    // organizer can't host Teams meetings. Say so, and leave no hash, so the next
-    // re-check (or "send now") asks again once Teams works for that account.
-    await done(id, { outlookError: await teamsMissing(organizerId), outlookHash: null });
+    // organizer can't host Teams meetings. Say so. The next re-check (or "send now")
+    // asks Exchange whether Teams works for that account now, and only then sends it
+    // again (the unchanged check at the top); re-sending before that would only mail
+    // every attendee a pointless "updated" notice.
+    await done(id, { outlookError: await teamsMissing(organizerId), outlookHash: hash });
     return;
   }
   // Copies waiting on someone's sign-in aren't a fault; the hash notes who could be written to.
