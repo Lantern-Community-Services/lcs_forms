@@ -3,7 +3,7 @@ import { prisma } from "../prisma.js";
 import type { CurrentUser } from "../auth/middleware.js";
 import { caseManagementEnabled } from "../services/settings.js";
 import { displayName } from "../services/roster.js";
-import { SCHEDULE, day, settleTask, todayNY, ymd } from "../services/checklist.js";
+import { SCHEDULE, day, listTasks, settleTask, todayNY, ymd } from "../services/checklist.js";
 import { lastContacts, unassigned } from "../services/caseload.js";
 import { caseLeadChoices, fieldWords, saveProfile } from "../services/clientProfile.js";
 import { audit, type Actor } from "../services/audit.js";
@@ -11,7 +11,9 @@ import { HttpError } from "../http.js";
 import { listApplicants } from "../services/applicants.js";
 import { isSignerOn, parseSigned, signableSignOffs, type SignerCache } from "../services/signOff.js";
 import { readDoc } from "../forms/service.js";
+import { docForEntry } from "../forms/entries.js";
 import type { FormDoc, Values } from "../forms/engine.js";
+import type { TimelineEntry, TimelineItem } from "../services/clientTimeline.js";
 
 /**
  * Case management for code forms (ctx.caseload.*): what the Caseload screen,
@@ -24,6 +26,12 @@ import type { FormDoc, Values } from "../forms/engine.js";
  *   their exit assessment is open), with case lead, move-in, away, open
  *   checklist and last Contact Form. Like Caseload: client information
  *   (clients.view) or roster management (roster.archive).
+ * - tenant: one resident there, as residents gives each one, with their whole
+ *   checklist (done and not needed too), for a client's own dashboard. Same people.
+ * - timeline: one resident's Timeline, as their roster page shows it
+ *   (services/clientTimeline.ts), with the sign-offs each waiting entry can be
+ *   signed on now. Like that page: client information (clients.view), the
+ *   resident at any of the person's sites.
  * - leads: who leads someone there, for a "Case lead" filter. Same people.
  * - applicants: the open pipeline. Like Applicants: roster.edit or clients.view.
  * - signOffs: entries waiting for this person's signature (they're asked, or
@@ -88,6 +96,53 @@ function leadFilter(user: CurrentUser, lead: unknown): string | null {
 }
 
 const FORMS_BY_KEY = new Map(SCHEDULE.map((s) => [s.key, s.forms]));
+/** Where each kind of item is in the checklist, for items due the same day (Initial Assessment before Face Sheet). */
+const SCHEDULE_ORDER = new Map(SCHEDULE.map((s, i) => [s.key, i]));
+
+/** What residents() and tenant() read of each resident. */
+const RESIDENT_SELECT = {
+  id: true, firstName: true, lastName: true, preferredName: true, unit: true, siteId: true, status: true, movedIn: true,
+  moveInDate: true, moveOutDate: true, awaySince: true, awayReason: true, highAcuity: true,
+  profile: { select: { caseLeadId: true } },
+  // Their stay now: the day they moved into the unit they live in.
+  stays: { where: { endKind: null }, orderBy: { moveInDate: "desc" }, take: 1, select: { moveInDate: true } },
+} satisfies Prisma.TenantSelect;
+type ResidentRow = Prisma.TenantGetPayload<{ select: typeof RESIDENT_SELECT }>;
+type OpenTask = { key: string; label: string; dueOn: string };
+
+/**
+ * Residents as residents() and tenant() give each one: case lead, move-in, away, their open checklist
+ * (tasksBy, soonest first) and their last Contact Form. codeOf: each site's code, by id.
+ */
+async function residentsOut(rows: ResidentRow[], tasksBy: Map<string, OpenTask[]>, codeOf: Map<string, string>) {
+  const leadIds = [...new Set(rows.map((t) => t.profile?.caseLeadId).filter((x): x is string => Boolean(x)))];
+  const [contacts, leads] = await Promise.all([
+    lastContacts(rows.map((t) => t.id)),
+    leadIds.length ? prisma.user.findMany({ where: { id: { in: leadIds } }, select: { id: true, name: true } }) : Promise.resolve([]),
+  ]);
+  const leadName = new Map(leads.map((l) => [l.id, l.name]));
+  return rows.map((t) => {
+    const living = t.status === "active" && t.movedIn;
+    const movedInOn = t.stays[0]?.moveInDate ?? (t.movedIn ? t.moveInDate : null);
+    const lead = t.profile?.caseLeadId ?? null;
+    const c = contacts.get(t.id);
+    return {
+      id: t.id,
+      name: displayName(t),
+      unit: t.unit,
+      site: codeOf.get(t.siteId) ?? "",
+      caseLead: lead ? { id: lead, name: leadName.get(lead) ?? "" } : null,
+      movedInOn: movedInOn ? ymd(movedInOn) : null,
+      /** They've left (in residents(), only their open exit assessment keeps them on the list). */
+      movedOutOn: living ? null : t.moveOutDate ? ymd(t.moveOutDate) : null,
+      living,
+      away: t.awaySince ? { since: ymd(t.awaySince), reason: t.awayReason } : null,
+      highAcuity: t.highAcuity,
+      tasks: tasksBy.get(t.id) ?? [],
+      lastContact: c ? { at: c.at, byName: c.byName, entryId: c.entryId } : null,
+    };
+  });
+}
 
 export async function caseloadResidents(user0: CurrentUser | null, args: { sites?: unknown; lead?: unknown }) {
   const user = await requireCaseManagement(user0, "The caseload");
@@ -99,16 +154,8 @@ export async function caseloadResidents(user0: CurrentUser | null, args: { sites
   const leadId = leadFilter(user, args?.lead);
   const byLead: Prisma.TenantWhereInput = leadId ? { profile: { is: { caseLeadId: leadId } } } : {};
 
-  const tenantSelect = {
-    id: true, firstName: true, lastName: true, preferredName: true, unit: true, siteId: true, status: true, movedIn: true,
-    moveInDate: true, moveOutDate: true, awaySince: true, awayReason: true, highAcuity: true,
-    profile: { select: { caseLeadId: true } },
-    // Their stay now: the day they moved into the unit they live in.
-    stays: { where: { endKind: null }, orderBy: { moveInDate: "desc" }, take: 1, select: { moveInDate: true } },
-  } satisfies Prisma.TenantSelect;
-
   const [living, tasks] = await Promise.all([
-    prisma.tenant.findMany({ where: { siteId: { in: siteIds }, status: "active", movedIn: true, ...byLead }, select: tenantSelect, take: RESIDENT_CAP + 1 }),
+    prisma.tenant.findMany({ where: { siteId: { in: siteIds }, status: "active", movedIn: true, ...byLead }, select: RESIDENT_SELECT, take: RESIDENT_CAP + 1 }),
     // Open checklist, the Checklist tab's way: people living here now, and the exit paperwork of people who just left.
     prisma.tenantTask.findMany({
       where: {
@@ -127,19 +174,11 @@ export async function caseloadResidents(user0: CurrentUser | null, args: { sites
   const seen = new Set(people.map((t) => t.id));
   // People who've left but still owe their exit assessment.
   const leftIds = [...new Set(tasks.map((t) => t.tenantId).filter((id) => !seen.has(id)))];
-  const left = leftIds.length ? await prisma.tenant.findMany({ where: { id: { in: leftIds } }, select: tenantSelect }) : [];
-  const everyone = [...people, ...left];
+  const left = leftIds.length ? await prisma.tenant.findMany({ where: { id: { in: leftIds } }, select: RESIDENT_SELECT }) : [];
 
-  const ids = everyone.map((t) => t.id);
-  const leadIds = [...new Set(everyone.map((t) => t.profile?.caseLeadId).filter((x): x is string => Boolean(x)))];
-  const [contacts, leads] = await Promise.all([
-    lastContacts(ids),
-    leadIds.length ? prisma.user.findMany({ where: { id: { in: leadIds } }, select: { id: true, name: true } }) : Promise.resolve([]),
-  ]);
-  const leadName = new Map(leads.map((l) => [l.id, l.name]));
   // Lean, since an Admin's is every supportive site (thousands of tasks): which forms do each kind of task is
   // said once (taskForms), and each resident's site is its code (sites has the names).
-  const tasksBy = new Map<string, { key: string; label: string; dueOn: string }[]>();
+  const tasksBy = new Map<string, OpenTask[]>();
   const taskForms: Record<string, string[]> = {};
   for (const t of tasks) {
     const list = tasksBy.get(t.tenantId) ?? [];
@@ -147,31 +186,98 @@ export async function caseloadResidents(user0: CurrentUser | null, args: { sites
     tasksBy.set(t.tenantId, list);
     taskForms[t.key] ??= FORMS_BY_KEY.get(t.key) ?? [];
   }
-  const codeOf = new Map(sites.map((s) => [s.id, s.code]));
-
-  const residents = everyone.map((t) => {
-    const living = t.status === "active" && t.movedIn;
-    const movedInOn = t.stays[0]?.moveInDate ?? (t.movedIn ? t.moveInDate : null);
-    const lead = t.profile?.caseLeadId ?? null;
-    const c = contacts.get(t.id);
-    return {
-      id: t.id,
-      name: displayName(t),
-      unit: t.unit,
-      site: codeOf.get(t.siteId) ?? "",
-      caseLead: lead ? { id: lead, name: leadName.get(lead) ?? "" } : null,
-      movedInOn: movedInOn ? ymd(movedInOn) : null,
-      /** They've left; only their exit assessment keeps them here. */
-      movedOutOn: living ? null : t.moveOutDate ? ymd(t.moveOutDate) : null,
-      living,
-      away: t.awaySince ? { since: ymd(t.awaySince), reason: t.awayReason } : null,
-      highAcuity: t.highAcuity,
-      tasks: tasksBy.get(t.id) ?? [],
-      lastContact: c ? { at: c.at, byName: c.byName, entryId: c.entryId } : null,
-    };
-  });
+  const residents = await residentsOut([...people, ...left], tasksBy, new Map(sites.map((s) => [s.id, s.code])));
   residents.sort((a, b) => a.name.localeCompare(b.name));
   return { today, sites, residents, taskForms, truncated };
+}
+
+/**
+ * One resident at the person's supportive sites, for a client's own dashboard: as residents() gives each one
+ * (whether they live there now, have left, or haven't moved in yet), plus their whole checklist (listTasks
+ * "all"): every item open, done or not needed, by due date, never the ones cancelled when they moved out.
+ * Same people as residents(). Null when there's no such resident at one of those sites.
+ */
+export async function caseloadTenant(user0: CurrentUser | null, args: { id?: unknown }) {
+  const user = await requireCaseManagement(user0, "The caseload");
+  requireCaseload(user);
+  const id = typeof args?.id === "string" ? args.id : "";
+  const t = id ? await prisma.tenant.findUnique({ where: { id }, select: RESIDENT_SELECT }) : null;
+  const [site] = t ? await sitesFor(user, [t.siteId]) : [];
+  if (!t || !site) return null;
+  // Wherever each was done: a move to another site takes the open items along and leaves the done ones at the
+  // site they were done at (services/residency.ts transfer). Their roster page shows them all too.
+  const items = await listTasks(null, { view: "all", tenantId: t.id, take: 2000 });
+  const order = (key: string) => SCHEDULE_ORDER.get(key) ?? SCHEDULE.length;
+  items.sort((a, b) => (a.dueOn < b.dueOn ? -1 : a.dueOn > b.dueOn ? 1 : order(a.key) - order(b.key)));
+  const open = items.filter((k) => k.status === "open").map((k) => ({ key: k.key, label: k.label, dueOn: k.dueOn }));
+  const [resident] = await residentsOut([t], new Map([[t.id, open]]), new Map([[site.id, site.code]]));
+  return {
+    ...resident,
+    checklist: items.map((k) => ({
+      key: k.key,
+      label: k.label,
+      forms: k.forms,
+      dueOn: k.dueOn,
+      status: k.status,
+      doneOn: k.doneOn,
+      doneByName: k.doneByName,
+      note: k.note,
+      entryRef: k.entryRef,
+    })),
+  };
+}
+
+/** A Timeline item as timeline() gives it: an entry's sign-off also says which sign-offs can be signed now. */
+type CaseloadTimelineItem = Omit<TimelineItem, "entry"> & {
+  entry?: Omit<TimelineEntry, "signOff"> & { signOff: (NonNullable<TimelineEntry["signOff"]> & { open: string[] }) | null };
+};
+
+/**
+ * One resident's Timeline, newest first, as their roster page shows it to this person (routes/clientRecord.ts):
+ * the entries about them that each form lets this person open, their moves, time away, checklist items done and
+ * documents added, a page at a time (before: the last page's next; limit: up to 100, 30 by default). Like that
+ * page: client information, the resident at any of the person's sites (null when they aren't). An entry waiting
+ * for sign-off also says which sign-offs can be signed now (signOff.open), as caseloadSignOffs works them out.
+ */
+export async function caseloadTimeline(user0: CurrentUser | null, args: { id?: unknown; before?: unknown; limit?: unknown }) {
+  const user = await requireCaseManagement(user0, "A resident's timeline");
+  if (!has(user, "roster.view") || !has(user, "clients.view")) throw new CaseloadError("A resident's timeline is for people with client information.");
+  const id = typeof args?.id === "string" ? args.id : "";
+  const t = id ? await prisma.tenant.findUnique({ where: { id } }) : null;
+  if (!t || (user.siteIds && !user.siteIds.includes(t.siteId))) return null;
+  // Loaded here, not at the top: the timeline reads code forms' entries through apps/runtime.ts, which loads this file.
+  const { clientTimeline } = await import("../services/clientTimeline.js");
+  let page: Awaited<ReturnType<typeof clientTimeline>>;
+  try {
+    page = await clientTimeline(t, user, { before: args?.before, limit: args?.limit });
+  } catch (e) {
+    // A page link (before) that isn't one the timeline gave.
+    if (e instanceof HttpError) throw new CaseloadError(e.message);
+    throw e;
+  }
+  const waiting = await signableNow(page.items.flatMap((i) => (i.entry?.signOff?.status === "waiting" ? [i.entry.id] : [])));
+  const items = page.items.map(({ entry, ...item }): CaseloadTimelineItem =>
+    entry ? { ...item, entry: { ...entry, signOff: entry.signOff && { ...entry.signOff, open: waiting.get(entry.id) ?? [] } } } : item
+  );
+  return { items, next: page.next };
+}
+
+/** The sign-offs each of these entries can be signed on now (their labels), read against the version each was filed on. */
+async function signableNow(entryIds: string[]): Promise<Map<string, string[]>> {
+  const out = new Map<string, string[]>();
+  if (!entryIds.length) return out;
+  const rows = await prisma.formEntry.findMany({ where: { id: { in: entryIds } }, select: { id: true, formId: true, formVersion: true, data: true, signOffs: true } });
+  const forms = new Map((await prisma.builtForm.findMany({ where: { id: { in: [...new Set(rows.map((r) => r.formId))] } } })).map((f) => [f.id, f]));
+  const docs = new Map<string, Promise<FormDoc>>();
+  for (const e of rows) {
+    const form = forms.get(e.formId);
+    if (!form) continue;
+    const k = `${form.id}:${e.formVersion}`;
+    if (!docs.has(k)) docs.set(k, docForEntry(form, e.formVersion));
+    const doc = await docs.get(k)!;
+    out.set(e.id, signableSignOffs(doc, JSON.parse(e.data) as Values, parseSigned(e.signOffs)).map((f) => f.label || f.id));
+  }
+  return out;
 }
 
 /** Who leads someone at these sites now, with how many: the choices for a "Case lead" filter. */

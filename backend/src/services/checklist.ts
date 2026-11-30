@@ -204,24 +204,33 @@ export async function completeForForm(opts: { tenantId: string; formSlug: string
 
 // ── Reading ──────────────────────────────────────────────────────────────
 
-export type TaskView = "overdue" | "due" | "open" | "done";
+export type TaskView = "overdue" | "due" | "open" | "done" | "all";
 
 /**
  * Tasks at some sites: overdue, due in the next two weeks (overdue included),
- * everything open, or done in the last 90 days. `caseLeadId`: only residents
- * they lead (client information's case lead).
+ * everything open, done in the last 90 days, or all of them (open, done and
+ * skipped, from any time: one resident's whole checklist, with `tenantId`).
+ * `caseLeadId`: only residents they lead (client information's case lead).
+ * siteIds null: wherever they were done, only for one resident (`tenantId`)
+ * whom the caller has checked the person may see, as their roster page does.
  */
-export async function listTasks(siteIds: string[], opts: { view: TaskView; caseLeadId?: string | null; tenantId?: string | null; take?: number }) {
+export async function listTasks(siteIds: string[] | null, opts: { view: TaskView; caseLeadId?: string | null; tenantId?: string | null; take?: number }) {
   const today = todayNY();
-  const where: Prisma.TenantTaskWhereInput = { siteId: { in: siteIds } };
+  if (!siteIds && !opts.tenantId) return [];
+  const where: Prisma.TenantTaskWhereInput = siteIds ? { siteId: { in: siteIds } } : {};
   if (opts.tenantId) where.tenantId = opts.tenantId;
+  // An open task is owed only by people living here now (and the exit paperwork of people who just left).
+  const owed: Prisma.TenantTaskWhereInput[] = [{ tenant: { status: "active", movedIn: true } }, { key: "hmis_project_exit" }];
   if (opts.view === "done") {
     where.status = { in: ["done", "skipped"] };
     where.doneOn = { gte: day(addDays(today, -90)) };
+  } else if (opts.view === "all") {
+    // Never the cancelled ones: they stopped being owed when the resident moved out.
+    where.status = { in: ["open", "done", "skipped"] };
+    where.OR = [{ status: { in: ["done", "skipped"] } }, ...owed];
   } else {
     where.status = "open";
-    // Only people living here now (and the exit paperwork of people who just left).
-    where.OR = [{ tenant: { status: "active", movedIn: true } }, { key: "hmis_project_exit" }];
+    where.OR = owed;
     if (opts.view === "overdue") where.dueOn = { lt: day(today) };
     if (opts.view === "due") where.dueOn = { lte: day(addDays(today, 14)) };
   }
