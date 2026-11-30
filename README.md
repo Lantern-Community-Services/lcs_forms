@@ -673,7 +673,8 @@ denies or deactivates them, and when Microsoft stops honouring it; their next si
   Teams meeting". Once Outlook has made the link it can't be removed, so the switch then stays on.
   If the organizer can't host Teams meetings, the event says so and gets the link once they can.
 - **Few emails.** The meeting is only re-sent (an "updated" email to invitees) when the meeting
-  itself changed: not when a quiet copy or someone else's choices change. Repeat patterns Outlook
+  itself changed: not when a quiet copy or someone else's choices change, and not while someone's
+  quiet copy keeps failing (that copy alone is retried) or the organizer can't host Teams yet. Repeat patterns Outlook
   can't express (a "fifth" or "second-to-last" day, yearly in several months, every few days on some
   weekdays only, days 29–31 of the month) stay on this calendar only; the editor says so.
 - **How.** `backend/src/services/outlookSync.ts`. A save marks the event; about 15 seconds later (so
