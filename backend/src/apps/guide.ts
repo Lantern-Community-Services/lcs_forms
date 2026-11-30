@@ -96,6 +96,9 @@ Admins pass every role check.
 - Case management (server, read only, while it's on): ctx.caseload.residents({ sites, lead: "me" }) gives each resident with case
   lead, move-in, away, their open move-in checklist (label, dueOn, forms that do it) and last Contact Form; ctx.caseload.leads(),
   ctx.caseload.applicants() and ctx.caseload.signOffs() (entries waiting for this person's signature, with the entry page's link).
+  For one client's dashboard: ctx.caseload.tenant(id) (that resident, with every checklist item: open, done, not needed) and
+  ctx.caseload.timeline(id, { before, limit }) (their roster Timeline, a page at a time: forms filed, follow-ups, which sign-offs
+  are open, moves, documents; client information only).
   Changes, as the person and audited: ctx.caseload.settleTask (tick an item off by hand) and ctx.caseload.assignLead (with
   unassigned() and leadChoices({ site }) to pick from). A published form with the slug "case-management" becomes the site's
   one Case Management item in the sidebar (Caseload's links land there).

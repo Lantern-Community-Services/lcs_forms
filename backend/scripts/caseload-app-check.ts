@@ -1,9 +1,11 @@
 /**
  * Checks ctx.caseload.* (apps/caseload.ts): what a code form can read of case
- * management — residents with their open checklist and last contact, case
- * leads, applicants, and the sign-offs waiting for the person — and who may
- * read it: the switch, permissions, the person's own supportive sites, share-link
- * guests. Ends with a real code form's server action reading it in the sandbox.
+ * management — residents with their open checklist and last contact, one
+ * resident's whole checklist and their timeline (with the sign-offs open on
+ * each entry), case leads, applicants, and the sign-offs waiting for the
+ * person — and who may read it: the switch, permissions, the person's own
+ * sites, share-link guests. Ends with a real code form's server actions
+ * reading it in the sandbox.
  *
  *   DATABASE_URL=<a throwaway database> FORM_BACKUP_REPO=" " FORM_BACKUP_TOKEN=" " \
  *     npx tsx scripts/caseload-app-check.ts --throwaway=<that database's name>
@@ -25,11 +27,11 @@ if (db !== throwaway) {
   process.exit(1);
 }
 const { currentUserById } = await import("../src/auth/middleware.js");
-const { caseloadResidents, caseloadLeads, caseloadApplicants, caseloadSignOffs, caseloadSettleTask, caseloadAssignLead, caseloadUnassigned, caseloadLeadChoices } = await import("../src/apps/caseload.js");
+const { caseloadResidents, caseloadTenant, caseloadTimeline, caseloadLeads, caseloadApplicants, caseloadSignOffs, caseloadSettleTask, caseloadAssignLead, caseloadUnassigned, caseloadLeadChoices } = await import("../src/apps/caseload.js");
 const { caseManagementHome, caseManagementLink, BOARD_SLUG } = await import("../src/services/caseManagementHome.js");
-const { todayNY, addDays, day } = await import("../src/services/checklist.js");
+const { todayNY, addDays, day, completeForForm } = await import("../src/services/checklist.js");
 const { createForm, publishForm } = await import("../src/forms/service.js");
-const { openSignOffs } = await import("../src/services/signOff.js");
+const { openSignOffs, signEntry } = await import("../src/services/signOff.js");
 const { createProject, publishProject } = await import("../src/apps/service.js");
 const { loadApp, runAction, guestFor } = await import("../src/apps/runtime.js");
 const { starterProject } = await import("../src/apps/project.js");
@@ -53,6 +55,7 @@ async function refuses(p: Promise<unknown>, pattern: RegExp, what: string) {
 
 const stamp = Date.now().toString(36);
 const today = todayNY();
+const SIG = `data:image/png;base64,${"A".repeat(200)}`;
 const before = await prisma.setting.findUnique({ where: { key: "caseManagement" } });
 const setSwitch = (on: boolean) => prisma.setting.upsert({ where: { key: "caseManagement" }, create: { key: "caseManagement", value: String(on) }, update: { value: String(on) } });
 const actor = { id: null, name: "Caseload check" };
@@ -92,7 +95,13 @@ try {
   await task(r1, "housing_assessment", "Housing Assessment", addDays(today, -5));
   await task(r1, "face_sheet_annual", "Annual Face Sheet", addDays(today, 20));
   await task(r1, "psychosocial_annual", "Annual Psychosocial", addDays(today, -40), "done");
+  await task(r1, "initial_assessment", "Initial Assessment", addDays(today, -60), "cancelled"); // no longer owed: never shown
+  // Done at site B, where Arden lived before (a move to another site leaves done items where they were done).
+  const oldFaceSheet = await prisma.tenantTask.create({
+    data: { tenantId: r1.id, siteId: siteB.id, key: "face_sheet", label: "Face Sheet", dueOn: day(addDays(today, -397)), status: "done", doneOn: day(addDays(today, -398)), doneByName: "Rowan Former" },
+  });
   await task(r2, "housing_assessment", "Housing Assessment", addDays(today, 3));
+  await task(r3, "housing_assessment", "Housing Assessment", addDays(today, 10));
   await task(r4, "hmis_project_exit", "HMIS Project Exit Assessment", addDays(today, 5));
   await task(r4, "housing_assessment", "Housing Assessment", addDays(today, -1)); // left: only the exit assessment counts
   await task(r6, "housing_assessment", "Housing Assessment", addDays(today, 1));
@@ -146,8 +155,11 @@ try {
   await setSwitch(false);
   await refuses(caseloadResidents(await as(cmA), {}), /turned off/, "with case management off, residents are refused");
   await refuses(caseloadSignOffs(await as(managerA)), /turned off/, "with case management off, the sign-off list is refused");
+  await refuses(caseloadTenant(await as(cmA), { id: r1.id }), /turned off/, "with case management off, one resident is refused");
+  await refuses(caseloadTimeline(await as(cmA), { id: r1.id }), /turned off/, "and so is their timeline");
   await setSwitch(true);
   await refuses(caseloadResidents(null, {}), /signed-in person/, "nobody signed in: refused");
+  await refuses(caseloadTimeline(null, { id: r1.id }), /signed-in person/, "nobody signed in: no timeline");
 
   // ── Who ──
   await refuses(caseloadResidents(await as(staffA), {}), /client information or who manage/, "staff without client information can't read the caseload");
@@ -248,10 +260,112 @@ try {
   await planEntry(siteB.id);
   const siteless = await planEntry(null);
 
+  // ── One resident: their whole checklist ──
+  const shape = (list: { key: string; status: string }[]) => list.map((k) => `${k.key}:${k.status}`).join(",");
+  await refuses(caseloadTenant(await as(staffA), { id: r1.id }), /client information or who manage/, "staff without client information can't read one resident either");
+  const ardenFull = await caseloadTenant(await as(cmA), { id: r1.id });
+  check(ardenFull, "Casey reads Arden on her own");
+  const { checklist: ardenList, ...ardenAlone } = ardenFull;
+  const ardenNow = (await caseloadResidents(await as(cmA), {})).residents.find((x) => x.id === r1.id);
+  check(JSON.stringify(ardenAlone) === JSON.stringify(ardenNow), "tenant() gives Arden exactly as residents() does");
+  // Ticking one off (done or not needed) made the next month's and the next year's.
+  check(
+    shape(ardenList) === "face_sheet:done,psychosocial_annual:done,housing_assessment:done,face_sheet_annual:skipped,housing_assessment:open,face_sheet_annual:open",
+    `with every checklist item by due date, the one done at her old site too, never the cancelled one: ${shape(ardenList)}`
+  );
+  check(shape(ardenFull.tasks.map((k) => ({ ...k, status: "open" }))) === "housing_assessment:open,face_sheet_annual:open", "and her open ones are her tasks, as in residents()");
+  const byHand = ardenList.find((k) => k.key === "housing_assessment" && k.status === "done")!;
+  check(
+    byHand.doneOn === today && byHand.doneByName === cmA.name && byHand.note === "Visited, all fine" && byHand.entryRef === null && byHand.forms.includes("housing-assessment"),
+    "the item Casey ticked off by hand: when, by whom, her note, no entry, and the form that does it"
+  );
+  const notNeeded = ardenList.find((k) => k.status === "skipped")!;
+  check(notNeeded.doneByName === managerA.name && notNeeded.note === "Done in PlanStreet", "the one Mona marked not needed, with her reason");
+  check((await caseloadTenant(await as(managerA), { id: r1.id }))?.id === r1.id, "Mona manages the roster, so she reads Arden too");
+  const dellFull = await caseloadTenant(await as(cmA), { id: r4.id });
+  check(dellFull && !dellFull.living && dellFull.movedOutOn === addDays(today, -2) && shape(dellFull.checklist) === "hmis_project_exit:open" && dellFull.tasks.length === 1, "Dell has left: he owes only the exit assessment, not the housing item from before");
+  const emeryFull = await caseloadTenant(await as(cmA), { id: r5.id });
+  check(emeryFull && !emeryFull.living && emeryFull.movedInOn === null && emeryFull.checklist.length === 0, "Emery hasn't moved in: nothing on his checklist yet");
+  const ref = `entry-${stamp}`;
+  check((await completeForForm({ tenantId: r3.id, formSlug: "housing-assessment", entryId: ref, at: new Date(), byName: cmA.name }))?.entryRef === ref, "filing a Housing Assessment about Corin ticks his item off");
+  const corinList = (await caseloadTenant(await as(cmA), { id: r3.id }))?.checklist ?? [];
+  check(shape(corinList) === "housing_assessment:done,housing_assessment:open" && corinList[0].entryRef === ref, "tenant() names the entry that did it, and next month's is open");
+  check((await caseloadTenant(await as(cmA), { id: r6.id })) === null, "a resident at a site that isn't Casey's: null");
+  check((await caseloadTenant(await as(admin), { id: r6.id }))?.site === siteB.code, "an Admin reads Fenn at site B");
+  check((await caseloadTenant(await as(admin), { id: r7.id })) === null, "nobody at the shelter: only supportive sites have a caseload");
+  check((await caseloadTenant(await as(cmA), { id: `none-${stamp}` })) === null && (await caseloadTenant(await as(cmA), {})) === null, "no such resident: null");
+
+  // ── One resident: their timeline ──
+  // A form signed in order: the Program Director, then the Vice President. Casey files one about Arden.
+  const chainForm = await publishForm(
+    (
+      await createForm(
+        {
+          doc: {
+            format: "lcs-form",
+            version: 1,
+            title: `Caseload check plan review ${stamp}`,
+            description: "",
+            fields: [
+              { id: "who", type: "resident", label: "Tenant" },
+              { id: "pd", type: "signature", label: "Program Director signature", signOff: { by: [{ kind: "role", role: "site_manager" }] } },
+              { id: "vp", type: "signature", label: "Vice President signature", signOff: { by: [{ kind: "role", role: "admin", siteOnly: false }], after: "pd" } },
+            ],
+            settings: { requireSite: true },
+          },
+        },
+        actor
+      )
+    ).id,
+    actor
+  );
+  const chainDoc = JSON.parse(chainForm.liveSchema!);
+  const review = await prisma.formEntry.create({
+    data: { formId: chainForm.id, data: JSON.stringify({ who: { id: r1.id, name: "Arden" } }), siteId: siteA.id, tenantId: r1.id, createdById: cmA.id, createdByName: cmA.name, formVersion: 1 },
+  });
+  await openSignOffs(chainForm, chainDoc, review);
+
+  await refuses(caseloadTimeline(await as(staffA), { id: r1.id }), /client information/, "staff without client information can't read a timeline");
+  await refuses(caseloadTimeline(await as(managerA), { id: r1.id }), /client information/, "nor can Mona: she manages the roster but has no client information, as on the roster page");
+  type Page = NonNullable<Awaited<ReturnType<typeof caseloadTimeline>>>;
+  const entryOn = (page: Page, id: string) => page.items.find((i) => i.entry?.id === id)?.entry;
+  const tl = await caseloadTimeline(await as(cmA), { id: r1.id, limit: 100 });
+  check(tl && tl.next === null && tl.items.length > 0, `Casey reads Arden's timeline, one page (${tl?.items.length} items)`);
+  check(tl.items.every((i, n) => n === 0 || tl.items[n - 1].at >= i.at), "newest first");
+  const note = entryOn(tl, filed.id);
+  check(note?.signOff?.status === "waiting" && JSON.stringify(note.signOff.open) === '["Supervisor signature"]' && note.link === `/f/${signForm.slug}/entries/${filed.id}`, "her note waits for the supervisor's signature, and says so");
+  check(JSON.stringify(entryOn(tl, review.id)?.signOff?.open) === '["Program Director signature"]', "the plan review waits for the Program Director; the Vice President's isn't open yet");
+  check(tl.items.filter((i) => i.entry?.form.id === plans.id).length === 1, "only the plan at her own site (the form's Who sees entries)");
+  check(tl.items.some((i) => i.key === `task:${oldFaceSheet.id}` && i.kind === "task_done") && tl.items.some((i) => i.kind === "task_skipped"), "checklist items done (at her old site too) and not needed");
+  const signedPd = await signEntry(chainForm, chainDoc, await prisma.formEntry.findUniqueOrThrow({ where: { id: review.id } }), await as(managerA), { field: "pd", signature: SIG });
+  const afterPd = entryOn((await caseloadTimeline(await as(cmA), { id: r1.id, limit: 100 }))!, review.id);
+  check(afterPd?.signOff?.status === "waiting" && afterPd.signOff.signed.join() === managerA.name && JSON.stringify(afterPd.signOff.open) === '["Vice President signature"]', "once Mona signs, the Vice President's is the one open");
+  await signEntry(chainForm, chainDoc, signedPd, await as(admin), { field: "vp", signature: SIG });
+  const afterVp = entryOn((await caseloadTimeline(await as(cmA), { id: r1.id, limit: 100 }))!, review.id);
+  check(afterVp?.signOff?.status === "done" && afterVp.signOff.open.length === 0 && afterVp.signOff.signed.length === 2, "signed off: nothing open");
+  check((await caseloadTimeline(await as(admin), { id: r1.id, limit: 100 }))?.items.filter((i) => i.entry?.form.id === plans.id).length === 3, "an Admin sees all three plans");
+  const keys: string[] = [];
+  let before: string | null = null;
+  for (let n = 0; n < 40; n++) {
+    const page: Page | null = await caseloadTimeline(await as(cmA), { id: r1.id, limit: 2, before });
+    check(page && page.items.length <= 2, `page ${n + 1}`);
+    keys.push(...page.items.map((i) => i.key));
+    before = page.next;
+    if (!before) break;
+  }
+  const whole = (await caseloadTimeline(await as(cmA), { id: r1.id, limit: 100 }))!;
+  check(keys.length === whole.items.length && new Set(keys).size === keys.length && whole.items.every((i) => keys.includes(i.key)), `two at a time, every item once (${keys.length})`);
+  await refuses(caseloadTimeline(await as(cmA), { id: r1.id, before: "not-a-page" }), /page link/, "a page link that isn't one: a plain refusal");
+  check((await caseloadTimeline(await as(cmA), { id: r6.id })) === null && (await caseloadTimeline(await as(cmA), { id: r7.id })) === null, "residents at sites that aren't Casey's: null");
+  const shelterTl = await caseloadTimeline(await as(admin), { id: r7.id });
+  check(shelterTl !== null && Array.isArray(shelterTl.items), "the timeline is for any kind of site, like the roster page (Gale at the shelter)");
+
   // ── Through a code form's server code ──
   const files = starterProject(`Caseload check ${stamp}`);
   const manifest = JSON.parse(files["form.json"]);
   manifest.reads = [plans.slug];
+  // A share link may run dash, so a guest reaches ctx.caseload itself (and is refused there).
+  manifest.shareLink = { page: "record", actions: ["dash"] };
   files["form.json"] = JSON.stringify(manifest, null, 2);
   files["server/index.ts"] = `import { defineServer } from "@lcs/server";
 export default defineServer({
@@ -262,6 +376,14 @@ export default defineServer({
     },
     tick(args, ctx) {
       return ctx.caseload.settleTask(args);
+    },
+    dash(args, ctx) {
+      if (args.what === "timeline") {
+        const page = ctx.caseload.timeline(args.id, { limit: args.limit });
+        return page && { n: page.items.length, next: page.next, open: page.items.filter((i) => i.entry && i.entry.signOff && i.entry.signOff.status === "waiting").map((i) => i.entry.signOff.open) };
+      }
+      const t = ctx.caseload.tenant(args.id);
+      return t && { name: t.name, checklist: t.checklist.map((k) => k.key + ":" + k.status).join(","), tasks: t.tasks.length };
     },
     plans(_args, ctx) {
       const f = ctx.db.form(${JSON.stringify(plans.slug)});
@@ -291,6 +413,23 @@ export default defineServer({
   check(!viaDraft.ok && /draft/.test(viaDraft.error ?? ""), "but never from the draft");
   const guest = await runAction(app, guestFor((await as(cmA))!), "board", {}).catch((e: Error) => ({ ok: false, error: e.message }) as const);
   check(!guest.ok, `a share-link guest can't read it: ${"error" in guest ? guest.error : ""}`);
+  const viaDash = await runAction(app, await as(cmA), "dash", { id: r1.id });
+  check(viaDash.ok && (viaDash.value as { checklist: string }).checklist === shape(ardenList) && (viaDash.value as { tasks: number }).tasks === ardenFull.tasks.length, `a code form reads Arden's whole checklist in the sandbox: ${JSON.stringify(viaDash.ok ? viaDash.value : viaDash.error)}`);
+  const viaPage = await runAction(app, await as(cmA), "dash", { id: r1.id, what: "timeline", limit: 3 });
+  check(viaPage.ok && (viaPage.value as { n: number }).n === 3 && typeof (viaPage.value as { next: unknown }).next === "string", `and a page of her timeline: ${JSON.stringify(viaPage.ok ? viaPage.value : viaPage.error)}`);
+  const viaWhole = await runAction(app, await as(cmA), "dash", { id: r1.id, what: "timeline", limit: 100 });
+  check(
+    viaWhole.ok && (viaWhole.value as { next: unknown }).next === null && JSON.stringify((viaWhole.value as { open: string[][] }).open) === '[["Supervisor signature"]]',
+    `all of it, with what's open to sign on the one entry still waiting: ${JSON.stringify(viaWhole.ok ? (viaWhole.value as { open: unknown }).open : viaWhole.error)}`
+  );
+  const monaPage = await runAction(app, await as(managerA), "dash", { id: r1.id, what: "timeline" });
+  check(!monaPage.ok && monaPage.userError === true && /client information/.test(monaPage.error ?? ""), "Mona gets a plain refusal for the timeline, not a crash");
+  const nobody = await runAction(app, await as(cmA), "dash", { id: r6.id });
+  check(nobody.ok && nobody.value === null, "a resident at another site comes back null");
+  const guestTenant = await runAction(app, guestFor((await as(cmA))!), "dash", { id: r1.id });
+  check(!guestTenant.ok && /caseload\.tenant isn't open to someone filling the form in through a share link/.test(guestTenant.error ?? ""), "a share-link guest can't read one resident, even from an action the link may run");
+  const guestPage = await runAction(app, guestFor((await as(cmA))!), "dash", { id: r1.id, what: "timeline" });
+  check(!guestPage.ok && /caseload\.timeline isn't open/.test(guestPage.error ?? ""), "nor a timeline");
   await setSwitch(false);
   const off = await runAction(app, await as(cmA), "board", {});
   check(!off.ok && /turned off/.test(off.error ?? ""), "and with case management off, the form is told so");

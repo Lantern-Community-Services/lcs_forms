@@ -770,7 +770,7 @@ declare module "@lcs/server" {
     caseLead: { id: string; name: string } | null;
     /** The day they moved into the unit they live in ("YYYY-MM-DD"). */
     movedInOn: string | null;
-    /** Set for someone who has left and still owes their exit assessment (living false). */
+    /** Set for someone who has left (living false). residents() lists them only while they still owe their exit assessment. */
     movedOutOn: string | null;
     living: boolean;
     away: { since: string; reason: string | null } | null;
@@ -809,6 +809,68 @@ declare module "@lcs/server" {
     site: { id: string; code: string; name: string } | null;
     /** The entry page ("/f/<slug>/entries/<id>"), where they sign: app.openApp(link). */
     link: string;
+  }
+
+  /** ctx.caseload.tenant(id): one item of a resident's move-in checklist, whatever it stands at. */
+  export interface CaseloadChecklistItem {
+    key: string;
+    label: string;
+    /** The forms (slugs) whose entry for the resident does it. */
+    forms: string[];
+    /** "YYYY-MM-DD". */
+    dueOn: string;
+    /** open: still owed. done. skipped: marked not needed (why is in note). */
+    status: "open" | "done" | "skipped";
+    /** The day it was done or marked not needed ("YYYY-MM-DD"); null while open. */
+    doneOn: string | null;
+    doneByName: string | null;
+    note: string | null;
+    /** The entry that did it, when filing a form ticked it off; null when it was ticked off by hand. */
+    entryRef: string | null;
+  }
+
+  /** ctx.caseload.tenant(id): one resident as residents() gives each one, with their whole checklist. */
+  export interface CaseloadTenant extends CaseloadResident {
+    /**
+     * Every item, open, done and not needed, by due date, including ones done at a site they lived at before (never
+     * the ones cancelled when they moved out). The open ones are tasks too.
+     */
+    checklist: CaseloadChecklistItem[];
+  }
+
+  /** ctx.caseload.timeline(id): one thing on a resident's Timeline. */
+  export interface CaseloadTimelineItem {
+    /** Unique on the timeline: "entry:<id>", "task:<id>", "stay:<id>:start"… */
+    key: string;
+    kind: "entry" | "moved_in" | "transferred" | "moved_out" | "removed" | "away" | "back" | "task_done" | "task_skipped" | "document";
+    /** When (ISO time). A move or checklist item, which has only a day, sorts at the time it was recorded that day, else noon. */
+    at: string;
+    /** "YYYY-MM-DD" when only the day is known (moves, time away, checklist items); null for entries and documents. */
+    day: string | null;
+    /** The form's title, "Moved in", the checklist item's label… */
+    title: string;
+    detail: string | null;
+    /** Who filed it, recorded it, or ticked it off. */
+    by: string | null;
+    /** The site's name. */
+    site: string | null;
+    /** kind "entry": the form entry about them. */
+    entry?: {
+      id: string;
+      form: { id: string; slug: string; title: string; kind: "basic" | "code" };
+      archived: boolean;
+      followUp: { status: "open" | "done"; doneAt: string | null; doneByName: string | null } | null;
+      /**
+       * Signatures signed after filing: waiting or done, who has signed so far, and the sign-offs that can be
+       * signed now (their labels; one that waits for an earlier one isn't open yet; none once it's done).
+       */
+      signOff: { status: "waiting" | "done"; signed: string[]; open: string[] } | null;
+      noteCount: number;
+      /** Where it opens: a basic form's entry page, or the code form (app.openApp(link)). */
+      link: string;
+    };
+    /** kind "document": the document added to their record. */
+    document?: { id: string; kind: string; kindLabel: string; label: string | null; name: string; mime: string; size: number; createdAt: string; createdByName: string };
   }
 
   export interface ServerEntry<T = Record<string, unknown>> {
@@ -988,10 +1050,10 @@ declare module "@lcs/server" {
       logActivity(tenantId: string, opts?: { label?: string; occurredAt?: string }): { logged: boolean; reason?: string };
     };
     /**
-     * Case management, read only: what Caseload, the Checklist tab and Applicants show. Only while case management
-     * is on (Admin → Settings) and for a signed-in person (never a share-link guest); otherwise each throws a
-     * UserError saying why. Supportive sites only, and only the person's own. sites: codes or ids (all of theirs when
-     * left out).
+     * Case management, read only: what Caseload, the Checklist tab, Applicants and a resident's Timeline show. Only
+     * while case management is on (Admin → Settings) and for a signed-in person (never a share-link guest);
+     * otherwise each throws a UserError saying why. Supportive sites only (timeline: any of theirs), and only the
+     * person's own. sites: codes or ids (all of theirs when left out).
      */
     caseload: {
       /**
@@ -1007,6 +1069,21 @@ declare module "@lcs/server" {
         taskForms: Record<string, string[]>;
         truncated: boolean;
       };
+      /**
+       * One resident, for their own dashboard: as residents() gives each one (whether they live there now, have
+       * left, or haven't moved in yet), plus their whole checklist: every item open, done or not needed, with who
+       * did it, when, the note and the entry that did it. null when they aren't at one of the person's supportive
+       * sites. Same people as residents().
+       */
+      tenant(id: string): CaseloadTenant | null;
+      /**
+       * A resident's Timeline, newest first, as their roster page shows it to this person: the entries about them
+       * that each form lets this person open (with follow-ups and sign-offs), their moves, time away, checklist
+       * items done and documents added. A page at a time: limit up to 100 (30 by default); for the next page,
+       * pass the result's next as before (null: that was the last). For people with client information, the
+       * resident at one of their sites (any kind); null when they aren't.
+       */
+      timeline(id: string, q?: { before?: string; limit?: number }): { items: CaseloadTimelineItem[]; next: string | null } | null;
       /** Who leads someone at the sites, with how many (me: it's this person). Same people as residents. */
       leads(q?: { sites?: string[] }): { id: string; name: string; title: string | null; active: boolean; residents: number; me: boolean }[];
       /** The open applicant pipeline at the sites. For people with client information or who edit the roster. */
