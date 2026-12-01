@@ -8,6 +8,7 @@ import { sitesInScope } from "./siteScope.js";
 import { actorOf, audit } from "./audit.js";
 import { getSetting, setSetting } from "./settings.js";
 import { noteCalendarChange, queueOutlookCancel } from "./outlookSync.js";
+import { assertRoomFree, resolveRoom, withRoomLock, type Bookable } from "./calendarRooms.js";
 import {
   addDays, canonicalRule, countBefore, daysApart, daysBetween, describeRule, firstDay, isDay, isOccurrence, lastDay, ruleProblem,
   type Recurrence,
@@ -106,8 +107,23 @@ export const eventInput = z.object({
   recurrence: recurrenceSchema.nullish().transform((r) => (r ?? null) as Recurrence | null),
   /** Give it a Teams meeting link in Outlook. */
   teamsMeeting: z.boolean().default(false),
+  /**
+   * The room it books (GET /calendar/rooms), or null for none / Other. Left out
+   * on a change: the room stays as it is. Must be at one of its sites.
+   */
+  roomId: z
+    .string()
+    .nullish()
+    .describe(
+      "The room it books (list_calendar_rooms), or null for no room (Other). Required when one of its sites has rooms (the Main Office's conference rooms); left out on a change, the room stays. Two events can't book the same room at the same time."
+    ),
 });
 export type EventInput = z.infer<typeof eventInput>;
+
+/** How the calendar screens (and the API) add and change events: they must say which room at a site with rooms. */
+export interface WriteOptions {
+  requireRoom?: boolean;
+}
 
 export const scopeSchema = z.enum(["all", "this", "following"]);
 export type Scope = z.infer<typeof scopeSchema>;
@@ -137,9 +153,12 @@ function checkWhen(input: Pick<EventInput, "allDay" | "startDate" | "startTime" 
   return when;
 }
 
-/** Everything a series row holds, from an admin's input. */
-/** `noSites`: a form's own event may have no sites, when it's only for the people it invites. */
-async function seriesFields(input: EventInput, noSites = false) {
+/**
+ * Everything a series row holds, from an admin's input.
+ * `noSites`: a form's own event may have no sites, when it's only for the people it invites.
+ * `currentRoomId`: the room it books now (kept when the input leaves roomId out).
+ */
+async function seriesFields(input: EventInput, noSites = false, currentRoomId: string | null = null, opts: WriteOptions = {}) {
   const when = checkWhen(input);
   let rule: Recurrence | null = null;
   if (input.recurrence) {
@@ -165,6 +184,7 @@ async function seriesFields(input: EventInput, noSites = false) {
     if (siteIds.length === 0 && !noSites) throw badRequest("Choose at least one site, or make it for every site.");
     if (siteIds.length && (await prisma.site.count({ where: { id: { in: siteIds } } })) !== siteIds.length) throw badRequest("One of those sites no longer exists.");
   }
+  const roomId = await resolveRoom(input, siteIds, currentRoomId, Boolean(opts.requireRoom));
   return {
     data: {
       title: input.title,
@@ -177,11 +197,23 @@ async function seriesFields(input: EventInput, noSites = false) {
       teamsMeeting: input.teamsMeeting,
       firstDate: first,
       lastDate: last === null ? null : addDays(last, span),
+      roomId,
     },
     rule,
     siteIds,
   };
 }
+
+/** A series' times as a room booking sees them, with the days changed on their own. */
+const bookable = (when: When, rule: Recurrence | null, exceptions: Bookable["exceptions"]): Bookable => ({
+  allDay: when.allDay,
+  startDate: when.startDate,
+  startTime: when.startTime,
+  endDate: when.endDate,
+  endTime: when.endTime,
+  recurrence: rule,
+  exceptions,
+});
 
 // ── Reading ──────────────────────────────────────────────────────────────
 
@@ -190,7 +222,11 @@ const SERIES_INCLUDE = {
   sourceForm: { select: { slug: true, title: true } },
   sites: { include: { site: { select: { id: true, code: true, name: true } } } },
   exceptions: true,
+  room: { select: { id: true, name: true, site: { select: { name: true } } } },
 } satisfies Prisma.CalendarEventInclude;
+
+/** The room an event books, as the screens show it. */
+const roomOf = (ev: Pick<SeriesRow, "room">) => (ev.room ? { id: ev.room.id, name: ev.room.name, siteName: ev.room.site.name } : null);
 type SeriesRow = Prisma.CalendarEventGetPayload<{ include: typeof SERIES_INCLUDE }>;
 
 export function ruleOf(ev: { recurrence: string | null }): Recurrence | null {
@@ -345,6 +381,8 @@ export interface Occurrence extends When {
   pending: boolean;
   /** The code form that owns it (open /apps/<slug>), with its reference. */
   source: { slug: string; title: string; ref: string | null } | null;
+  /** The room it books (the Main Office's conference rooms), if any. */
+  room: { id: string; name: string; siteName: string } | null;
 }
 type Occ = Omit<Occurrence, "canEdit">;
 
@@ -372,10 +410,11 @@ function occurrenceOf(ev: SeriesRow, rule: Recurrence | null, date: string, ex: 
     teamsJoinUrl: ev.teamsJoinUrl,
     pending: ev.pending,
     source: sourceOf(ev),
+    room: roomOf(ev),
   };
 }
 
-const sourceOf = (ev: Pick<SeriesRow, "sourceForm" | "sourceRef">) =>
+const sourceOf =(ev: Pick<SeriesRow, "sourceForm" | "sourceRef">) =>
   ev.sourceForm ? { slug: ev.sourceForm.slug, title: ev.sourceForm.title, ref: ev.sourceRef } : null;
 
 /** Every occurrence of one series that touches `from`–`to`. */
@@ -470,6 +509,8 @@ export async function loadSeries(req: Request, id: string) {
     teamsJoinUrl: ev.teamsJoinUrl,
     pending: ev.pending,
     source: sourceOf(ev),
+    roomId: ev.roomId,
+    room: roomOf(ev),
     // How it stands in Outlook, for the people who can change it.
     outlook: canChangeEvent(req, sitesOf(ev))
       ? { sent: Boolean(ev.outlookEventId), waiting: ev.outlookDirty, error: ev.outlookError, syncedAt: ev.outlookSyncedAt }
@@ -510,36 +551,46 @@ async function siteNames(ids: string[]) {
   return (await prisma.site.findMany({ where: { id: { in: ids } }, select: { name: true }, orderBy: { name: "asc" } })).map((s) => s.name);
 }
 
-export async function createEvent(req: Request, input: EventInput, owner?: FormOwner) {
+export async function createEvent(req: Request, input: EventInput, owner?: FormOwner, opts: WriteOptions = {}) {
   if (owner) assertFormSites(input);
   else assertCanChange(req, input);
-  const { data, rule, siteIds } = await seriesFields(input, Boolean(owner));
-  const ev = await prisma.calendarEvent.create({
-    data: {
-      ...data,
-      ...(owner ? { sourceFormId: owner.formId, sourceRef: owner.ref ?? null, pending: owner.pending ?? false, ...ownerPeople(owner) } : {}),
-      createdById: req.user?.userId ?? null,
-      createdByName: req.user?.name ?? "A form",
-      sites: { create: siteIds.map((siteId) => ({ siteId })) },
-    },
+  // The room check and the save together, so nobody books the same room in between.
+  return withRoomLock(async () => {
+    const { data, rule, siteIds } = await seriesFields(input, Boolean(owner), null, opts);
+    await assertRoomFree(req, data.roomId, bookable(data, rule, []), []);
+    const ev = await prisma.calendarEvent.create({
+      data: {
+        ...data,
+        ...(owner ? { sourceFormId: owner.formId, sourceRef: owner.ref ?? null, pending: owner.pending ?? false, ...ownerPeople(owner) } : {}),
+        createdById: req.user?.userId ?? null,
+        createdByName: req.user?.name ?? "A form",
+        sites: { create: siteIds.map((siteId) => ({ siteId })) },
+      },
+      include: { room: { select: { name: true } } },
+    });
+    await audit({
+      actor: actorOf(req),
+      action: "calendar.event_created",
+      siteId: siteIds.length === 1 ? siteIds[0] : null,
+      summary: `Added "${ev.title}" to the calendar${forWhere(ev.allSites, await siteNames(siteIds))}${rule ? ` (${describeRule(ev.startDate, rule)})` : ` on ${dayWords(ev.startDate)}`}${ev.room ? `, in the ${ev.room.name}` : ""}${ev.pending ? ", waiting on approval" : ""}`,
+      changes: { eventId: ev.id, ...(ev.roomId ? { roomId: ev.roomId } : {}) },
+    });
+    await noteCalendarChange([ev.id]);
+    return ev.id;
   });
-  await audit({
-    actor: actorOf(req),
-    action: "calendar.event_created",
-    siteId: siteIds.length === 1 ? siteIds[0] : null,
-    summary: `Added "${ev.title}" to the calendar${forWhere(ev.allSites, await siteNames(siteIds))}${rule ? ` (${describeRule(ev.startDate, rule)})` : ` on ${dayWords(ev.startDate)}`}${ev.pending ? ", waiting on approval" : ""}`,
-    changes: { eventId: ev.id },
-  });
-  await noteCalendarChange([ev.id]);
-  return ev.id;
 }
 
 /** Change the whole series. Days changed on their own stay changed while the series still falls on them. */
-async function updateSeries(req: Request, ev: SeriesRow, input: EventInput) {
-  const { data, rule, siteIds } = await seriesFields(input, Boolean(ev.sourceFormId));
+async function updateSeries(req: Request, ev: SeriesRow, input: EventInput, opts: WriteOptions) {
+  const { data, rule, siteIds } = await seriesFields(input, Boolean(ev.sourceFormId), ev.roomId, opts);
   // Outlook can't take a Teams link away once it's made one.
   if (ev.teamsJoinUrl) data.teamsMeeting = true;
   const stale = ev.exceptions.filter((x) => !rule || !isOccurrence(data.startDate, rule, x.originalDate)).map((x) => x.id);
+  // Only a change to the room or the times needs the room checked again (a new title never fails over the room).
+  const rebooked =
+    data.roomId !== ev.roomId || stale.length > 0 || data.recurrence !== ev.recurrence ||
+    (["allDay", "startDate", "startTime", "endDate", "endTime"] as const).some((k) => data[k] !== ev[k]);
+  if (rebooked) await assertRoomFree(req, data.roomId, bookable(data, rule, ev.exceptions.filter((x) => !stale.includes(x.id))), [ev.id]);
   await prisma.$transaction([
     prisma.calendarEvent.update({ where: { id: ev.id }, data: { ...data, updatedById: req.user?.userId ?? null, updatedByName: req.user?.name ?? "A form" } }),
     prisma.calendarEventSite.deleteMany({ where: { eventId: ev.id } }),
@@ -569,6 +620,11 @@ async function updateOne(req: Request, ev: SeriesRow, date: string, input: Event
     updatedByName: req.user?.name ?? "A form",
   };
   const same = !moved && fields.title === null && fields.description === null && fields.location === null;
+  // Moved or retimed: the series' room must be free at the new time (the room belongs to the whole series).
+  if (moved && ev.roomId) {
+    const day = { originalDate: date, cancelled: false, allDay: fields.allDay, startDate: fields.startDate, startTime: fields.startTime, endDate: fields.endDate, endTime: fields.endTime };
+    await assertRoomFree(req, ev.roomId, bookable(ev, ruleOf(ev), [...ev.exceptions.filter((x) => x.originalDate !== date), day]), [ev.id]);
+  }
   if (same) {
     await prisma.calendarException.deleteMany({ where: { eventId: ev.id, originalDate: date } });
   } else {
@@ -591,17 +647,19 @@ function truncate(ev: SeriesRow, rule: Recurrence, date: string) {
 }
 
 /** "This and following": the series ends before `date` and a new one, as entered, takes over from there. */
-async function updateFollowing(req: Request, ev: SeriesRow, rule: Recurrence, date: string, input: EventInput) {
+async function updateFollowing(req: Request, ev: SeriesRow, rule: Recurrence, date: string, input: EventInput, opts: WriteOptions) {
   // Starting earlier would put the new part on top of the old one's last days.
   if (input.startDate < date) throw badRequest(`From this one on starts on or after ${date}.`);
   // A series that ran for a number of times keeps its total: the new part gets what's left.
   if (rule.end.kind === "count" && input.recurrence?.end.kind === "count" && input.recurrence.end.count === rule.end.count) {
     input = { ...input, recurrence: { ...input.recurrence, end: { kind: "count", count: Math.max(1, rule.end.count - countBefore(ev.startDate, rule, date)) } } };
   }
-  const { data, rule: nextRule, siteIds } = await seriesFields(input, Boolean(ev.sourceFormId));
+  const { data, rule: nextRule, siteIds } = await seriesFields(input, Boolean(ev.sourceFormId), ev.roomId, opts);
   const later = ev.exceptions.filter((x) => x.originalDate >= date);
   const carried = later.filter((x) => isOccurrence(data.startDate, nextRule, x.originalDate)).map((x) => x.id);
   const dropped = later.filter((x) => !carried.includes(x.id)).map((x) => x.id);
+  // The part that takes over books its room from here on; the part before keeps what it had.
+  await assertRoomFree(req, data.roomId, bookable(data, nextRule, ev.exceptions.filter((x) => carried.includes(x.id))), [ev.id]);
   const next = await prisma.$transaction(async (tx) => {
     await tx.calendarEvent.update({ where: { id: ev.id }, data: { ...truncate(ev, rule, date), updatedById: req.user?.userId ?? null, updatedByName: req.user?.name ?? "A form" } });
     const created = await tx.calendarEvent.create({
@@ -614,7 +672,12 @@ async function updateFollowing(req: Request, ev: SeriesRow, rule: Recurrence, da
   return next.id;
 }
 
-export async function updateEvent(req: Request, id: string, scope: Scope, date: string | undefined, input: EventInput, owner?: FormOwner) {
+export function updateEvent(req: Request, id: string, scope: Scope, date: string | undefined, input: EventInput, owner?: FormOwner, opts: WriteOptions = {}) {
+  // The room check and the save together, so nobody books the same room in between.
+  return withRoomLock(() => updateLocked(req, id, scope, date, input, owner, opts));
+}
+
+async function updateLocked(req: Request, id: string, scope: Scope, date: string | undefined, input: EventInput, owner: FormOwner | undefined, opts: WriteOptions) {
   const ev = await loadForWrite(id);
   const rule = ruleOf(ev);
   if (owner) {
@@ -627,12 +690,12 @@ export async function updateEvent(req: Request, id: string, scope: Scope, date: 
   }
   let result: string;
   if (!rule || scope === "all") {
-    result = await updateSeries(req, ev, input);
+    result = await updateSeries(req, ev, input, opts);
   } else {
     if (!date || !isOccurrence(ev.startDate, rule, date)) throw badRequest("That day isn't one of this event's.");
     if (scope === "this") result = await updateOne(req, ev, date, input);
-    else if (date <= ev.firstDate) result = await updateSeries(req, ev, input);
-    else result = await updateFollowing(req, ev, rule, date, input);
+    else if (date <= ev.firstDate) result = await updateSeries(req, ev, input, opts);
+    else result = await updateFollowing(req, ev, rule, date, input, opts);
   }
   if (owner) {
     // The part that takes over "from this one on" belongs to the form as well.
@@ -686,11 +749,20 @@ export async function deleteEvent(req: Request, id: string, scope: Scope, date: 
 }
 
 /** Undo cancelling one day of a series. */
-export async function restoreOccurrence(req: Request, id: string, date: string) {
+export function restoreOccurrence(req: Request, id: string, date: string) {
+  return withRoomLock(() => restoreLocked(req, id, date));
+}
+
+async function restoreLocked(req: Request, id: string, date: string) {
   const ev = await loadForWrite(id);
   assertCanChange(req, sitesOf(ev));
   const ex = ev.exceptions.find((x) => x.originalDate === date && x.cancelled);
   if (!ex) return;
+  // Its room may have been booked by someone else since the day was cancelled.
+  if (ev.roomId) {
+    const back = ev.exceptions.map((x) => (x.id === ex.id ? { ...x, cancelled: false } : x));
+    await assertRoomFree(req, ev.roomId, bookable(ev, ruleOf(ev), back), [ev.id]);
+  }
   const reworded = ex.title !== null || ex.description !== null || ex.location !== null || ex.startDate !== null;
   if (reworded) await prisma.calendarException.update({ where: { id: ex.id }, data: { cancelled: false, updatedByName: req.user?.name ?? "A form" } });
   else await prisma.calendarException.delete({ where: { id: ex.id } });
@@ -738,7 +810,7 @@ export async function setEventPeople(req: Request, id: string, owner: FormOwner)
 export async function formEvents(formId: string, ref?: string | null) {
   const rows = await prisma.calendarEvent.findMany({
     where: { sourceFormId: formId, ...(ref ? { sourceRef: ref } : {}) },
-    include: { sites: { include: { site: { select: { code: true, name: true } } } } },
+    include: { sites: { include: { site: { select: { code: true, name: true } } } }, room: { select: { id: true, name: true, site: { select: { name: true } } } } },
     orderBy: { firstDate: "asc" },
     take: 2000,
   });
@@ -758,6 +830,7 @@ export async function formEvents(formId: string, ref?: string | null) {
     invitees: parseInvitees(ev.invitees),
     feeds: parseFeeds(ev.feeds),
     teamsJoinUrl: ev.teamsJoinUrl,
+    room: roomOf(ev),
     outlook: { sent: Boolean(ev.outlookEventId), waiting: ev.outlookDirty, problem: ev.outlookError },
   }));
 }

@@ -63,6 +63,7 @@ model Site {
   attendanceEvents AttendanceEvent[]
   calendarEvents   CalendarEventSite[]
   calendarFollows  CalendarFollow[]
+  calendarRooms    CalendarRoom[]
 
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
@@ -586,6 +587,12 @@ model CalendarEvent {
   copies     CalendarCopy[]
   mailboxCopies CalendarMailboxCopy[]
 
+  /// The room it books (the Main Office's conference rooms), if any. It holds the
+  /// room for every occurrence's times, pending or not: no other event can book it
+  /// then (services/calendarRooms.ts). Null: no room (or "Other").
+  room   CalendarRoom? @relation(fields: [roomId], references: [id], onDelete: NoAction, onUpdate: NoAction)
+  roomId String?       @db.NVarChar(64)
+
   // ── Outlook (services/outlookSync.ts) ──
   /// The person whose Outlook calendar holds the meeting (its organizer), once sent.
   outlookOrganizerId String?   @db.NVarChar(64)
@@ -604,6 +611,25 @@ model CalendarEvent {
   @@index([firstDate])
   @@index([lastDate])
   @@index([sourceFormId, sourceRef])
+  @@index([roomId])
+}
+
+/// A room at a site that calendar events book, e.g. the Main Office's small and
+/// large conference rooms. An event at a site with rooms says which one it's in
+/// (or Other), and two events can't have the same room at the same time.
+/// Admins add and rename them on the calendar (its Rooms button).
+model CalendarRoom {
+  id        String   @id @default(cuid()) @db.NVarChar(64)
+  site      Site     @relation(fields: [siteId], references: [id], onDelete: NoAction, onUpdate: NoAction)
+  siteId    String   @db.NVarChar(64)
+  name      String   @db.NVarChar(120)
+  sortOrder Int      @default(0)
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  events CalendarEvent[]
+
+  @@index([siteId])
 }
 
 /// A site an event is for, when it isn't for every site.

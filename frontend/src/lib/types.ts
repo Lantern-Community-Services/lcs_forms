@@ -459,6 +459,8 @@ export interface CalendarOccurrence {
   pending: boolean;
   /** The code form that owns it (changes happen there) and its reference, e.g. a request's entry id. */
   source: { slug: string; title: string; ref: string | null } | null;
+  /** The room it books (the Main Office's conference rooms), if any. */
+  room: { id: string; name: string; siteName: string } | null;
 }
 
 /** A whole event (or series) as the editor loads it. */
@@ -486,6 +488,9 @@ export interface CalendarSeries {
   teamsJoinUrl: string | null;
   /** How it stands in Outlook; only for people who can change it. */
   outlook: { sent: boolean; waiting: boolean; error: string | null; syncedAt: string | null } | null;
+  /** The room it books; null for none (or Other). */
+  roomId: string | null;
+  room: { id: string; name: string; siteName: string } | null;
   createdByName: string;
   updatedByName: string | null;
   createdAt: string;
@@ -508,6 +513,22 @@ export interface CalendarEventInput {
   recurrence: import("./recurrence").Recurrence | null;
   /** Give it a Teams meeting link in Outlook. */
   teamsMeeting: boolean;
+  /** The room it books, or null for none / Other. Left out: the room stays as it is. */
+  roomId?: string | null;
+}
+
+/** A room calendar events book: the Main Office's conference rooms. */
+export interface CalendarRoom {
+  id: string;
+  name: string;
+  site: { id: string; code: string; name: string };
+}
+
+/** A room, and whether it's free for the times asked about (null: nothing to check yet). */
+export interface CalendarRoomAvailability extends CalendarRoom {
+  free: boolean | null;
+  /** What's in the way: its title only when you can see that event. */
+  booked: { title: string | null; pending: boolean; eventId: string | null; text: string } | null;
 }
 
 /** The "Add to my Outlook" choices. */

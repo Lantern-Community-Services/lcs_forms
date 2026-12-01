@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import { useNavigate } from "react-router-dom";
-import { AlignLeft, Building2, ExternalLink, Hourglass, MapPin, Pencil, Repeat, Tag as TagIcon, Trash2, Video } from "lucide-react";
+import { AlignLeft, Building2, DoorOpen, ExternalLink, Hourglass, MapPin, Pencil, Repeat, Tag as TagIcon, Trash2, Video } from "lucide-react";
 import { ResponsiveDialog } from "@/components/ui/responsive-dialog";
 import { Button } from "@/components/ui/button";
 import { relativeDayName, whenText } from "@/lib/calendar";
@@ -87,6 +87,11 @@ export function EventDetail({
               <a href={occ.teamsJoinUrl} target="_blank" rel="noopener noreferrer" className="font-semibold text-accent underline underline-offset-2 dark:text-white">
                 Join the Teams meeting
               </a>
+            </Row>
+          )}
+          {occ.room && (
+            <Row icon={<DoorOpen className="h-4 w-4" />}>
+              {occ.room.name} <span className="text-muted">· {occ.room.siteName}</span>
             </Row>
           )}
           {occ.location && <Row icon={<MapPin className="h-4 w-4" />}>{occ.location}</Row>}

@@ -174,6 +174,7 @@ globalThis.__makeCtx = (base) => ({
   calendar: {
     events: (q) => __h("calendar.events", { q: q || {} }),
     categories: () => __h("calendar.categories", {}),
+    rooms: (q) => __h("calendar.rooms", { q: q || {} }),
     create: (event) => __h("calendar.create", { event }),
     form: {
       list: (ref) => __h("calendar.form.list", { ref }),

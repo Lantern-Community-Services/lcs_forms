@@ -3,7 +3,8 @@ import { z } from "zod";
 import { prisma } from "../prisma.js";
 import { env } from "../env.js";
 import { asyncHandler, badRequest, forbidden, notFound } from "../http.js";
-import { lastCalendarLock, lockMailboxCalendars, mailboxesConfigured, markUpcomingDirty, meetingProvidersFor, outlookConfigured, runQueue } from "../services/outlookSync.js";
+import { lastCalendarLock, lockMailboxCalendars, mailboxesConfigured, markUpcomingDirty, meetingProvidersFor, noteCalendarChange, outlookConfigured, runQueue } from "../services/outlookSync.js";
+import { availabilityQuery, listRooms, roomAvailability, roomBody } from "../services/calendarRooms.js";
 import { withGraphToken } from "../services/graphTokens.js";
 import { requireAuth, requirePermission } from "../auth/middleware.js";
 import { actorOf, audit } from "../services/audit.js";
@@ -108,7 +109,8 @@ calendarRouter.post(
   "/events",
   EDIT,
   asyncHandler(async (req, res) => {
-    const id = await createEvent(req, eventInput.parse(req.body));
+    // The calendar asks which room, at a site with rooms (or Other).
+    const id = await createEvent(req, eventInput.parse(req.body), undefined, { requireRoom: true });
     res.status(201).json({ id });
   })
 );
@@ -126,6 +128,7 @@ calendarRouter.patch(
   EDIT,
   asyncHandler(async (req, res) => {
     const body = changeBody.parse(req.body);
+    // A change that leaves roomId out keeps the room as it is (the screens always send it).
     res.json({ id: await updateEvent(req, req.params.id, body.scope, body.date, body.event) });
   })
 );
@@ -149,6 +152,78 @@ calendarRouter.post(
   asyncHandler(async (req, res) => {
     const { date } = z.object({ date: z.string().refine(isDay, "date is a day, YYYY-MM-DD.") }).parse(req.body);
     await restoreOccurrence(req, req.params.id, date);
+    res.json({ ok: true });
+  })
+);
+
+// ── Rooms ────────────────────────────────────────────────────────────────
+
+/** The rooms events can book (the Main Office's conference rooms), by site. Everyone signed in. */
+calendarRouter.get(
+  "/rooms",
+  asyncHandler(async (_req, res) => {
+    res.json(await listRooms());
+  })
+);
+
+/**
+ * Which rooms are free for some times (a repeat rule too): each room, free or not, and
+ * what's in the way (its title only when the person can see that event). `exclude`:
+ * the event being changed, so it doesn't clash with itself.
+ */
+calendarRouter.post(
+  "/rooms/availability",
+  asyncHandler(async (req, res) => {
+    res.json(await roomAvailability(req, availabilityQuery.parse(req.body)));
+  })
+);
+
+calendarRouter.post(
+  "/rooms",
+  MANAGE,
+  asyncHandler(async (req, res) => {
+    const body = roomBody.parse(req.body);
+    const site = await prisma.site.findUnique({ where: { id: body.siteId }, select: { id: true, name: true } });
+    if (!site) throw badRequest("That site no longer exists.");
+    if (await prisma.calendarRoom.findFirst({ where: { siteId: site.id, name: body.name }, select: { id: true } })) throw badRequest(`${site.name} already has a room called that.`);
+    const last = await prisma.calendarRoom.findFirst({ where: { siteId: site.id }, orderBy: { sortOrder: "desc" }, select: { sortOrder: true } });
+    const row = await prisma.calendarRoom.create({ data: { siteId: site.id, name: body.name, sortOrder: (last?.sortOrder ?? -1) + 1 } });
+    await audit({ actor: actorOf(req), action: "calendar.room_created", siteId: site.id, summary: `Added the room "${row.name}" at ${site.name} to the calendar` });
+    res.status(201).json(row);
+  })
+);
+
+calendarRouter.patch(
+  "/rooms/:id",
+  MANAGE,
+  asyncHandler(async (req, res) => {
+    const { name } = roomBody.pick({ name: true }).parse(req.body);
+    const before = await prisma.calendarRoom.findUnique({ where: { id: req.params.id }, include: { site: { select: { name: true } } } });
+    if (!before) throw notFound("That room no longer exists.");
+    if (await prisma.calendarRoom.findFirst({ where: { siteId: before.siteId, name, id: { not: before.id } }, select: { id: true } })) throw badRequest(`${before.site.name} already has a room called that.`);
+    const row = await prisma.calendarRoom.update({ where: { id: before.id }, data: { name } });
+    await audit({ actor: actorOf(req), action: "calendar.room_updated", siteId: before.siteId, summary: `Renamed the room "${before.name}" at ${before.site.name} to "${row.name}"` });
+    // Its name is in the Outlook location of the events that book it.
+    const booked = await prisma.calendarEvent.findMany({ where: { roomId: row.id }, select: { id: true } });
+    await noteCalendarChange(booked.map((e) => e.id));
+    res.json(row);
+  })
+);
+
+/** Remove a room. Events that booked it stay on the calendar, with no room. */
+calendarRouter.delete(
+  "/rooms/:id",
+  MANAGE,
+  asyncHandler(async (req, res) => {
+    const row = await prisma.calendarRoom.findUnique({ where: { id: req.params.id }, include: { site: { select: { name: true } } } });
+    if (!row) throw notFound("That room no longer exists.");
+    const booked = await prisma.calendarEvent.findMany({ where: { roomId: row.id }, select: { id: true } });
+    await prisma.$transaction([
+      prisma.calendarEvent.updateMany({ where: { roomId: row.id }, data: { roomId: null } }),
+      prisma.calendarRoom.delete({ where: { id: row.id } }),
+    ]);
+    await audit({ actor: actorOf(req), action: "calendar.room_deleted", siteId: row.siteId, summary: `Removed the room "${row.name}" at ${row.site.name} from the calendar (${booked.length} event${booked.length === 1 ? "" : "s"} had it)` });
+    await noteCalendarChange(booked.map((e) => e.id));
     res.json({ ok: true });
   })
 );

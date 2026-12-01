@@ -248,8 +248,14 @@ function loadRow(id: string) {
       category: { select: { name: true } },
       sites: { select: { siteId: true } },
       sourceForm: { select: { slug: true } },
+      room: { select: { name: true, site: { select: { name: true } } } },
     },
   });
+}
+
+/** Where it is, for Outlook: the room it books (and its site), then the location as typed. */
+export function placeOf(ev: { location: string | null; room?: { name: string; site: { name: string } } | null }): string {
+  return [ev.room ? `${ev.room.name}, ${ev.room.site.name}` : null, ev.location].filter(Boolean).join(" · ");
 }
 
 /**
@@ -374,7 +380,7 @@ export async function syncEvent(id: string): Promise<void> {
   const meeting = {
     subject: ev.title,
     ...timesOf(ev),
-    location: { displayName: ev.location ?? "" },
+    location: { displayName: placeOf(ev) },
     recurrence,
     attendees: invitees.map((a) => ({ type: "required", emailAddress: { address: a.email, name: a.name } })),
     // Hundreds of yes/no replies in the organizer's inbox help nobody.
@@ -485,7 +491,7 @@ export async function syncEvent(id: string): Promise<void> {
     const copy = {
       subject: ev.title,
       ...timesOf(ev),
-      location: { displayName: ev.location ?? "" },
+      location: { displayName: placeOf(ev) },
       recurrence,
       body: { contentType: "HTML", content: bodyHtml(ev, joinUrl) },
       isReminderOn: p.reminderMinutes !== null,
@@ -588,7 +594,7 @@ export function mailboxCopyOf(ev: SyncRow, recurrence: unknown) {
   return {
     subject: ev.pending ? `Needs approval: ${ev.title}` : ev.title,
     ...timesOf(ev),
-    location: { displayName: ev.location ?? "" },
+    location: { displayName: placeOf(ev) },
     recurrence,
     body: { contentType: "HTML", content: mailboxBodyHtml(ev) },
     isReminderOn: false,
@@ -771,7 +777,7 @@ async function applyExceptions(userId: string, outlookId: string, ev: SyncRow, i
     const moved = x.startDate && x.endDate;
     await graph(userId, "PATCH", item(instance.id), {
       ...(x.title !== null ? { subject: x.title } : {}),
-      ...(x.location !== null ? { location: { displayName: x.location } } : {}),
+      ...(x.location !== null ? { location: { displayName: placeOf({ location: x.location, room: ev.room }) } } : {}),
       ...(moved ? timesOf({ allDay: Boolean(x.allDay), startDate: x.startDate!, startTime: x.startTime, endDate: x.endDate!, endTime: x.endTime }) : {}),
     });
   }

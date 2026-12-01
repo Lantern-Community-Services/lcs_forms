@@ -6,7 +6,7 @@ import { rememberSites } from "./siteNames";
 import { useTourSample } from "./tour/store";
 import { isSample, sampleCatalog, sampleHome, sampleRoster } from "./tour/sampleData";
 import type {
-  ApiKeyRow, AttendanceDetail, CalendarCategory, CalendarEventInput, CalendarOccurrence, CalendarScope, CalendarSeries, OutlookPrefs, OutlookPrefsInput, AttendanceEvent, AuditEvent, DashboardData, FormCatalog, HomeAppCards, HomeData,
+  ApiKeyRow, AttendanceDetail, CalendarCategory, CalendarEventInput, CalendarOccurrence, CalendarRoom, CalendarRoomAvailability, CalendarScope, CalendarSeries, OutlookPrefs, OutlookPrefsInput, AttendanceEvent, AuditEvent, DashboardData, FormCatalog, HomeAppCards, HomeData,
   ManagedUser, RoleSummary, Settings, Site, Tenant, TenantDetail, WebhookRow,
   ClientFieldsMeta,
   ClientProfileResponse,
@@ -287,6 +287,23 @@ export function useCalendarSeries(id: string | undefined) {
   return useQuery({ queryKey: ["calendar", "series", id ?? ""], queryFn: () => api.get<CalendarSeries>(`/calendar/events/${id}`), enabled: Boolean(id) });
 }
 
+/** What a room check sends: the times (and repeat rule), and the event being changed so it doesn't clash with itself. */
+export interface RoomAvailabilityQuery {
+  allDay: boolean;
+  startDate: string;
+  startTime: string | null;
+  endDate: string;
+  endTime: string | null;
+  recurrence: import("./recurrence").Recurrence | null;
+  exclude?: string | null;
+  sites?: string[];
+}
+
+/** The rooms events can book (the Main Office's conference rooms). */
+export function useCalendarRooms() {
+  return useQuery({ queryKey: ["calendar", "rooms"], queryFn: () => api.get<CalendarRoom[]>("/calendar/rooms"), staleTime: 5 * 60_000 });
+}
+
 export const calendarApi = {
   create: (event: CalendarEventInput) => api.post<{ id: string }>("/calendar/events", event),
   update: (id: string, body: { scope: CalendarScope; date?: string; event: CalendarEventInput }) => api.patch<{ id: string }>(`/calendar/events/${id}`, body),
@@ -297,6 +314,10 @@ export const calendarApi = {
   updateCategory: (id: string, body: { name?: string; colorSlot?: number }) => api.patch<CalendarCategory>(`/calendar/categories/${id}`, body),
   removeCategory: (id: string) => api.delete<{ ok: true }>(`/calendar/categories/${id}`),
   reorderCategories: (ids: string[]) => api.put<{ ok: true }>("/calendar/categories/order", { ids }),
+  roomAvailability: (body: RoomAvailabilityQuery) => api.post<CalendarRoomAvailability[]>("/calendar/rooms/availability", body),
+  createRoom: (body: { siteId: string; name: string }) => api.post<CalendarRoom>("/calendar/rooms", body),
+  renameRoom: (id: string, name: string) => api.patch<CalendarRoom>(`/calendar/rooms/${id}`, { name }),
+  removeRoom: (id: string) => api.delete<{ ok: true }>(`/calendar/rooms/${id}`),
   saveOutlook: (body: OutlookPrefsInput) => api.put<{ ok: true }>("/calendar/outlook/me", body),
 };
 
