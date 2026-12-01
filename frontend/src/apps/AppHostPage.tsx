@@ -174,9 +174,11 @@ export function AppHostPage() {
 
 // The tabs row keeps its side padding, so it's 56px (md:px-7) wider than the page below to line up with it.
 const FRAME_WIDTH: Record<PageWidth, string> = { narrow: "max-w-[760px]", tablet: "max-w-[1024px]", wide: "max-w-[1240px]", full: "" };
-const HEADER_WIDTH: Record<PageWidth, string> = { narrow: "max-w-[816px]", tablet: "max-w-[1080px]", wide: "max-w-[1296px]", full: "max-w-[1240px]" };
-/** Narrowest to widest header (a full page's header stops at 1240px, short of a wide page's). */
-const HEADER_ORDER: PageWidth[] = ["narrow", "tablet", "full", "wide"];
+// A full page spans the window, so its title and tabs do too, lined up with its left edge (phones and iPads,
+// always full, get the same: on a 12.9" iPad held sideways they no longer stop short at 1240px).
+const HEADER_WIDTH: Record<PageWidth, string> = { narrow: "max-w-[816px]", tablet: "max-w-[1080px]", wide: "max-w-[1296px]", full: "" };
+/** Narrowest to widest header. */
+const HEADER_ORDER: PageWidth[] = ["narrow", "tablet", "wide", "full"];
 const widestHeader = (widths: PageWidth[]) => widths.reduce((a, b) => (HEADER_ORDER.indexOf(b) > HEADER_ORDER.indexOf(a) ? b : a), "narrow" as PageWidth);
 
 /** Entries waiting on this device, or refused by the server. */
