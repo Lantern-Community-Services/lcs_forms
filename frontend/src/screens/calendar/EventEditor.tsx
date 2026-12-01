@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from "react";
-import { Repeat, Video } from "lucide-react";
+import { DoorOpen, Repeat, Video } from "lucide-react";
 import { ResponsiveDialog } from "@/components/ui/responsive-dialog";
 import { Button } from "@/components/ui/button";
 import { Input, Textarea } from "@/components/ui/input";
@@ -9,10 +9,11 @@ import { CheckboxList } from "@/components/ui/checkbox";
 import { Field, Label } from "@/components/ui/label";
 import { useToast } from "@/components/ui/toast";
 import { useAuth } from "@/lib/auth";
-import { calendarApi, useCalendarCategories, useCalendarMutation, useSites } from "@/lib/queries";
+import { useQuery } from "@tanstack/react-query";
+import { calendarApi, useCalendarCategories, useCalendarMutation, useCalendarRooms, useSites } from "@/lib/queries";
 import { addDays, canonicalRule, daysApart, presetKeyFor, repeatPresets, ruleProblem, toGraphRecurrence, type Recurrence } from "@/lib/recurrence";
 import { categoryColor, longDay, minutesOf, timeOf } from "@/lib/calendar";
-import type { CalendarEventInput, CalendarOccurrence, CalendarScope, CalendarSeries } from "@/lib/types";
+import type { CalendarEventInput, CalendarOccurrence, CalendarRoom, CalendarRoomAvailability, CalendarScope, CalendarSeries } from "@/lib/types";
 import { cn, errorMessage } from "@/lib/utils";
 import { CustomRepeat, EndFields, RepeatSummary, shapeFor, type EndDraft, type RuleShape } from "./RepeatFields";
 
@@ -45,6 +46,8 @@ interface Draft {
   custom: RuleShape;
   end: EndDraft;
   teamsMeeting: boolean;
+  /** The room it books: a room id, "other" (no room), or "" while not chosen. */
+  room: string;
 }
 
 const withoutEnd = ({ end: _end, ...shape }: Recurrence): RuleShape => shape;
@@ -72,6 +75,7 @@ function draftFor(target: EditorTarget, everySite: boolean, ownSiteIds: string[]
       custom: shapeFor("weekly", target.day),
       end: { kind: "never", count: 10, until: addDays(target.day, 90) },
       teamsMeeting: false,
+      room: "",
     };
   }
   const { series: s, scope, occ } = target;
@@ -101,6 +105,8 @@ function draftFor(target: EditorTarget, everySite: boolean, ownSiteIds: string[]
     repeatKey: presetKeyFor(when.startDate, rule),
     custom: rule ? withoutEnd(canonicalRule(s.startDate, rule)) : shapeFor("weekly", when.startDate),
     teamsMeeting: s.teamsMeeting,
+    // An event saved without a room counts as Other.
+    room: s.roomId ?? "other",
     end: {
       kind: rule?.end.kind ?? "never",
       count: rule?.end.kind === "count" ? rule.end.count : 10,
@@ -116,8 +122,20 @@ function ruleOf(d: Draft): Recurrence | null {
   return { ...(preset ?? d.custom), end };
 }
 
+/** The rooms at the sites it's for (every room, for an event for every site). */
+const roomsFor = (rooms: CalendarRoom[], d: Pick<Draft, "allSites" | "siteIds">) => rooms.filter((r) => d.allSites || d.siteIds.includes(r.site.id));
+
+/** The room choice as it stands: one that isn't at its sites any more (a site was unticked) is no choice. */
+const roomChoiceOf = (d: Draft, here: CalendarRoom[]) => (d.room === "other" || here.some((r) => r.id === d.room) ? d.room : "");
+
+/** "Main Office", or "one of its sites" when its rooms are at more than one. */
+const roomPlace = (here: CalendarRoom[]) => (new Set(here.map((r) => r.site.id)).size === 1 ? here[0].site.name : "one of its sites");
+
 /** The first thing wrong with the draft, in words, or null. */
-function problemOf(d: Draft, rule: Recurrence | null, scope: CalendarScope | null, splitDay: string | null, everySite: boolean): string | null {
+function problemOf(
+  d: Draft, rule: Recurrence | null, scope: CalendarScope | null, splitDay: string | null, everySite: boolean,
+  room: { here: CalendarRoom[]; choice: string; taken: CalendarRoomAvailability | null }
+): string | null {
   if (!d.title.trim()) return "Give the event a title.";
   if (!d.startDate || !d.endDate) return "Choose the days.";
   if (!d.allDay && (!d.startTime || !d.endTime)) return "Choose the times, or make it all day.";
@@ -125,7 +143,13 @@ function problemOf(d: Draft, rule: Recurrence | null, scope: CalendarScope | nul
   if (scope !== "this" && !d.allSites && d.siteIds.length === 0) return everySite ? "Choose at least one site, or make it for every site." : "Choose at least one of your sites.";
   if (scope !== "this" && d.allSites && !everySite) return "Only an Admin can add events for every site.";
   if (scope === "following" && splitDay && d.startDate < splitDay) return `From this one on starts on or after ${longDay(splitDay)}.`;
-  if (rule) return ruleProblem(d.startDate, rule);
+  if (rule) {
+    const problem = ruleProblem(d.startDate, rule);
+    if (problem) return problem;
+  }
+  // At a site with rooms, it's in one of them or somewhere else (Other). An event for every site needn't say.
+  if (scope !== "this" && !d.allSites && room.here.length && !room.choice) return `Choose a room at ${roomPlace(room.here)}, or Other.`;
+  if (room.taken) return `The ${room.taken.name} is booked then. Choose another room or time.`;
   return null;
 }
 
@@ -153,7 +177,13 @@ function EditorDialog({ target, onClose }: { target: EditorTarget; onClose: () =
   const single = scope === "this" && target.mode === "edit" && Boolean(target.series.recurrence);
   const splitDay = target.mode === "edit" && scope === "following" ? target.occ?.date ?? null : null;
   const rule = useMemo(() => (single ? null : ruleOf(draft)), [draft, single]);
-  const problem = problemOf(draft, rule, scope, splitDay, everySite);
+  // Rooms: shown when one of its sites has them; a day changed on its own keeps the series' room.
+  const { data: rooms } = useCalendarRooms();
+  const roomsHere = single ? [] : roomsFor(rooms ?? [], draft);
+  const roomChoice = roomChoiceOf(draft, roomsHere);
+  const availability = useRoomAvailability(roomsHere.length > 0, draft, rule, target.mode === "edit" ? target.series.id : null);
+  const taken = availability?.find((a) => a.id === roomChoice && a.free === false) ?? null;
+  const problem = problemOf(draft, rule, scope, splitDay, everySite, { here: roomsHere, choice: roomChoice, taken });
   // Outlook can't repeat every pattern this calendar can; say so before saving.
   const outlookProblem = useMemo(() => {
     if (!rule || !draft.startDate || ruleProblem(draft.startDate, rule)) return null;
@@ -208,6 +238,8 @@ function EditorDialog({ target, onClose }: { target: EditorTarget; onClose: () =
       endTime: draft.allDay ? null : draft.endTime,
       recurrence: single ? (target.mode === "edit" ? target.series.recurrence : null) : rule,
       teamsMeeting: draft.teamsMeeting,
+      // One day of a series keeps the series' room (left out). Otherwise the room, or none.
+      ...(single ? {} : { roomId: roomChoice && roomChoice !== "other" ? roomChoice : null }),
     };
     save.mutate(input, {
       onSuccess: () => {
@@ -361,7 +393,11 @@ function EditorDialog({ target, onClose }: { target: EditorTarget; onClose: () =
           </label>
         )}
 
-        <Field label="Location">
+        {roomsHere.length > 0 && (
+          <RoomField rooms={roomsHere} choice={roomChoice} availability={availability} optional={draft.allSites} onChange={(room) => set({ room })} />
+        )}
+
+        <Field label={roomChoice && roomChoice !== "other" ? "Location (optional)" : "Location"}>
           <Input value={draft.location} onChange={(e) => set({ location: e.target.value })} placeholder="Room, building or address" maxLength={200} className="min-h-[44px] md:min-h-9" />
         </Field>
         <Field label="Notes">
@@ -369,6 +405,103 @@ function EditorDialog({ target, onClose }: { target: EditorTarget; onClose: () =
         </Field>
       </div>
     </ResponsiveDialog>
+  );
+}
+
+/** Which rooms are free for the draft's times, asked a moment after they stop changing. */
+function useRoomAvailability(enabled: boolean, d: Draft, rule: Recurrence | null, exclude: string | null) {
+  const key = JSON.stringify({
+    allDay: d.allDay,
+    startDate: d.startDate,
+    startTime: d.allDay ? null : d.startTime,
+    endDate: d.endDate,
+    endTime: d.allDay ? null : d.endTime,
+    recurrence: rule,
+    exclude,
+  });
+  const [settled, setSettled] = useState(key);
+  useEffect(() => {
+    const t = setTimeout(() => setSettled(key), 350);
+    return () => clearTimeout(t);
+  }, [key]);
+  const { data } = useQuery({
+    queryKey: ["calendar", "rooms", "availability", settled],
+    queryFn: () => calendarApi.roomAvailability(JSON.parse(settled)),
+    enabled: enabled && Boolean(d.startDate),
+    staleTime: 15_000,
+    placeholderData: (prev) => prev,
+  });
+  return enabled ? data ?? null : null;
+}
+
+/**
+ * Which room it's in, at a site with rooms (the Main Office's conference rooms),
+ * or Other. Each room says whether it's free then; a booked one can't be chosen.
+ */
+function RoomField({
+  rooms, choice, availability, optional, onChange,
+}: {
+  rooms: CalendarRoom[];
+  choice: string;
+  availability: CalendarRoomAvailability[] | null;
+  /** An event for every site may book a room, but needn't. */
+  optional: boolean;
+  onChange: (room: string) => void;
+}) {
+  const oneSite = new Set(rooms.map((r) => r.site.id)).size === 1;
+  return (
+    <section className="space-y-2" aria-label="Room">
+      <Label className="mb-0">
+        {oneSite ? `Room at ${rooms[0].site.name}` : "Room"}
+        {optional ? " (optional)" : ""}
+      </Label>
+      <div role="radiogroup" className="grid grid-cols-1 gap-2 sm:grid-cols-3">
+        {rooms.map((r) => {
+          const a = availability?.find((x) => x.id === r.id);
+          const booked = a?.free === false;
+          const by = a?.booked?.title ? `${a.booked.title}${a.booked.pending ? " (waiting on approval)" : ""}, ` : "";
+          return (
+            <button
+              key={r.id}
+              type="button"
+              role="radio"
+              aria-checked={choice === r.id}
+              disabled={booked && choice !== r.id}
+              onClick={() => onChange(r.id)}
+              className={cn(
+                "rounded-input border px-3 py-2 text-left transition-colors disabled:cursor-not-allowed",
+                choice === r.id
+                  ? booked
+                    ? "border-status-redText bg-status-redBg"
+                    : "border-navy bg-navsel/60 dark:border-white/60"
+                  : booked
+                    ? "border-hairline bg-subtle opacity-70"
+                    : "border-hairline hover:bg-rowhover"
+              )}
+            >
+              <span className="flex items-center gap-1.5 text-body font-semibold text-ink">
+                <DoorOpen className="h-4 w-4 shrink-0 text-muted" />
+                <span className="min-w-0">{r.name}</span>
+                {!oneSite && <span className="font-normal text-muted">· {r.site.name}</span>}
+              </span>
+              <span className={cn("mt-0.5 block text-micro", booked ? "text-status-redText" : a?.free ? "text-status-greenText" : "text-muted")}>
+                {booked ? `Booked: ${by}${a?.booked?.text ?? ""}` : a?.free ? "Free then" : "Checking…"}
+              </span>
+            </button>
+          );
+        })}
+        <button
+          type="button"
+          role="radio"
+          aria-checked={choice === "other"}
+          onClick={() => onChange("other")}
+          className={cn("rounded-input border px-3 py-2 text-left transition-colors", choice === "other" ? "border-navy bg-navsel/60 dark:border-white/60" : "border-hairline hover:bg-rowhover")}
+        >
+          <span className="block text-body font-semibold text-ink">{optional ? "No room" : "Other"}</span>
+          <span className="mt-0.5 block text-micro text-muted">{optional ? "Doesn't book a room" : "Not in a conference room"}</span>
+        </button>
+      </div>
+    </section>
   );
 }
 

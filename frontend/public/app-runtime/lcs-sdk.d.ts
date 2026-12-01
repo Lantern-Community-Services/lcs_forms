@@ -376,6 +376,8 @@ declare module "@lcs/sdk" {
     pending: boolean;
     /** The code form that owns it (open /apps/<slug>) and that form's reference for it, e.g. a request's entry id. */
     source: { slug: string; title: string; ref: string | null } | null;
+    /** The room it books (the Main Office's conference rooms), if any. */
+    room: { id: string; name: string; siteName: string } | null;
   }
 
   /** A repeat rule. Weekdays: 0 = Sunday … 6 = Saturday. */
@@ -404,6 +406,27 @@ declare module "@lcs/sdk" {
     recurrence?: CalendarRepeat | null;
     /** Give it a Teams link in Outlook. */
     teamsMeeting?: boolean;
+    /**
+     * The room it books (a CalendarRoom id, at one of its sites), or null for no room / Other. Left out
+     * on a change, the room stays. Two events can't book one room at the same time: a save that would
+     * fails with what's in the way (check first with ctx.calendar.rooms). The calendar screens ask for
+     * one whenever a site with rooms is chosen; a form decides for itself whether to require it.
+     */
+    roomId?: string | null;
+  }
+
+  /** A room calendar events book (the Main Office's conference rooms), and whether it's free for the times asked about. */
+  export interface CalendarRoom {
+    id: string;
+    name: string;
+    site: { id: string; code: string; name: string };
+    /** Free at every occurrence from today on (two years ahead for one that repeats forever); null when no times were given or they don't make sense yet. */
+    free: boolean | null;
+    /**
+     * The first thing in the way when it isn't free. title and eventId are null when the person can't
+     * see that event on the calendar. text: "Tue, Dec 8, 2pm – 3pm".
+     */
+    booked: { title: string | null; pending: boolean; eventId: string | null; allDay: boolean; startDate: string; startTime: string | null; endDate: string; endTime: string | null; text: string } | null;
   }
 
   /**
@@ -947,6 +970,8 @@ declare module "@lcs/server" {
     feeds: string[];
     /** The Teams link, once Outlook has made it (teamsMeeting events). */
     teamsJoinUrl: string | null;
+    /** The room it books, if any. */
+    room: { id: string; name: string; siteName: string } | null;
     /** Where it stands in Outlook: sent (the meeting exists), waiting to be sent, or why it can't be. */
     outlook: { sent: boolean; waiting: boolean; problem: string | null };
   }
@@ -1215,6 +1240,17 @@ declare module "@lcs/server" {
     calendar: {
       events(q: { from: string; to: string; site?: string | string[] }): Omit<import("@lcs/sdk").CalendarOccurrence, "canEdit">[];
       categories(): { id: string; name: string; colorSlot: number }[];
+      /**
+       * The rooms events book (the Main Office's conference rooms), of `site` (codes or ids; omit for
+       * every room). With `event` (its times and repeat rule): whether each is free then, and what's in
+       * the way if not. `exclude`: the event being changed (its calendar event id), so it doesn't clash
+       * with itself. Pending events (waiting on approval) hold their room too. Works in the draft.
+       */
+      rooms(q?: {
+        site?: string | string[];
+        event?: Pick<import("@lcs/sdk").CalendarEventInput, "allDay" | "startDate" | "startTime" | "endDate" | "endTime" | "recurrence">;
+        exclude?: string | string[] | null;
+      }): import("@lcs/sdk").CalendarRoom[];
       /**
        * Add an event as the person using the form, with their calendar rights — e.g. from afterCreate
        * when an event request is approved. Not from the draft or an API key.

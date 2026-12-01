@@ -1,7 +1,7 @@
 import { CalendarDays, MapPin, Plus, Repeat } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { addDays, daysApart } from "@/lib/recurrence";
-import { firstOfMonth, formatTime, lastOfMonth, longDay, relativeDayName, shortDay } from "@/lib/calendar";
+import { firstOfMonth, formatTime, lastOfMonth, longDay, placeText, relativeDayName, shortDay } from "@/lib/calendar";
 import type { CalendarOccurrence } from "@/lib/types";
 import { EmptyState } from "@/components/ui/misc";
 import { colorOf, type ColorOf } from "./colors";
@@ -85,6 +85,7 @@ function AgendaRow({ occ, day, colors, onOpen }: { occ: CalendarOccurrence; day:
           ? `Until ${formatTime(occ.endTime!)}`
           : "All day";
   const where = occ.allSites ? null : occ.sites.map((s) => s.name).join(", ");
+  const place = placeText(occ);
   return (
     <li className="border-b border-hairline last:border-b-0">
       <button type="button" onClick={() => onOpen(occ)} className="flex w-full items-stretch gap-3 px-3 py-2.5 text-left hover:bg-rowhover md:px-4">
@@ -98,13 +99,13 @@ function AgendaRow({ occ, day, colors, onOpen }: { occ: CalendarOccurrence; day:
             <span className="truncate">{occ.title}</span>
             {occ.repeats && <Repeat className="h-3.5 w-3.5 shrink-0 text-muted" aria-label="Repeats" />}
           </span>
-          {(occ.location || where || color.name || occ.pending) && (
+          {(place || where || color.name || occ.pending) && (
             <span className="mt-0.5 flex flex-wrap items-center gap-x-2 text-micro text-muted">
               {occ.pending && <span className="font-semibold text-status-amberText">Needs approval</span>}
               {color.name && <span>{color.name}</span>}
-              {occ.location && (
+              {place && (
                 <span className="inline-flex items-center gap-0.5">
-                  <MapPin className="h-3 w-3" /> {occ.location}
+                  <MapPin className="h-3 w-3" /> {place}
                 </span>
               )}
               {where && <span>{where}</span>}
