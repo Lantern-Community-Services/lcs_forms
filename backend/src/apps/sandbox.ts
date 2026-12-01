@@ -153,6 +153,8 @@ globalThis.__makeCtx = (base) => ({
   },
   caseload: {
     residents: (q) => __h("caseload.residents", q || {}),
+    tenant: (id) => __h("caseload.tenant", { id }),
+    timeline: (id, q) => __h("caseload.timeline", { id, before: q && q.before, limit: q && q.limit }),
     leads: (q) => __h("caseload.leads", q || {}),
     applicants: (q) => __h("caseload.applicants", q || {}),
     signOffs: () => __h("caseload.signOffs", {}),

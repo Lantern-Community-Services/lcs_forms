@@ -27,7 +27,7 @@ import { roleFor } from "../services/permissions.js";
 import { enqueueJob, jobsFor, retryJob } from "./jobs.js";
 import { canUseBuiltForm, entryReach } from "../services/staffGroups.js";
 import { fillMeta } from "../forms/fillMeta.js";
-import { caseloadApplicants, caseloadAssignLead, caseloadLeadChoices, caseloadLeads, caseloadResidents, caseloadSettleTask, caseloadSignOffs, caseloadUnassigned } from "./caseload.js";
+import { caseloadApplicants, caseloadAssignLead, caseloadLeadChoices, caseloadLeads, caseloadResidents, caseloadSettleTask, caseloadSignOffs, caseloadTenant, caseloadTimeline, caseloadUnassigned } from "./caseload.js";
 
 /**
  * A code form at runtime: who can do what (from form.json), entries,
@@ -890,7 +890,7 @@ async function directory(q: { search?: unknown; roles?: unknown; site?: unknown;
  * duplicate check, who'll be told) and tell people, but never hands out residents or acts as a person.
  */
 const GUEST_BLOCKED = new Set([
-  "roster.resident", "roster.residents", "roster.clientInfo", "roster.logActivity", "caseload.residents", "caseload.leads", "caseload.applicants", "caseload.signOffs", "caseload.settleTask", "caseload.assignLead", "caseload.unassigned", "caseload.leadChoices", "calendar.create", "calendar.form.create", "calendar.form.update",
+  "roster.resident", "roster.residents", "roster.clientInfo", "roster.logActivity", "caseload.residents", "caseload.tenant", "caseload.timeline", "caseload.leads", "caseload.applicants", "caseload.signOffs", "caseload.settleTask", "caseload.assignLead", "caseload.unassigned", "caseload.leadChoices", "calendar.create", "calendar.form.create", "calendar.form.update",
   "calendar.form.remove", "calendar.form.setPending", "entries.update", "entries.create", "jobs.retry", "collections.put", "collections.remove",
 ]);
 
@@ -1012,9 +1012,13 @@ function hostFor(app: LoadedApp, user: CurrentUser | null) {
         const { profile, ...tenant } = t;
         return profileView(tenant, profile);
       }
-      // Case management (apps/caseload.ts): what Caseload, the Checklist and Applicants show, read only.
+      // Case management (apps/caseload.ts): what Caseload, the Checklist, Applicants and a resident's Timeline show, read only.
       case "caseload.residents":
         return caseloadResidents(user, args ?? {});
+      case "caseload.tenant":
+        return caseloadTenant(user, args ?? {});
+      case "caseload.timeline":
+        return caseloadTimeline(user, args ?? {});
       case "caseload.leads":
         return caseloadLeads(user, args ?? {});
       case "caseload.applicants":
