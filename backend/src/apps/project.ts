@@ -59,7 +59,8 @@ export const manifestSchema = z.object({
          * "tablet" (1024px, default — an iPad's width, so iPad-designed pages look as they do there),
          * "wide" (1240px, like the app's own screens) or "full" (the whole window, for big dashboards).
          * Phones and iPads always get their whole screen. The form's title and tabs above don't follow
-         * this: they keep one width for the whole form (its widest page's), so they never move between tabs.
+         * this: they keep one width for the whole form (its widest page's, the window for "full"), so they
+         * never move between tabs.
          */
         width: z.enum(["narrow", "tablet", "wide", "full"]).optional(),
       }).strict()
