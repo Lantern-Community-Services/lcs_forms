@@ -28,9 +28,14 @@ export const PERMISSIONS = [
   /** Build and publish code forms: their files, server logic and data. Admin only. */
   "apps.develop",
   /**
+   * Read the calendar (every-site events and their own sites'), and get its
+   * events in their own Outlook. Every role but Arete Staff: a partner sees
+   * only the forms they were given, never Lantern's events.
+   */
+  "calendar.view",
+  /**
    * The whole calendar: categories, events for every site, and any event at
    * all. Deliberately Admin only: no other role gets it, Site Manager included.
-   * Everyone signed in can read the calendar.
    */
   "calendar.manage",
   /**
@@ -136,14 +141,14 @@ export const ROLES: RoleDef[] = [
     key: "main_office",
     name: "Main Office Staff",
     description: "Submits and reads forms, and looks up residents, at the sites they're approved for.",
-    permissions: ["roster.view", "entries.view"],
+    permissions: ["roster.view", "entries.view", "calendar.view"],
     allSites: false,
   },
   {
     key: "site_manager",
     name: "Site Manager",
     description: "Everything Site Staff can do, plus managing the roster and the people at their sites (Site settings).",
-    permissions: ["roster.view", "entries.view", ...ROSTER_MANAGEMENT, "users.manageSite"],
+    permissions: ["roster.view", "entries.view", "calendar.view", ...ROSTER_MANAGEMENT, "users.manageSite"],
     allSites: false,
   },
   {
@@ -151,17 +156,18 @@ export const ROLES: RoleDef[] = [
     key: "site_staff",
     name: "Site Staff",
     description: "Submits and reads forms, and looks up residents, at their sites. A Site Manager can let them manage the roster.",
-    permissions: ["roster.view", "entries.view"],
+    permissions: ["roster.view", "entries.view", "calendar.view"],
     allSites: false,
   },
   {
-    // Arete, the security partner, signing in with their own (aretenyc.com) accounts:
-    // the incident reports at the sites they cover, and nothing else. No roster
-    // screen; the incident forms look residents up for them through their own server code.
+    // Arete, the security partner, signing in with their own (aretenyc.com) accounts
+    // (Collin, 2026-12-01): view the roster and file and read the incident reports at
+    // the sites they cover, and nothing else. No calendar (so none of Lantern's events
+    // in their Outlook either). An Admin can give one person more forms (People & roles).
     key: "arete_staff",
     name: "Arete Staff",
-    description: "Security partner staff (Arete): file and read incident reports, and see the incident reports' Reports, at the sites they're assigned. No other forms, no roster.",
-    permissions: ["entries.view"],
+    description: "Security partner staff (Arete): view the roster, and file and read incident reports (and their Reports), at the sites they're assigned. No other forms, no calendar.",
+    permissions: ["roster.view", "entries.view"],
     allSites: false,
     forms: ["supportive-incidents", "shelter-incidents"],
   },
@@ -217,7 +223,8 @@ export function permissionsFor(
   person: { calendarEditor?: boolean | null; rosterEditor?: boolean | null; clientInfoAccess?: boolean | null; globalAdmin?: boolean | null; viewAsEnabled?: boolean | null }
 ): PermissionKey[] {
   const extra: PermissionKey[] = [];
-  if (person.calendarEditor && !role.permissions.includes("calendar.edit")) extra.push("calendar.edit");
+  // Editing needs a role that reads the calendar at all (not Arete Staff).
+  if (person.calendarEditor && role.permissions.includes("calendar.view") && !role.permissions.includes("calendar.edit")) extra.push("calendar.edit");
   if (person.rosterEditor) for (const p of ROSTER_MANAGEMENT) if (!role.permissions.includes(p)) extra.push(p);
   if (person.clientInfoAccess) for (const p of CLIENT_INFO) if (!role.permissions.includes(p)) extra.push(p);
   if (person.globalAdmin && role.key === "admin") extra.push("admins.manage", "people.records", "email.templates");

@@ -61,12 +61,13 @@ export function Dock({ device, launcherOpen, onToggleLauncher, onCloseLauncher }
   );
   // The account slot is always last: your avatar, opening the account menu.
   // A phone has five slots: Home, Roster, Calendar, All forms and the account
-  // slot leave room for a pin only when there's no Roster. A tablet fits as
-  // many pins as its width allows, up to MAX_NAV_PINS.
+  // slot leave room for a pin only when there's no Roster (or no Calendar: Arete
+  // Staff). A tablet fits as many pins as its width allows, up to MAX_NAV_PINS.
   // A tablet also has Caseload beside the Roster; a phone finds it in the launcher.
+  const calendar = can("calendar.view");
   const caseload = useShowCaseload() && !phone;
   const caseNav = useCaseManagementNav();
-  const fixed = (roster ? 5 : 4) + (caseload ? 1 : 0); // Home, Roster, (Caseload,) Calendar, All forms, the account slot
+  const fixed = 3 + (roster ? 1 : 0) + (calendar ? 1 : 0) + (caseload ? 1 : 0); // Home, All forms, the account slot, (Roster,) (Calendar,) (Caseload)
   const tabletPins = Math.min(MAX_NAV_PINS, Math.max(2, Math.floor((width - TABLET_CHROME) / TABLET_SLOT) - fixed));
   const pins = pinned.slice(0, phone ? 5 - fixed : tabletPins);
   const inForms = (pathname === "/forms" || pathname.startsWith("/f/") || pathname.startsWith("/apps/")) && !(caseNav.board && lit(caseNav.to));
@@ -79,7 +80,7 @@ export function Dock({ device, launcherOpen, onToggleLauncher, onCloseLauncher }
   const caseloadItem = caseload && (
     <DockLink key="caseload" to={caseNav.to} label={caseNav.board ? "Cases" : "Caseload"} Icon={ClipboardList} active={!launcherOpen && lit(caseNav.to)} phone={phone} onClick={onCloseLauncher} />
   );
-  const calendarItem = (
+  const calendarItem = calendar && (
     <DockLink key="calendar" tour="dock-calendar" to="/calendar" label="Calendar" Icon={CalendarDays} active={!launcherOpen && pathname.startsWith("/calendar")} phone={phone} onClick={onCloseLauncher} />
   );
   const all = (

@@ -44,9 +44,9 @@ export const SCOPE_GRANTS: Partial<Record<ApiScope, Grant>> = {
   "audit:read": { all: ["roster.view", "audit.view"], pinned: ["roster.view", "audit.view"] },
   "sites:manage": { all: ["sites.manage", "sites.manageRules"], pinned: ["sites.manageRules"] },
   "people:manage": { all: ["users.manage", "users.manageSite", "people.records"], pinned: ["users.manageSite"] },
-  // Everyone signed in reads the calendar: the scope needs only an active creator.
-  "calendar:read": { all: [], pinned: [] },
-  "calendar:write": { all: ["calendar.manage", "calendar.edit"], pinned: ["calendar.edit"] },
+  // Every role reads the calendar but Arete Staff. Writing goes through the same routes, so it needs reading too.
+  "calendar:read": { all: ["calendar.view"], pinned: ["calendar.view"] },
+  "calendar:write": { all: ["calendar.view", "calendar.manage", "calendar.edit"], pinned: ["calendar.view", "calendar.edit"] },
   "settings:manage": { all: ["settings.manage"], pinned: [] },
   "entries:manage": { all: ["entries.view", "entries.void", "forms.manage"], pinned: ["entries.view", "entries.void", "forms.manage"] },
   "devlog:read": { all: ["devlog.view"], pinned: [] },

@@ -405,7 +405,7 @@ export function AdminPeople() {
                 <p className="rounded-input bg-subtle px-3 py-2 text-label text-muted">
                   Admins can always edit the calendar and its categories.
                 </p>
-              ) : everyone ? (
+              ) : role && !role.permissions.includes("calendar.view") ? null : everyone ? (
                 <label className="flex cursor-pointer items-start justify-between gap-3 rounded-input border border-hairline px-3 py-2.5">
                   <span>
                     <span className="block text-body font-semibold text-ink">Can edit the calendar</span>

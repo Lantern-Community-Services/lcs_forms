@@ -21,6 +21,8 @@ import {
  */
 export const calendarRouter = Router();
 calendarRouter.use(requireAuth);
+// Every role reads the calendar but Arete Staff (a partner): nothing here is theirs, Outlook settings included.
+calendarRouter.use(requirePermission("calendar.view"));
 const MANAGE = requirePermission("calendar.manage");
 const EDIT = requirePermission("calendar.manage", "calendar.edit");
 

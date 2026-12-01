@@ -158,10 +158,13 @@ async function buildTargets(user: User): Promise<Target[]> {
   }
 
   // ── The calendar ── this month and next, as the screen reads them (its site selection is the roster's).
-  targets.push({ key: "cal:categories", label: "Calendar", tier: 1, ttlMs: 24 * HOUR, run: get("/calendar/categories") });
-  for (const day of [nyToday(), addMonths(nyToday(), 1)]) {
-    const { from, to } = fetchRange(day);
-    targets.push({ key: `cal:${from}:${selection ?? "all"}`, label: "Calendar", tier: 1, ttlMs: HOUR, run: get(calendarPath(from, to, selection)) });
+  // Not for a role without the calendar (Arete Staff).
+  if (can("calendar.view")) {
+    targets.push({ key: "cal:categories", label: "Calendar", tier: 1, ttlMs: 24 * HOUR, run: get("/calendar/categories") });
+    for (const day of [nyToday(), addMonths(nyToday(), 1)]) {
+      const { from, to } = fetchRange(day);
+      targets.push({ key: `cal:${from}:${selection ?? "all"}`, label: "Calendar", tier: 1, ttlMs: HOUR, run: get(calendarPath(from, to, selection)) });
+    }
   }
 
   // ── Reading entries back ──
