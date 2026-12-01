@@ -316,7 +316,7 @@ export const calendarApi = {
   reorderCategories: (ids: string[]) => api.put<{ ok: true }>("/calendar/categories/order", { ids }),
   roomAvailability: (body: RoomAvailabilityQuery) => api.post<CalendarRoomAvailability[]>("/calendar/rooms/availability", body),
   createRoom: (body: { siteId: string; name: string }) => api.post<CalendarRoom>("/calendar/rooms", body),
-  renameRoom: (id: string, name: string) => api.patch<CalendarRoom>(`/calendar/rooms/${id}`, { name }),
+  updateRoom: (id: string, body: { name?: string; mailbox?: string | null }) => api.patch<CalendarRoom>(`/calendar/rooms/${id}`, body),
   removeRoom: (id: string) => api.delete<{ ok: true }>(`/calendar/rooms/${id}`),
   saveOutlook: (body: OutlookPrefsInput) => api.put<{ ok: true }>("/calendar/outlook/me", body),
 };

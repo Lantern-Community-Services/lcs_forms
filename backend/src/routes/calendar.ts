@@ -160,6 +160,17 @@ calendarRouter.post(
 
 // ── Rooms ────────────────────────────────────────────────────────────────
 
+/**
+ * A room's Outlook mailbox: one room each, and never a shared mailbox the calendar
+ * already feeds (OUTLOOK_MAILBOXES), whose calendar is kept read-only.
+ */
+async function checkRoomMailbox(mailbox: string | null | undefined, roomId: string | null) {
+  if (!mailbox) return;
+  if (env.outlookMailboxes.some((m) => m.mailbox.toLowerCase() === mailbox)) throw badRequest(`${mailbox} is one of the shared calendars (OUTLOOK_MAILBOXES), not a room's.`);
+  const taken = await prisma.calendarRoom.findFirst({ where: { mailbox, ...(roomId ? { id: { not: roomId } } : {}) }, select: { name: true } });
+  if (taken) throw badRequest(`${mailbox} is already the ${taken.name}'s mailbox.`);
+}
+
 /** The rooms events can book (the Main Office's conference rooms), by site. Everyone signed in. */
 calendarRouter.get(
   "/rooms",
@@ -189,7 +200,8 @@ calendarRouter.post(
     if (!site) throw badRequest("That site no longer exists.");
     if (await prisma.calendarRoom.findFirst({ where: { siteId: site.id, name: body.name }, select: { id: true } })) throw badRequest(`${site.name} already has a room called that.`);
     const last = await prisma.calendarRoom.findFirst({ where: { siteId: site.id }, orderBy: { sortOrder: "desc" }, select: { sortOrder: true } });
-    const row = await prisma.calendarRoom.create({ data: { siteId: site.id, name: body.name, sortOrder: (last?.sortOrder ?? -1) + 1 } });
+    await checkRoomMailbox(body.mailbox, null);
+    const row = await prisma.calendarRoom.create({ data: { siteId: site.id, name: body.name, mailbox: body.mailbox ?? null, sortOrder: (last?.sortOrder ?? -1) + 1 } });
     await audit({ actor: actorOf(req), action: "calendar.room_created", siteId: site.id, summary: `Added the room "${row.name}" at ${site.name} to the calendar` });
     res.status(201).json(row);
   })
@@ -199,13 +211,19 @@ calendarRouter.patch(
   "/rooms/:id",
   MANAGE,
   asyncHandler(async (req, res) => {
-    const { name } = roomBody.pick({ name: true }).parse(req.body);
+    // A new name, its Outlook mailbox (null takes it away), or both.
+    const { name, mailbox } = roomBody.pick({ name: true, mailbox: true }).partial().parse(req.body);
     const before = await prisma.calendarRoom.findUnique({ where: { id: req.params.id }, include: { site: { select: { name: true } } } });
     if (!before) throw notFound("That room no longer exists.");
-    if (await prisma.calendarRoom.findFirst({ where: { siteId: before.siteId, name, id: { not: before.id } }, select: { id: true } })) throw badRequest(`${before.site.name} already has a room called that.`);
-    const row = await prisma.calendarRoom.update({ where: { id: before.id }, data: { name } });
-    await audit({ actor: actorOf(req), action: "calendar.room_updated", siteId: before.siteId, summary: `Renamed the room "${before.name}" at ${before.site.name} to "${row.name}"` });
-    // Its name is in the Outlook location of the events that book it.
+    if (name !== undefined && (await prisma.calendarRoom.findFirst({ where: { siteId: before.siteId, name, id: { not: before.id } }, select: { id: true } }))) throw badRequest(`${before.site.name} already has a room called that.`);
+    if (mailbox !== undefined) await checkRoomMailbox(mailbox, before.id);
+    const row = await prisma.calendarRoom.update({ where: { id: before.id }, data: { ...(name !== undefined ? { name } : {}), ...(mailbox !== undefined ? { mailbox } : {}) } });
+    const said = [
+      row.name !== before.name ? `renamed it to "${row.name}"` : "",
+      row.mailbox !== before.mailbox ? (row.mailbox ? `its Outlook calendar is now ${row.mailbox}` : "it no longer has an Outlook calendar") : "",
+    ].filter(Boolean);
+    if (said.length) await audit({ actor: actorOf(req), action: "calendar.room_updated", siteId: before.siteId, summary: `Changed the room "${before.name}" at ${before.site.name}: ${said.join("; ")}` });
+    // Its name is in the Outlook location of the events that book it, and they go to (or leave) its own calendar.
     const booked = await prisma.calendarEvent.findMany({ where: { roomId: row.id }, select: { id: true } });
     await noteCalendarChange(booked.map((e) => e.id));
     res.json(row);
@@ -363,6 +381,14 @@ calendarRouter.get(
         // The last read-only check of their calendars: who was turned down to read, and anything it couldn't change.
         readOnly: lastCalendarLock,
       },
+      // Rooms with their own Outlook calendar: how many bookings are in each.
+      roomCalendars: await Promise.all(
+        (await prisma.calendarRoom.findMany({ where: { mailbox: { not: null } }, select: { name: true, mailbox: true } })).map(async (r) => ({
+          room: r.name,
+          mailbox: r.mailbox,
+          events: await prisma.calendarMailboxCopy.count({ where: { mailbox: r.mailbox!, outlookEventId: { not: null } } }),
+        }))
+      ),
     });
   })
 );

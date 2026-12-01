@@ -424,9 +424,10 @@ declare module "@lcs/sdk" {
     free: boolean | null;
     /**
      * The first thing in the way when it isn't free. title and eventId are null when the person can't
-     * see that event on the calendar. text: "Tue, Dec 8, 2pm – 3pm".
+     * see that event on the calendar. text: "Tue, Dec 8, 2pm – 3pm". outlook: booked straight in the
+     * room's own Outlook calendar (someone invited the room), not on this calendar.
      */
-    booked: { title: string | null; pending: boolean; eventId: string | null; allDay: boolean; startDate: string; startTime: string | null; endDate: string; endTime: string | null; text: string } | null;
+    booked: { title: string | null; pending: boolean; eventId: string | null; outlook: boolean; allDay: boolean; startDate: string; startTime: string | null; endDate: string; endTime: string | null; text: string } | null;
   }
 
   /**
