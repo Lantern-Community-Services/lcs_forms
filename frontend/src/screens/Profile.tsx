@@ -117,7 +117,7 @@ export function ProfilePage() {
   const landingOptions = [
     { value: "/home", label: "Home" },
     { value: "/forms/all", label: "All forms" },
-    { value: "/calendar", label: "Calendar" },
+    ...(can("calendar.view") ? [{ value: "/calendar", label: "Calendar" }] : []),
     ...(can("roster.view")
       ? [
           { value: "/roster", label: "Roster · Residents" },

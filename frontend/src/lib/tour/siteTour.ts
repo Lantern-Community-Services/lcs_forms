@@ -46,15 +46,21 @@ export function buildSiteTour(
   const first = user.name.split(" ")[0];
   const roster = can("roster.view");
   const noSites = !user.allSites && user.sites.length === 0;
-  const calendarEdit = can("calendar.manage") || can("calendar.edit");
+  // Every role but Arete Staff has the calendar.
+  const calendar = can("calendar.view");
+  const calendarEdit = calendar && (can("calendar.manage") || can("calendar.edit"));
   const steps: TourStep[] = [];
   const add = (s: Omit<TourStep, "id"> & { id: string }) => steps.push(s);
+  // "a, b and c", as the steps below say what's there.
+  const list = (xs: string[]) => (xs.length > 1 ? `${xs.slice(0, -1).join(", ")} and ${xs[xs.length - 1]}` : xs[0]);
+  const whatLives = list(["Lantern's forms", ...(roster ? ["the residents' roster"] : []), ...(calendar ? ["the calendar"] : [])]);
+  const navList = list(["Home", ...(touch ? [] : ["Forms"]), ...(roster ? ["the Roster"] : []), ...(calendar ? ["the Calendar"] : []), "the forms you pin"]);
 
   add({
     id: "welcome",
     title: `Welcome to Lantern Forms${first ? `, ${first}` : ""}`,
     body:
-      `This is where Lantern's forms${roster ? ", the residents' roster" : ""} and the calendar live. Here's a quick look around, ` +
+      `This is where ${whatLives} live. Here's a quick look around, ` +
       `shown for what you can do as ${withArticle(user.role?.name ?? "member of staff")}.\n\nIt takes about a minute. Skip it if you like: it's on your Profile whenever you want it.`,
   });
 
@@ -64,7 +70,7 @@ export function buildSiteTour(
       target: at("nav"),
       placement: "right",
       title: "Everything is in the sidebar",
-      body: `Home, Forms, ${roster ? "the Roster, " : ""}the Calendar and the forms you pin. Press **Ctrl K** to search for a screen, a form${roster ? " or a resident" : ""}.`,
+      body: `${navList}. Press **Ctrl K** to search for a screen, a form${roster ? " or a resident" : ""}.`,
     });
   } else {
     add({
@@ -72,7 +78,7 @@ export function buildSiteTour(
       target: at("dock"),
       placement: "top",
       title: "Everything is down here",
-      body: `Home, ${roster ? "the Roster, " : ""}the Calendar and the forms you pin. **All forms** opens every form, like the apps on a home screen.`,
+      body: `${navList}. **All forms** opens every form, like the apps on a home screen.`,
     });
   }
 
@@ -84,7 +90,7 @@ export function buildSiteTour(
       target: at("home-edit"),
       placement: "bottom",
       title: "This is Home",
-      body: "What needs you, what's coming up on the calendar, what happened lately and your notifications. **Customize** changes what's here, any time you like.",
+      body: `What needs you, ${calendar ? "what's coming up on the calendar, " : ""}what happened lately and your notifications. **Customize** changes what's here, any time you like.`,
     });
     add({
       id: "attention",
@@ -145,23 +151,25 @@ export function buildSiteTour(
     body: `${tap} the pin on **${SAMPLE_FORM_TITLE}**. A pinned form stays ${touch ? "in the dock" : "in the sidebar"}, on every device you sign in on.`,
   });
 
-  add({
-    id: "open-calendar",
-    target: at(touch ? "dock-calendar" : "nav-calendar"),
-    action: "click",
-    title: "Open the Calendar",
-    body: `${tap} **Calendar**.`,
-  });
-  add({
-    id: "calendar",
-    route: "/calendar",
-    target: at(calendarEdit ? "calendar-header" : "calendar-views"),
-    title: "The calendar",
-    body:
-      `${user.allSites ? "Events across Lantern, for every site or for chosen ones" : "Events for every site, and for yours"}. Switch between ${touch && device === "phone" ? "Month, Day and List" : "Month, Week, Day and List"}` +
-      `${touch ? "" : "; ← and → move through the weeks"}. **Outlook** puts them in your own Outlook calendar.` +
-      (calendarEdit ? `\n\nYou can add events${can("calendar.manage") ? "" : " for your sites"}: **New event**, or ${tap.toLowerCase()} a day${touch ? "" : " or drag across the hours"}.` : ""),
-  });
+  if (calendar) {
+    add({
+      id: "open-calendar",
+      target: at(touch ? "dock-calendar" : "nav-calendar"),
+      action: "click",
+      title: "Open the Calendar",
+      body: `${tap} **Calendar**.`,
+    });
+    add({
+      id: "calendar",
+      route: "/calendar",
+      target: at(calendarEdit ? "calendar-header" : "calendar-views"),
+      title: "The calendar",
+      body:
+        `${user.allSites ? "Events across Lantern, for every site or for chosen ones" : "Events for every site, and for yours"}. Switch between ${touch && device === "phone" ? "Month, Day and List" : "Month, Week, Day and List"}` +
+        `${touch ? "" : "; ← and → move through the weeks"}. **Outlook** puts them in your own Outlook calendar.` +
+        (calendarEdit ? `\n\nYou can add events${can("calendar.manage") ? "" : " for your sites"}: **New event**, or ${tap.toLowerCase()} a day${touch ? "" : " or drag across the hours"}.` : ""),
+    });
+  }
 
   if (roster) {
     add({

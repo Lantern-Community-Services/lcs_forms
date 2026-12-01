@@ -389,7 +389,7 @@ export function Sidebar() {
             <NavItem to="/home" label="Home" Icon={Home} collapsed={collapsed} end tour="nav-home" />
             {can("roster.view") && <NavItem to={ROSTER_URL} label="Roster" Icon={Contact} collapsed={collapsed} lit={lit(ROSTER_URL)} count={reviewCount} tour="nav-roster" />}
             {showCaseload && <NavItem to={caseNav.to} label={caseNav.label} Icon={ClipboardList} collapsed={collapsed} lit={lit(caseNav.to)} tour="nav-caseload" />}
-            <NavItem to="/calendar" label="Calendar" Icon={CalendarDays} collapsed={collapsed} tour="nav-calendar" />
+            {can("calendar.view") && <NavItem to="/calendar" label="Calendar" Icon={CalendarDays} collapsed={collapsed} tour="nav-calendar" />}
 
             {/* The forms: the whole catalog, then your pins under it. */}
             <div className="mx-2 my-2.5 h-px shrink-0 bg-hairline" />
