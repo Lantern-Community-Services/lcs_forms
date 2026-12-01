@@ -523,6 +523,8 @@ export interface CalendarEventInput {
 export interface CalendarRoom {
   id: string;
   name: string;
+  /** Its own Outlook mailbox (an Exchange room), if it has one: bookings go into its calendar. */
+  mailbox: string | null;
   site: { id: string; code: string; name: string };
 }
 
@@ -530,7 +532,8 @@ export interface CalendarRoom {
 export interface CalendarRoomAvailability extends CalendarRoom {
   free: boolean | null;
   /** What's in the way: its title only when you can see that event. */
-  booked: { title: string | null; pending: boolean; eventId: string | null; text: string } | null;
+  /** outlook: booked straight in the room's Outlook calendar, not here. */
+  booked: { title: string | null; pending: boolean; eventId: string | null; outlook?: boolean; text: string } | null;
 }
 
 /** The "Add to my Outlook" choices. */

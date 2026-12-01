@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { DoorOpen, Plus, Trash2 } from "lucide-react";
+import { DoorOpen, Mail, Plus, Trash2 } from "lucide-react";
 import { ResponsiveDialog } from "@/components/ui/responsive-dialog";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -25,7 +25,7 @@ export function RoomsDialog({ open, onClose }: { open: boolean; onClose: () => v
   const onError = (e: unknown) => toast(errorMessage(e, "Couldn't save. Try again."), "error");
 
   const create = useCalendarMutation((body: { siteId: string; name: string }) => calendarApi.createRoom(body));
-  const rename = useCalendarMutation(({ id, name }: { id: string; name: string }) => calendarApi.renameRoom(id, name));
+  const update = useCalendarMutation(({ id, ...body }: { id: string; name?: string; mailbox?: string | null }) => calendarApi.updateRoom(id, body));
   const remove = useCalendarMutation((id: string) => calendarApi.removeRoom(id));
 
   // A new room goes where the others are, to start with.
@@ -58,24 +58,36 @@ export function RoomsDialog({ open, onClose }: { open: boolean; onClose: () => v
       <div className="space-y-4">
         <p className="text-label text-muted">
           An event at a site with rooms has to say which room it's in, or Other. Once one has a room, nobody else can book it for the same time, event requests waiting on approval included.
+          A room with its Outlook mailbox gets every booking in its Outlook calendar, and anything booked there in Outlook counts as taken here.
         </p>
         {bySite.map(({ site, rooms: here }) => (
           <section key={site.id} className="space-y-1.5">
             <h3 className="text-caption font-semibold text-muted">{site.name}</h3>
             <ul className="divide-y divide-hairline overflow-hidden rounded-card border border-hairline">
               {here.map((r) => (
-                <li key={r.id} className="flex items-center gap-2 px-3 py-2">
-                  <DoorOpen className="h-4 w-4 shrink-0 text-muted" />
-                  <NameInput room={r} onSave={(n) => rename.mutate({ id: r.id, name: n }, { onError })} />
-                  <button
-                    type="button"
-                    title={`Remove ${r.name}`}
-                    aria-label={`Remove ${r.name}`}
-                    onClick={() => del(r)}
-                    className="flex h-9 w-9 shrink-0 items-center justify-center rounded-input text-muted hover:bg-rowhover hover:text-status-redText"
-                  >
-                    <Trash2 className="h-4 w-4" />
-                  </button>
+                <li key={r.id} className="space-y-1.5 px-3 py-2">
+                  <div className="flex items-center gap-2">
+                    <DoorOpen className="h-4 w-4 shrink-0 text-muted" />
+                    <NameInput room={r} onSave={(n) => update.mutate({ id: r.id, name: n }, { onError })} />
+                    <button
+                      type="button"
+                      title={`Remove ${r.name}`}
+                      aria-label={`Remove ${r.name}`}
+                      onClick={() => del(r)}
+                      className="flex h-9 w-9 shrink-0 items-center justify-center rounded-input text-muted hover:bg-rowhover hover:text-status-redText"
+                    >
+                      <Trash2 className="h-4 w-4" />
+                    </button>
+                  </div>
+                  <MailboxInput
+                    room={r}
+                    onSave={(mailbox) =>
+                      update.mutate(
+                        { id: r.id, mailbox },
+                        { onError, onSuccess: () => toast(mailbox ? `The ${r.name}'s bookings go to ${mailbox}` : `The ${r.name} no longer has an Outlook calendar`) }
+                      )
+                    }
+                  />
                 </li>
               ))}
             </ul>
@@ -100,6 +112,32 @@ export function RoomsDialog({ open, onClose }: { open: boolean; onClose: () => v
         </div>
       </div>
     </ResponsiveDialog>
+  );
+}
+
+/** The room's Outlook mailbox (an Exchange room resource). Saved on leaving the box; empty takes it away. */
+function MailboxInput({ room, onSave }: { room: CalendarRoom; onSave: (mailbox: string | null) => void }) {
+  const [value, setValue] = useState(room.mailbox ?? "");
+  useEffect(() => setValue(room.mailbox ?? ""), [room.mailbox]);
+  const commit = () => {
+    const trimmed = value.trim().toLowerCase();
+    if (trimmed !== (room.mailbox ?? "")) onSave(trimmed || null);
+  };
+  return (
+    <label className="flex items-center gap-2 pl-6">
+      <Mail className="h-3.5 w-3.5 shrink-0 text-muted" aria-hidden />
+      <Input
+        type="email"
+        value={value}
+        onChange={(e) => setValue(e.target.value)}
+        onBlur={commit}
+        onKeyDown={(e) => e.key === "Enter" && (e.currentTarget as HTMLInputElement).blur()}
+        placeholder="Its Outlook room mailbox (optional)"
+        aria-label={`${room.name}'s Outlook room mailbox`}
+        maxLength={320}
+        className="min-h-[36px] min-w-0 flex-1 text-label md:min-h-8"
+      />
+    </label>
   );
 }
 

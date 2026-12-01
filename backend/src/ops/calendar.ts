@@ -161,11 +161,11 @@ export const calendarOps = [
 
   defineOp({
     name: "update_calendar_room",
-    description: "Rename a calendar room (calendar.manage). Events that book it follow.",
+    description: "Rename a calendar room and/or set its own Outlook mailbox (calendar.manage; mailbox null removes it). With a mailbox, every booking is written into that room's Outlook calendar (pending ones Tentative) and what's booked there in Outlook counts as taken. Events that book it follow.",
     scope: "calendar:write",
     as: "creator",
     http: { method: "PATCH", path: "/calendar/rooms/:id" },
-    shape: { id: z.string(), name: roomBody.shape.name },
+    shape: { id: z.string(), name: roomBody.shape.name.optional(), mailbox: roomBody.shape.mailbox },
     run: (ctx, { id, ...body }) => ctx.route(calendarRouter, { method: "PATCH", path: `/rooms/${enc(id)}`, body }),
   }),
 

@@ -459,7 +459,11 @@ function RoomField({
         {rooms.map((r) => {
           const a = availability?.find((x) => x.id === r.id);
           const booked = a?.free === false;
-          const by = a?.booked?.title ? `${a.booked.title}${a.booked.pending ? " (waiting on approval)" : ""}, ` : "";
+          const by = a?.booked?.outlook
+            ? `${a.booked.title ? `${a.booked.title}, ` : ""}in Outlook, `
+            : a?.booked?.title
+              ? `${a.booked.title}${a.booked.pending ? " (waiting on approval)" : ""}, `
+              : "";
           return (
             <button
               key={r.id}
