@@ -96,7 +96,11 @@ async function principals() {
   await rejects(Promise.resolve().then(() => delegatedUser(staff, key(), "settings:manage")), 403, "a creator without the permission can't use the scope");
   check(!delegatedUser(staff, key(), "roster:write").permissions.includes("roster.edit"), "site staff only look at the roster: roster:write gives them no edit");
   check(delegatedUser(rosterStaff, key(), "roster:archive").permissions.includes("roster.archive"), "the roster switch gives site staff roster management");
-  check(delegatedUser(staff, key(), "calendar:read").permissions.length === 0, "calendar:read needs no permission");
+  check(delegatedUser(staff, key(), "calendar:read").permissions.join() === "calendar.view", "calendar:read gives staff calendar.view only");
+  const arete = person("arete_staff", ["s1"], { calendarEditor: true });
+  check(!arete.permissions.includes("calendar.view") && !arete.permissions.includes("calendar.edit"), "Arete Staff get no calendar, even with the editor switch");
+  check(arete.permissions.includes("roster.view") && !arete.permissions.includes("roster.edit"), "Arete Staff view the roster, and don't change it");
+  await rejects(Promise.resolve().then(() => delegatedUser(arete, key(), "calendar:read")), 403, "an Arete Staff key can't read the calendar");
   // Client information: Admins, or the per-person switch; the whole SSN stays Admin only and never reaches a key.
   const clientStaff = person("site_staff", ["s1"], { clientInfoAccess: true });
   check(!staff.permissions.includes("clients.view") && !manager.permissions.includes("clients.view"), "client information is off for staff and managers without the switch");

@@ -52,7 +52,7 @@ export function useGlobalSearch(q: string, categories: NavCategory[]): SearchHit
     const list: PageHit[] = [
       { to: "/home", label: "Home", Icon: Home, words: "dashboard start tasks attention" },
       { to: "/forms", label: "Forms", Icon: LayoutGrid, words: "all forms catalog browse" },
-      { to: "/calendar", label: "Calendar", Icon: CalendarDays, words: "events schedule request" },
+      ...(can("calendar.view") ? [{ to: "/calendar", label: "Calendar", Icon: CalendarDays, words: "events schedule request" }] : []),
       { to: "/notifications", label: "Notifications", Icon: Bell, words: "alerts bell messages" },
       { to: "/profile", label: "Profile & settings", Icon: UserRound, words: "account preferences theme tour tutorial" },
       { to: "/help", label: "Help", Icon: CircleHelp, words: "help guide how to what can i do where support question" },

@@ -165,7 +165,9 @@ function HomeRedirect() {
   const chosen = landingPath(user?.defaultLandingPage);
   // Review is only for people who can act on it; anyone else saved on it lands on the Residents tab.
   const allowed = chosen === "/roster/review" && !can("roster.archive") ? "/roster" : chosen;
-  return <Navigate to={!allowed.startsWith("/roster") || can("roster.view") ? allowed : "/home"} replace />;
+  // Likewise the calendar, for a role without it (Arete Staff).
+  const blocked = (allowed.startsWith("/roster") && !can("roster.view")) || (allowed.startsWith("/calendar") && !can("calendar.view"));
+  return <Navigate to={blocked ? "/home" : allowed} replace />;
 }
 
 /** The review queue, for people who can act on it; anyone else (a bookmark, an old link) gets the roster. */
@@ -245,8 +247,10 @@ export function App() {
         <Route index element={<HomeRedirect />} />
         <Route path="/home" element={<HomePage />} />
         <Route path="/forms" element={<FormsPage />} />
-        {/* Everyone reads the calendar; the screen offers changes to calendar.manage only. */}
-        <Route path="/calendar" element={<CalendarPage />} />
+        {/* Every role reads the calendar but Arete Staff; the screen offers changes to calendar.manage only. */}
+        <Route element={<RequirePermission anyOf={["calendar.view"]} />}>
+          <Route path="/calendar" element={<CalendarPage />} />
+        </Route>
         {/* Built forms. Each screen checks access itself (the form's own settings decide). */}
         <Route path="/f/:slug" element={<FillPage />} />
         <Route path="/f/:slug/share" element={<SharePage />} />

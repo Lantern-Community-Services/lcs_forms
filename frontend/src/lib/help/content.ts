@@ -304,6 +304,7 @@ export const ARTICLES: HelpArticle[] = [
     area: "calendar",
     title: "The calendar",
     summary: "Events for every site or for yours.",
+    needs: ["calendar.view"],
     where: [{ label: "Calendar", to: "/calendar" }],
     words: "calendar events schedule outlook",
     sections: [
@@ -590,17 +591,19 @@ export const ROLE_GUIDES: RoleGuide[] = [
   {
     key: "arete_staff",
     name: "Arete Staff",
-    intro: "You file and read incident reports at the sites you cover. No other forms, and no roster.",
+    intro: "You look up residents and file and read incident reports at the sites you cover. No other forms, and no calendar.",
     can: [
-      "File incident reports at the sites you're assigned.",
+      "Look up residents at the sites you're assigned (the roster), without changing it.",
+      "File incident reports at those sites.",
       "Read those incident reports, and their Reports.",
       "Mark follow-ups done when they're for you.",
     ],
     startHere: [
       { label: "Forms", to: "/forms" },
+      { label: "Residents", to: "/roster" },
       { label: "Notifications", to: "/notifications" },
     ],
-    read: ["getting-around", "filling-forms", "entries", "your-notifications"],
+    read: ["getting-around", "filling-forms", "entries", "roster", "your-notifications"],
   },
   {
     key: "admin",
@@ -744,7 +747,7 @@ export function accessFor(
     see: "What forms tell you, follow-ups waiting on you, and changes to your access.",
     change: ["Choose what's emailed to you, and when (Profile → Notifications)."],
   });
-  add(true, {
+  add(has("calendar.view"), {
     id: "calendar",
     title: "Calendar",
     to: "/calendar",
@@ -755,7 +758,7 @@ export function accessFor(
         ? ["Add, change and remove events at your own sites (not every-site events or categories)."]
         : ["Add events to your own Outlook. To add one to the calendar, ask an Admin."],
     switched: !has("calendar.manage") && has("calendar.edit") && o.switched?.calendar,
-  });
+  }, "The calendar");
   add(
     has("roster.view"),
     {

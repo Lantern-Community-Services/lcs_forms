@@ -82,6 +82,7 @@ export interface WidgetDef {
 
 const STAT: WidgetSize[] = ["small", "medium"];
 const roster = (can: Can) => can("roster.view");
+const calendar = (can: Can) => can("calendar.view");
 
 export const WIDGETS: WidgetDef[] = [
   {
@@ -157,6 +158,7 @@ export const WIDGETS: WidgetDef[] = [
     icon: CalendarDays,
     sizes: STAT,
     compact: true,
+    allowed: calendar,
     render: () => <TodayStat />,
   },
   {
@@ -226,6 +228,7 @@ export const WIDGETS: WidgetDef[] = [
     description: "The next two weeks on the calendar, for your sites.",
     icon: CalendarDays,
     sizes: SIZES,
+    allowed: calendar,
     render: (_ctx, size) => <CalendarWidget size={size} />,
   },
   {
@@ -632,7 +635,7 @@ function QuickActionsWidget({ ctx, size }: { ctx: WidgetCtx; size: WidgetSize })
     { to: "/admin/people", label: can("users.manage") ? "People" : "Site settings", icon: UserRound, show: can("users.manage") || can("users.manageSite") },
     { to: "/admin/builder", label: "Build a form", icon: FilePlus2, show: can("forms.manage") },
     { to: "/admin/apps", label: "Code forms", icon: Code2, show: can("apps.develop") },
-    { to: "/calendar", label: "Calendar", icon: CalendarDays, show: true },
+    { to: "/calendar", label: "Calendar", icon: CalendarDays, show: can("calendar.view") },
     { to: "/notifications", label: "Notifications", icon: Bell, show: true },
   ];
   const shown = [...forms, ...siteLinks, ...screens.filter((s) => s.show)].slice(0, SHORTCUT_COUNT[size]);

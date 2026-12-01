@@ -162,7 +162,8 @@ export interface Recipient {
 /**
  * Everyone who asked for this event in Outlook and may still see it: an
  * every-site event goes to those who ticked "Events for every site"; a site
- * event to those who ticked one of its sites and are still at it.
+ * event to those who ticked one of its sites and are still at it. Only roles
+ * that read the calendar (calendar.view: not Arete Staff).
  */
 export async function recipientsFor(ev: { allSites: boolean; categoryId: string | null; sites: { siteId: string }[] }): Promise<Recipient[]> {
   const siteIds = ev.sites.map((s) => s.siteId);
@@ -181,6 +182,9 @@ export async function recipientsFor(ev: { allSites: boolean; categoryId: string 
     orderBy: { email: "asc" },
   });
   return people
+    // Only roles that read the calendar: an Arete Staff account (a partner) never gets Lantern's
+    // events, whatever it ticked before the role lost the calendar. Taking them off sends them a cancellation.
+    .filter((p) => roleFor(p.roleKey).permissions.includes("calendar.view"))
     .filter((p) => ev.allSites || roleFor(p.roleKey).allSites || p.sites.some((s) => siteIds.includes(s.siteId)))
     .map((p) => ({
       userId: p.id, name: p.name, email: p.email,

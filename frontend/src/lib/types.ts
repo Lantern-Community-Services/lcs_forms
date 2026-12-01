@@ -15,6 +15,8 @@ export type PermissionKey =
   | "settings.manage"
   | "forms.manage"
   | "apps.develop"
+  /** Read the calendar and add its events to one's own Outlook: every role but Arete Staff. */
+  | "calendar.view"
   | "calendar.manage"
   | "calendar.edit"
   /** Make, change and remove Admins: Super Admins only. */
