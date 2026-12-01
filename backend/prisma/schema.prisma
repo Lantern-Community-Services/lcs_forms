@@ -623,6 +623,10 @@ model CalendarRoom {
   site      Site     @relation(fields: [siteId], references: [id], onDelete: NoAction, onUpdate: NoAction)
   siteId    String   @db.NVarChar(64)
   name      String   @db.NVarChar(120)
+  /// The room's own Outlook mailbox (an Exchange room resource), if it has one. Its
+  /// calendar gets every booking (pending ones Tentative), written with the app's own
+  /// access, and what's booked there in Outlook counts as taken here too.
+  mailbox   String?  @db.NVarChar(320)
   sortOrder Int      @default(0)
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt

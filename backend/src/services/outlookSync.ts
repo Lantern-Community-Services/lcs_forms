@@ -78,8 +78,8 @@ export function useGraphForTests(f: typeof fetch, tokens: (userId: string) => Pr
   forceConfigured = true;
 }
 const configured = () => forceConfigured || outlookConfigured();
-/** Anything to send at all: people's calendars or shared mailboxes. */
-const anyConfigured = () => configured() || mailboxesConfigured();
+/** Anything to send at all: people's calendars, shared mailboxes, or rooms' own calendars. */
+const anyConfigured = () => configured() || mailboxesConfigured() || roomCalendarsReadable();
 
 class GraphError extends Error {
   constructor(public status: number, message: string) {
@@ -252,7 +252,7 @@ function loadRow(id: string) {
       category: { select: { name: true } },
       sites: { select: { siteId: true } },
       sourceForm: { select: { slug: true } },
-      room: { select: { name: true, site: { select: { name: true } } } },
+      room: { select: { name: true, mailbox: true, site: { select: { name: true } } } },
     },
   });
 }
@@ -587,14 +587,26 @@ export async function syncEvent(id: string): Promise<void> {
  * can see it on the calendar (every site, or some sites; not a form's event that
  * only invites people by name), and any other when the event is tagged with its feed.
  */
-export function mailboxesFor(ev: { allSites: boolean; sites: unknown[]; feeds: string | null }, mailboxes = env.outlookMailboxes) {
+export function mailboxesFor(
+  ev: { allSites: boolean; sites: unknown[]; feeds: string | null; room?: { mailbox: string | null } | null },
+  mailboxes = env.outlookMailboxes
+): { mailbox: string; feed: string }[] {
   const feeds = jsonList(ev.feeds).filter((x): x is string => typeof x === "string").map((x) => x.toLowerCase());
   const seen = ev.allSites || ev.sites.length > 0;
-  return mailboxes.filter((m) => (m.feed === "all" ? seen : feeds.includes(m.feed)));
+  const shared = mailboxes.filter((m) => (m.feed === "all" ? seen : feeds.includes(m.feed)));
+  // The room it books, in that room's own calendar (CalendarRoom.mailbox).
+  const room = ev.room?.mailbox?.toLowerCase();
+  return room && !shared.some((m) => m.mailbox.toLowerCase() === room) ? [...shared, { mailbox: room, feed: ROOM_FEED }] : shared;
 }
 
-/** A shared mailbox's copy: the title (marked while it waits on approval), times, place, the description and a link. */
-export function mailboxCopyOf(ev: SyncRow, recurrence: unknown) {
+/** The "feed" a room's own mailbox gets: the bookings of that room. */
+export const ROOM_FEED = "room";
+
+/**
+ * A shared mailbox's copy: the title (marked while it waits on approval), times, place, the description and a link.
+ * `room`: the copy in the booked room's own calendar, which is busy for the whole booking (all day included).
+ */
+export function mailboxCopyOf(ev: SyncRow, recurrence: unknown, room = false) {
   return {
     subject: ev.pending ? `Needs approval: ${ev.title}` : ev.title,
     ...timesOf(ev),
@@ -603,7 +615,7 @@ export function mailboxCopyOf(ev: SyncRow, recurrence: unknown) {
     body: { contentType: "HTML", content: mailboxBodyHtml(ev) },
     isReminderOn: false,
     // Waiting on approval: tentative, so it reads as not settled yet.
-    showAs: ev.pending ? "tentative" : ev.allDay ? "free" : "busy",
+    showAs: ev.pending ? "tentative" : ev.allDay && !room ? "free" : "busy",
     categories: ev.category ? [ev.category.name] : [],
   };
 }
@@ -638,10 +650,10 @@ export async function syncMailboxes(id: string): Promise<void> {
     else targets = [];
   }
   const exceptions = ev.exceptions.map((x) => ({ d: x.originalDate, c: x.cancelled, t: x.title, l: x.location, s: [x.allDay, x.startDate, x.startTime, x.endDate, x.endTime] }));
-  const copy = mailboxCopyOf(ev, recurrence);
-  const hash = sha1({ copy, exceptions });
 
   for (const m of targets) {
+    const copy = mailboxCopyOf(ev, recurrence, m.feed === ROOM_FEED);
+    const hash = sha1({ copy, exceptions });
     const who = mailboxWho(m.mailbox);
     const row = copies.find((c) => c.mailbox === m.mailbox);
     if (row?.outlookEventId && row.hash === hash && !row.error) continue;
@@ -680,6 +692,87 @@ export async function syncMailboxes(id: string): Promise<void> {
   }
   if (problems.length) throw new Error(problems.length === 1 ? problems[0] : `${problems.length} shared-calendar problems. First: ${problems[0]}`);
 }
+
+// ── A room's own Outlook calendar, read for clashes ─────────────────────
+
+/** Something booked in a room's Outlook calendar that the app didn't put there. */
+export interface OutlookBooking {
+  subject: string | null;
+  /** Shown Tentative in Outlook (not confirmed). */
+  tentative: boolean;
+  allDay: boolean;
+  /** New York wall clock. For all day: the first and the last day (inclusive). */
+  startDate: string;
+  startTime: string | null;
+  endDate: string;
+  endTime: string | null;
+}
+
+/** Can the app read rooms' calendars at all (its own Microsoft access is set up)? */
+export const roomCalendarsReadable = () => forceConfigured || ssoConfigured;
+
+const busyCache = new Map<string, { at: number; items: OutlookBooking[] }>();
+const BUSY_TTL_MS = 30_000;
+
+/**
+ * What's booked in a room's Outlook calendar between two days (inclusive), apart
+ * from the copies the app wrote itself (those are its own events, checked from the
+ * database). Free and cancelled items don't count. Private meetings keep no subject.
+ * Read with the app's own access. `fresh` false (showing which rooms are free as
+ * someone types): what was read in the last 30 seconds will do. A save always reads it now.
+ */
+export async function roomOutlookBookings(mailbox: string, from: string, to: string, fresh = true): Promise<OutlookBooking[]> {
+  const address = mailbox.toLowerCase();
+  const key = `${address}|${from}|${to}`;
+  const hit = busyCache.get(key);
+  if (!fresh && hit && Date.now() - hit.at < BUSY_TTL_MS) return hit.items;
+  const who = mailboxWho(address);
+  // The app's own copies in this calendar, and ones it's about to remove.
+  const [copies, trash] = await Promise.all([
+    prisma.calendarMailboxCopy.findMany({ where: { mailbox: address, outlookEventId: { not: null } }, select: { outlookEventId: true } }),
+    prisma.calendarOutlookTrash.findMany({ where: { ownerId: who }, select: { outlookEventId: true } }),
+  ]);
+  const ours = new Set([...copies.map((c) => c.outlookEventId!), ...trash.map((t) => t.outlookEventId)]);
+  // A day either side: the window is UTC to Graph, the times come back in New York time.
+  const query = new URLSearchParams({
+    startDateTime: `${addDays(from, -1)}T00:00:00`,
+    endDateTime: `${addDays(to, 2)}T00:00:00`,
+    $select: "subject,start,end,isAllDay,showAs,isCancelled,sensitivity,seriesMasterId,type",
+    $top: "500",
+  });
+  const items: OutlookBooking[] = [];
+  let path: string | null = `/calendar/calendarView?${query}`;
+  for (let page = 0; path && page < 20; page++) {
+    type View = { value: { id: string; seriesMasterId?: string | null; subject?: string; isAllDay?: boolean; showAs?: string; isCancelled?: boolean; sensitivity?: string; start: { dateTime: string }; end: { dateTime: string } }[]; "@odata.nextLink"?: string };
+    const res: View | null = await graph<View>(who, "GET", path);
+    for (const x of res?.value ?? []) {
+      if (ours.has(x.id) || (x.seriesMasterId && ours.has(x.seriesMasterId))) continue;
+      if (x.isCancelled || x.showAs === "free") continue;
+      const start = x.start.dateTime;
+      const end = x.end.dateTime;
+      const allDay = Boolean(x.isAllDay);
+      items.push({
+        subject: x.sensitivity === "private" || x.sensitivity === "confidential" ? null : x.subject?.trim() || null,
+        tentative: x.showAs === "tentative",
+        allDay,
+        startDate: start.slice(0, 10),
+        startTime: allDay ? null : start.slice(11, 16),
+        // Outlook's all-day end is the midnight after; the last day is the one before it.
+        endDate: allDay ? addDays(end.slice(0, 10), -1) : end.slice(0, 10),
+        endTime: allDay ? null : end.slice(11, 16),
+      });
+    }
+    const next: string | undefined = res?.["@odata.nextLink"];
+    path = next ? next.slice(next.indexOf("/calendar/calendarView")) : null;
+  }
+  busyCache.set(key, { at: Date.now(), items });
+  return items;
+}
+
+/** Forget what was read from a room's calendar (after the app writes to it). */
+export const forgetRoomBookings = (mailbox: string) => {
+  for (const k of busyCache.keys()) if (k.startsWith(`${mailbox.toLowerCase()}|`)) busyCache.delete(k);
+};
 
 /** Calendar sharing roles that can change events. Anyone holding one is turned down to "read". */
 const EDIT_ROLES = new Set(["write", "delegateWithoutPrivateEventAccess", "delegateWithPrivateEventAccess", "custom"]);
@@ -877,7 +970,7 @@ export async function runQueue(): Promise<{ sent: number; failed: number; waitin
     const trash = await prisma.calendarOutlookTrash.findMany({ orderBy: { createdAt: "asc" } });
     const owners = await withGraphToken(trash.filter((t) => !isMailbox(t.ownerId)).map((t) => t.ownerId));
     // A shared mailbox's copy goes with the app's own access, while that's set up.
-    if (mailboxesConfigured()) for (const t of trash) if (isMailbox(t.ownerId)) owners.add(t.ownerId);
+    if (mailboxesConfigured() || roomCalendarsReadable()) for (const t of trash) if (isMailbox(t.ownerId)) owners.add(t.ownerId);
     for (const t of trash) {
       if (!owners.has(t.ownerId)) {
         // Only its owner's own sign-in can remove it.
@@ -908,7 +1001,8 @@ export async function runQueue(): Promise<{ sent: number; failed: number; waitin
           await prisma.calendarEvent.update({ where: { id }, data: { outlookError: message } }).catch(() => {});
         }
       }
-      if (mailboxesConfigured()) {
+      // Shared mailboxes, and the booked room's own calendar.
+      if (mailboxesConfigured() || roomCalendarsReadable()) {
         try {
           await syncMailboxes(id);
           // Only the shared mailboxes are on: nothing else will mark it sent.
