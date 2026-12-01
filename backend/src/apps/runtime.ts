@@ -21,6 +21,7 @@ import { routeFromApp, sendNotification } from "./notify.js";
 import { entryInput, routeQuietly } from "../services/routing.js";
 import type { Request } from "express";
 import { createEvent, deleteEvent, eventInput, feedsSchema, formEvents, inviteesSchema, loadOccurrences, scopeSchema, setEventPending, setEventPeople, updateEvent, type FormOwner } from "../services/calendar.js";
+import { availabilityQuery, roomAvailability } from "../services/calendarRooms.js";
 import { noteCalendarChange } from "../services/outlookSync.js";
 import { OFFICE, formIncludesOffice, isOffice, notOffice } from "../services/officeSites.js";
 import { roleFor } from "../services/permissions.js";
@@ -1066,6 +1067,22 @@ function hostFor(app: LoadedApp, user: CurrentUser | null) {
         return sendNotification(app, user, args ?? {});
       case "notify.route":
         return routeFromApp(app, user, String(args?.event ?? ""), args?.message ?? {});
+      case "calendar.rooms": {
+        // Read-only, so the draft may ask too. Titles of what's in the way only when the person can see it.
+        const asker = (user ?? { userId: "", name: "Server code", permissions: [], siteIds: null }) as CurrentUser;
+        const q = args?.q ?? {};
+        const ev = q.event && typeof q.event === "object" ? q.event : null;
+        return roomAvailability({ user: asker } as unknown as Request, availabilityQuery.parse({
+          allDay: Boolean(ev?.allDay),
+          startDate: typeof ev?.startDate === "string" ? ev.startDate : "",
+          startTime: ev?.startTime ?? null,
+          endDate: ev?.endDate ?? null,
+          endTime: ev?.endTime ?? null,
+          recurrence: ev?.recurrence ?? null,
+          exclude: q.exclude ?? null,
+          sites: q.site ? (Array.isArray(q.site) ? q.site : [q.site]).map(String) : null,
+        }));
+      }
       case "calendar.categories":
         return prisma.calendarCategory.findMany({ orderBy: { sortOrder: "asc" }, select: { id: true, name: true, colorSlot: true } });
       case "calendar.create": {

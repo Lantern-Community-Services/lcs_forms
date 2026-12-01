@@ -1,6 +1,7 @@
 import { z } from "zod";
 import { calendarRouter } from "../routes/calendar.js";
 import { categoryBody, eventInput, scopeSchema } from "../services/calendar.js";
+import { availabilityQuery, roomBody } from "../services/calendarRooms.js";
 import { defineOp } from "./registry.js";
 
 /**
@@ -125,5 +126,58 @@ export const calendarOps = [
     confirm: true,
     annotations: { destructiveHint: true },
     run: (ctx, a) => ctx.route(calendarRouter, { method: "DELETE", path: `/categories/${enc(a.id)}` }),
+  }),
+  defineOp({
+    name: "list_calendar_rooms",
+    description: "Rooms calendar events book (the Main Office's conference rooms), with their site. An event at a site with rooms must say which (roomId), or null for Other; two events can't book one room at the same time.",
+    scope: "calendar:read",
+    as: "creator",
+    http: { method: "GET", path: "/calendar/rooms" },
+    shape: {},
+    annotations: { readOnlyHint: true },
+    run: (ctx) => ctx.route(calendarRouter, { method: "GET", path: "/rooms" }),
+  }),
+
+  defineOp({
+    name: "calendar_room_availability",
+    description: "Which rooms are free for some times (with a repeat rule, every occurrence from today on): each room with free true/false and what's booked then. exclude: an event id, so the event being changed doesn't clash with itself. sites: site codes or ids to narrow the rooms.",
+    scope: "calendar:read",
+    as: "creator",
+    http: { method: "POST", path: "/calendar/rooms/availability" },
+    shape: availabilityQuery.shape,
+    annotations: { readOnlyHint: true },
+    run: (ctx, a) => ctx.route(calendarRouter, { method: "POST", path: "/rooms/availability", body: a }),
+  }),
+
+  defineOp({
+    name: "create_calendar_room",
+    description: "Add a room that calendar events at a site can book (calendar.manage).",
+    scope: "calendar:write",
+    as: "creator",
+    http: { method: "POST", path: "/calendar/rooms" },
+    shape: roomBody.shape,
+    run: (ctx, a) => ctx.route(calendarRouter, { method: "POST", path: "/rooms", body: a }),
+  }),
+
+  defineOp({
+    name: "update_calendar_room",
+    description: "Rename a calendar room (calendar.manage). Events that book it follow.",
+    scope: "calendar:write",
+    as: "creator",
+    http: { method: "PATCH", path: "/calendar/rooms/:id" },
+    shape: { id: z.string(), name: roomBody.shape.name },
+    run: (ctx, { id, ...body }) => ctx.route(calendarRouter, { method: "PATCH", path: `/rooms/${enc(id)}`, body }),
+  }),
+
+  defineOp({
+    name: "delete_calendar_room",
+    description: "Remove a calendar room (calendar.manage). Events that booked it stay on the calendar with no room.",
+    scope: "calendar:write",
+    as: "creator",
+    http: { method: "DELETE", path: "/calendar/rooms/:id" },
+    shape: { id: z.string() },
+    confirm: true,
+    annotations: { destructiveHint: true },
+    run: (ctx, a) => ctx.route(calendarRouter, { method: "DELETE", path: `/rooms/${enc(a.id)}` }),
   }),
 ];

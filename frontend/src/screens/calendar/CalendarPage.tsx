@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState } from "react";
 import { Link, useSearchParams } from "react-router-dom";
 import { useQueryClient } from "@tanstack/react-query";
-import { CalendarDays, ChevronLeft, ChevronRight, Filter, Mail, Plus, Tags } from "lucide-react";
+import { CalendarDays, ChevronLeft, ChevronRight, DoorOpen, Filter, Mail, Plus, Tags } from "lucide-react";
 import { useAuth } from "@/lib/auth";
 import { useNavCatalog } from "@/components/shell/navData";
 import { useDeviceKind } from "@/lib/device";
@@ -26,6 +26,7 @@ import { AgendaList } from "./AgendaList";
 import { EventDetail, ScopeDialog } from "./EventDetail";
 import { EventEditor, type EditorTarget } from "./EventEditor";
 import { CategoriesDialog } from "./CategoriesDialog";
+import { RoomsDialog } from "./RoomsDialog";
 import { OutlookDialog } from "./OutlookDialog";
 import { useTour } from "@/lib/tour/TourProvider";
 import { PageHelp } from "@/components/PageHelp";
@@ -108,6 +109,7 @@ export function CalendarPage() {
   const [editor, setEditor] = useState<EditorTarget | null>(null);
   const [scopeFor, setScopeFor] = useState<{ action: "edit" | "delete"; occ: CalendarOccurrence } | null>(null);
   const [showCategories, setShowCategories] = useState(false);
+  const [showRooms, setShowRooms] = useState(false);
   const [requestFor, setRequestFor] = useState<RequestSlot | null>(null);
   // "Add to my Outlook": offered in a line above the calendar until it's answered, rather
   // than a dialog over the calendar on someone's first visit.
@@ -337,6 +339,11 @@ export function CalendarPage() {
                 <Tags className="h-4 w-4" /> Edit categories
               </Button>
             )}
+            {manage && (
+              <Button variant="secondary" onClick={() => setShowRooms(true)} title="Rooms events can book">
+                <DoorOpen className="h-4 w-4" /> Rooms
+              </Button>
+            )}
             {outlookButton}
             <span className="flex-1" />
             {viewSwitch}
@@ -370,6 +377,7 @@ export function CalendarPage() {
       <EventEditor target={editor} onClose={() => setEditor(null)} />
       <OutlookDialog open={showOutlook} onClose={() => setShowOutlook(false)} />
       {manage && <CategoriesDialog open={showCategories} onClose={() => setShowCategories(false)} />}
+      {manage && <RoomsDialog open={showRooms} onClose={() => setShowRooms(false)} />}
       {requestForm && <RequestPrompt slot={requestFor} formUrl={requestForm.url} onClose={() => setRequestFor(null)} />}
     </div>
   );

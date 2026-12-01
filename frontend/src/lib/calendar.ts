@@ -217,6 +217,11 @@ export function layoutDay(day: string, items: CalendarOccurrence[]): Placed[] {
   return placed;
 }
 
+/** Where it is, in one line: the room it books, then the location as typed ("Large conference room · Bring a laptop"). */
+export function placeText(o: Pick<CalendarOccurrence, "room" | "location">): string {
+  return [o.room?.name, o.location].filter(Boolean).join(" · ");
+}
+
 /** Is `day` within the dates of the month `anchor` is in? */
 export const inMonth = (day: string, anchor: string) => day.slice(0, 7) === anchor.slice(0, 7);
 

@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import { Repeat } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { DAY_SHORT, weekdayOf } from "@/lib/recurrence";
-import { formatTime, isSpanning, layoutDay, layoutWeek, nyNowMinutes, timeOf, type Segment } from "@/lib/calendar";
+import { formatTime, isSpanning, layoutDay, layoutWeek, nyNowMinutes, placeText, timeOf, type Segment } from "@/lib/calendar";
 import type { CalendarOccurrence } from "@/lib/types";
 import { colorOf, type ColorOf } from "./colors";
 
@@ -286,7 +286,7 @@ function DayColumn({
                 <span className="block truncate text-micro font-medium text-muted">
                   {p.occ.pending && "Needs approval · "}
                   {formatTime(p.occ.startTime!)} – {formatTime(p.occ.endTime!)}
-                  {p.occ.location ? ` · ${p.occ.location}` : ""}
+                  {placeText(p.occ) ? ` · ${placeText(p.occ)}` : ""}
                 </span>
               </>
             )}
