@@ -564,7 +564,7 @@ function PinRow({ count, editing, phone, children }: { count: number; editing: b
           {editing &&
             Array.from({ length: open }, (_, i) => (
               <span key={i} aria-hidden className="flex justify-center py-1">
-                <span className="h-[58px] w-[58px] rounded-[16px] border-[1.5px] border-dashed border-muted/40" />
+                <span className="h-[56px] w-[56px] rounded-panel border-[1.5px] border-dashed border-muted/40" />
               </span>
             ))}
         </div>

@@ -124,7 +124,7 @@ export function CommandPalette() {
             aria-expanded="true"
             aria-controls="command-palette-list"
             aria-activedescendant={rows[active] ? `command-row-${active}` : undefined}
-            className="min-w-0 flex-1 border-0 bg-transparent text-body-lg text-ink outline-none placeholder:text-muted"
+            className="min-w-0 flex-1 border-0 bg-transparent text-body-lg text-ink outline-none placeholder:text-muted focus-visible:outline-none"
           />
           <kbd className="rounded-[5px] border border-strongline px-1.5 py-px text-micro font-semibold text-muted">Esc</kbd>
         </div>

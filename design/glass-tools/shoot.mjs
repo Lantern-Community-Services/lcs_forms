@@ -130,14 +130,16 @@ mkdirSync(OUT, { recursive: true });
 for (const device of devices) {
   for (const theme of themes) {
     await page.setDevice(device, { dark: theme === "dark" });
+    // One real load per size and theme; after that, screens change the way a click would.
+    await page.goto("/home", { settle: 900 });
     const dir = resolve(OUT, `${device}-${theme}`);
     for (const s of wanted) {
       // Admin's desk screens aren't offered on a phone or tablet.
       if (s.desktopOnly && DEVICES[device].kind !== "desktop") continue;
       const key = `${device}-${theme}/${s.name}`;
       try {
-        await page.goto(s.path, { settle: s.frame ? 1500 : 800 });
-        if (s.frame) await page.wait(1200);
+        await page.route(s.path, { settle: s.frame ? 900 : 500 });
+        if (s.frame) await page.wait(900);
         for (const step of s.steps ?? []) await step(page);
         const where = await page.eval("location.pathname + location.search");
         await page.shot(resolve(dir, `${s.name}.jpg`));
@@ -160,6 +162,45 @@ for (const device of devices) {
     }
     writeFileSync(reportFile, JSON.stringify(report, null, 1));
   }
+}
+
+// Signed-out pages: sign-in, the first-sign-in welcome, a public form, a shared link.
+if (!sets || sets.includes("public")) {
+  const pub = await openPage(browser, { base: BASE, signedOut: true });
+  const publicForm = args["public-form"];
+  const shareToken = args["share-token"];
+  const appShareToken = args["app-share-token"];
+  const list = [
+    ["signin", "/signin", null],
+    ["welcome", "/welcome", `fetch("/api/auth/dev-newcomer", { method: "POST" }).then(r => r.status)`],
+    ...(publicForm ? [["public-form", `/p/${publicForm}`, null]] : []),
+    ...(shareToken ? [["shared-form", `/s/${shareToken}`, null]] : []),
+    ...(appShareToken ? [["shared-code-form", `/s/${appShareToken}`, null]] : []),
+  ].filter(([name]) => !only || only.test(name));
+  for (const device of devices) {
+    for (const theme of themes) {
+      await pub.setDevice(device, { dark: theme === "dark" });
+      const dir = resolve(OUT, `${device}-${theme}`);
+      for (const [name, path, before] of list) {
+        const key = `${device}-${theme}/${name}`;
+        try {
+          if (before) {
+            await pub.goto("/signin");
+            await pub.eval(before);
+          }
+          await pub.goto(path, { settle: 1200 });
+          await pub.shot(resolve(dir, `${name}.jpg`));
+          const tall = await pub.tallShot(resolve(dir, `${name}__tall.jpg`));
+          report[key] = { path, landed: await pub.eval("location.pathname"), tall, errors: [...new Set(pub.errors)].slice(0, 6) };
+          console.log(`  ${key}   → ${report[key].landed}`);
+        } catch (e) {
+          report[key] = { path, failed: String(e.message ?? e) };
+          console.log(`  ${key}   FAILED ${e.message ?? e}`);
+        }
+      }
+    }
+  }
+  writeFileSync(reportFile, JSON.stringify(report, null, 1));
 }
 
 await browser.close();

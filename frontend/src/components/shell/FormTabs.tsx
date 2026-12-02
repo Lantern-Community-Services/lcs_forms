@@ -58,14 +58,14 @@ export function FormTabsHeader({
           {/* On a phone the tabs alone don't say which form this is (Entries, Notifications…). */}
           <p className={cn("truncate px-4 font-heading text-lead font-extrabold text-ink md:hidden", showTabs ? "pt-1" : "py-2")}>{title}</p>
         </div>
-        <div className="min-w-0 [grid-area:tabs]">
+        <div className="min-w-0 px-3 [grid-area:tabs] md:px-0">
           {showTabs ? (
             // More tabs than room (Petty Cash has eight): the row scrolls sideways rather than running under the links.
             <nav
               ref={navRef}
               aria-label={title}
               data-tour="app-tabs"
-              className="glass-tabs mx-3 mt-1.5 scroll-px-8 md:mx-0 md:mt-2.5"
+              className="glass-tabs mt-1.5 scroll-px-8 md:mt-2.5"
             >
               {tabs.map((t) => (
                 <NavLink

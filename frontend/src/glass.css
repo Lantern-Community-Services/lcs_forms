@@ -183,3 +183,118 @@ html [role="tablist"] > [role="tab"][aria-selected="true"] {
   background-color: rgb(var(--glass-sel));
   box-shadow: var(--sh-raised);
 }
+
+/* ── The page meets the dock ──────────────────────────────────────────────────
+   On a phone or tablet the dock floats under the page. The page's last few
+   pixels dissolve instead of ending in a hard line above it. */
+html:is([data-device="phone"], [data-device="tablet"]) [data-ui~="main"] {
+  -webkit-mask-image: linear-gradient(to bottom, #000 calc(100% - 14px), transparent);
+  mask-image: linear-gradient(to bottom, #000 calc(100% - 14px), transparent);
+}
+
+/* A strip that used the old sidebar grey (a code form's side panel, a locked
+   form's bar): part clear on the field now. */
+html .bg-sidebar:not(.glass-chrome) { background-color: rgb(var(--c-sidebar) / 0.55); }
+
+/* ── A form's sheet ───────────────────────────────────────────────────────────
+   Filling in a form (screens/builtforms/FillPage, components/formkit/FormRenderer):
+   a card with the heading on top, the questions in the middle with a step list
+   down the side when the sheet is wide enough, and the buttons along the foot.
+   The list is the form's pages, or the sections of a one-page form. On a narrow
+   sheet (a phone) the pages show as a progress bar instead. */
+.glass-form-sheet { container-type: inline-size; }
+.glass-form-head { padding: 20px 20px 16px; border-bottom: 1px solid rgb(var(--c-hairline)); }
+.glass-form-pad { padding: 20px; }
+.glass-form-main { min-width: 0; padding: 20px; }
+.glass-form-note { padding: 12px 20px; }
+.glass-form-foot {
+  padding: 14px 20px;
+  border-top: 1px solid rgb(var(--c-hairline));
+  border-radius: 0 0 var(--r-card) var(--r-card);
+  background-color: rgb(var(--c-surface) / 0.5);
+}
+.glass-form-foot + .glass-form-note { padding-top: 0; background-color: rgb(var(--c-surface) / 0.5); border-radius: 0 0 var(--r-card) var(--r-card); }
+.glass-form-foot:has(+ .glass-form-note) { border-radius: 0; }
+.glass-form-steps { display: none; }
+.glass-form-steps ol { display: flex; flex-direction: column; gap: 4px; margin: 0; padding: 0; list-style: none; }
+@container (min-width: 600px) {
+  .glass-form-head { padding: 24px 32px 18px; }
+  .glass-form-pad, .glass-form-main { padding: 26px 32px 30px; }
+  .glass-form-foot { padding: 16px 32px; }
+  .glass-form-note { padding-left: 32px; padding-right: 32px; }
+}
+@container (min-width: 820px) {
+  .glass-form-body[data-steps] { display: grid; grid-template-columns: 224px minmax(0, 1fr); }
+  .glass-form-body[data-steps] > .glass-form-steps { display: block; padding: 22px 12px; border-right: 1px solid rgb(var(--c-hairline)); }
+  /* The list keeps you company down a long page. */
+  .glass-form-body[data-steps] > .glass-form-steps > ol { position: sticky; top: 16px; }
+  .glass-form-body[data-steps] .glass-form-progress { display: none; }
+}
+
+.glass-step {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  min-height: 40px;
+  padding: 7px 10px;
+  border-radius: var(--r-input);
+  text-align: left;
+  font-size: var(--fs-label);
+  font-weight: 600;
+  line-height: 1.25;
+  color: rgb(var(--c-muted));
+  transition: background-color 0.15s, color 0.15s, box-shadow 0.15s;
+}
+.glass-step:not(:disabled):hover { background-color: rgb(var(--glass-hover)); color: rgb(var(--c-ink)); }
+.glass-step:disabled { cursor: default; }
+.glass-step[data-state="done"] { color: rgb(var(--c-ink)); }
+.glass-step[data-state="current"] {
+  background-color: rgb(var(--glass-sel));
+  color: rgb(var(--c-ink));
+  box-shadow: var(--sh-raised);
+}
+.glass-step-n {
+  display: grid;
+  place-items: center;
+  flex: none;
+  width: 24px;
+  height: 24px;
+  border-radius: 999px;
+  background-color: rgb(var(--c-ink) / 0.08);
+  font-size: 12px;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+}
+.glass-step[data-state="current"] .glass-step-n { background-color: rgb(var(--c-brand)); color: rgb(var(--c-on-brand, 255 255 255)); }
+/* Done: the brand green, with a dark tick (white on it would be too faint). */
+.glass-step[data-state="done"] .glass-step-n { background-color: rgb(156 186 92); color: rgb(29 36 64); }
+html:is([data-device="phone"], [data-device="tablet"]) .glass-step { min-height: 44px; }
+@media (prefers-reduced-motion: reduce) {
+  .glass-step { transition: none; }
+}
+
+/* ── The front door ───────────────────────────────────────────────────────────
+   Sign-in, the first-sign-in welcome, Connect Claude: straight on the colour
+   field on a phone, a glass sheet from a tablet up. */
+@media (min-width: 768px) {
+  .glass-door {
+    border: 1px solid rgb(var(--glass-edge));
+    border-radius: var(--r-sheet);
+    background-color: rgb(var(--c-surface) / 0.78);
+    -webkit-backdrop-filter: blur(30px) saturate(160%);
+    backdrop-filter: blur(30px) saturate(160%);
+    box-shadow: var(--sh-modal);
+  }
+}
+
+/* A code form page that painted its whole screen white (h-screen bg-surface):
+   the colour field shows through instead. A full-screen overlay (fixed) stays solid. */
+html .h-screen.bg-surface:not(.fixed) { background-color: transparent; }
+
+/* A code form's own step list (the shared Wizard component): the current step
+   is a lit tile, as in a basic form's sheet. */
+html nav[aria-label="Steps"] > [aria-current="step"].bg-navsel {
+  background-color: rgb(var(--glass-sel));
+  box-shadow: var(--sh-raised);
+}

@@ -45,14 +45,14 @@ export function SectionTabsLayout({ title, tabs, enter = false }: { title: strin
   return (
     <div className="flex min-h-full flex-col has-[[data-fit-screen]]:h-full">
       <div data-ui="page-head" className="flex-none pb-2 pt-safe-top md:pb-0 md:pt-6">
-        <div className="mx-auto max-w-[1240px] md:px-7">
+        <div className="mx-auto max-w-[1240px] px-3 md:px-7">
           <h1 data-ui="page-title" className={cn("hidden text-title font-heading font-extrabold text-ink md:block", enter && "enter-up")}>{title}</h1>
           {/* The Roster has up to nine tabs with case management on: wider than a narrow desktop window, so the row scrolls there too, as on a phone. */}
           <nav
             ref={navRef}
             aria-label={title}
             data-tour="section-tabs"
-            className={cn("glass-tabs mx-3 scroll-px-8 md:mx-0 md:mt-3", enter && "enter-up")}
+            className={cn("glass-tabs scroll-px-8 md:mt-3", enter && "enter-up")}
           >
             {tabs.map((t) => (
               <NavLink

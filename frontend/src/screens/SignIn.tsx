@@ -113,11 +113,11 @@ export function SignInPage() {
   return (
     /* Phone: the front door is the whole screen — 24px gutters and a column
        that centres the lockup between the status bar and the support line. */
-    <div className="flex min-h-screen flex-col items-center justify-center bg-surface px-6 md:py-12">
+    <div className="flex min-h-screen flex-col items-center justify-center px-6 md:py-12">
       {/* Same fill as the page behind it — the hairline and a 1px shadow are all
           that separate them, so the box reads as an outline, not a raised card.
           Matches the app's <Card> so the front door speaks the same language. */}
-      <div className="flex w-full max-w-[400px] flex-1 flex-col bg-surface md:flex-none md:rounded-card md:border md:border-hairline md:px-8 md:py-10 md:shadow-card">
+      <div className="glass-door flex w-full max-w-[400px] flex-1 flex-col md:flex-none md:px-8 md:py-10">
         {/* Phone: this group takes the free height and centres itself in it, so
             the support line below can hold the bottom edge. `pt-safe-top`
             lands the lockup at the artboard's 54px on a device that reports a
@@ -239,7 +239,7 @@ export function SignInPage() {
           Trouble signing in?{" "}
           <a
             href="mailto:helpdesk@progressny.com"
-            className="font-semibold text-[#2c3453] hover:underline dark:text-[#bccfff]"
+            className="font-semibold text-accent hover:underline"
           >
             Contact the IT Team
           </a>

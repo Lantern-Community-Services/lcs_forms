@@ -70,25 +70,89 @@ export async function launch({ port = 9333, profile }) {
   return { send, listeners, close };
 }
 
+/**
+ * Script that finds the first visible element for a target and returns its
+ * centre: a CSS selector, `text:Label` (a button, link, tab or option by its
+ * words), or `field:Label` (the input, select or textarea a label names).
+ */
+const LOCATE = (target) => `(() => {
+  const t = ${JSON.stringify(target)};
+  const vis = (el) => { const r = el.getBoundingClientRect(); return r.width > 0 && r.height > 0 && getComputedStyle(el).visibility !== "hidden"; };
+  const words = (e) => (e.innerText || e.getAttribute("aria-label") || e.getAttribute("placeholder") || "").trim().toLowerCase();
+  let el = null;
+  if (t.startsWith("text:")) {
+    const want = t.slice(5).trim().toLowerCase();
+    const all = [...document.querySelectorAll("button, a, [role=button], [role=tab], [role=menuitem], [role=option], [role=radio], [role=checkbox], label, summary, li")].filter(vis);
+    el = all.find((e) => words(e) === want) ?? all.find((e) => words(e).startsWith(want)) ?? all.find((e) => words(e).includes(want));
+  } else if (t.startsWith("field:")) {
+    const want = t.slice(6).trim().toLowerCase();
+    const label = [...document.querySelectorAll("label")].filter(vis).find((l) => words(l).startsWith(want));
+    if (label) {
+      el = (label.htmlFor && document.getElementById(label.htmlFor)) || label.parentElement?.querySelector("input:not([type=hidden]), select, textarea, button[role=combobox], [role=radiogroup], canvas");
+    }
+    el ??= [...document.querySelectorAll("input, textarea")].filter(vis).find((i) => (i.getAttribute("placeholder") || i.getAttribute("aria-label") || "").toLowerCase().startsWith(want)) ?? null;
+  } else el = [...document.querySelectorAll(t)].find(vis) ?? null;
+  if (!el) return null;
+  el.scrollIntoView({ block: "center", inline: "center" });
+  const r = el.getBoundingClientRect();
+  return { x: r.left + r.width / 2, y: r.top + r.height / 2, w: r.width, h: r.height, tag: el.tagName };
+})()`;
+
 /** One tab, with the helpers the shoot scripts use. */
-export async function openPage(browser, { base }) {
-  const { targetId } = await browser.send("Target.createTarget", { url: "about:blank" });
+export async function openPage(browser, { base, signedOut = false }) {
+  // A signed-out page gets its own cookie jar, so it can sit beside a signed-in one.
+  const ctx = signedOut ? (await browser.send("Target.createBrowserContext")).browserContextId : undefined;
+  const { targetId } = await browser.send("Target.createTarget", { url: "about:blank", browserContextId: ctx });
   const { sessionId } = await browser.send("Target.attachToTarget", { targetId, flatten: true });
   const send = (method, params) => browser.send(method, params, sessionId);
   await send("Page.enable");
   await send("Runtime.enable");
   await send("Network.enable");
 
-  let inflight = 0;
+  // A code form's page runs in a sandboxed frame. Its scripts may live in this
+  // page's process or one of their own, so every frame's context is tracked
+  // with the session it answers on.
+  const frames = new Map(); // session + context id → { id, session }
+  const childSessions = new Set();
+  browser.listeners.add((msg) => {
+    if (msg.method === "Target.attachedToTarget" && msg.sessionId === sessionId && msg.params.targetInfo.type === "iframe") {
+      const child = msg.params.sessionId;
+      childSessions.add(child);
+      browser.send("Runtime.enable", {}, child).catch(() => {});
+      return;
+    }
+    const mine = msg.sessionId === sessionId || childSessions.has(msg.sessionId);
+    if (!mine) return;
+    if (msg.method === "Runtime.executionContextCreated") {
+      const c = msg.params.context;
+      if (c.auxData?.isDefault === false) return;
+      frames.set(`${msg.sessionId}:${c.id}`, { id: c.id, session: msg.sessionId });
+    } else if (msg.method === "Runtime.executionContextDestroyed") {
+      frames.delete(`${msg.sessionId}:${msg.params.executionContextId}`);
+    } else if (msg.method === "Runtime.executionContextsCleared") {
+      for (const k of [...frames.keys()]) if (k.startsWith(`${msg.sessionId}:`)) frames.delete(k);
+    }
+  });
+  await send("Target.setAutoAttach", { autoAttach: true, waitForDebuggerOnStart: false, flatten: true });
+
+  // Requests in flight, by id. A response counts as done (the body of a small
+  // JSON answer follows at once), and anything older than a few seconds is a
+  // stream or a lost event, not something to wait for.
+  const inflight = new Map();
+  const busy = () => {
+    const now = Date.now();
+    for (const [id, at] of inflight) if (now - at > 2500) inflight.delete(id);
+    return inflight.size;
+  };
   let lastActivity = Date.now();
   const errors = [];
   browser.listeners.add((msg) => {
     if (msg.sessionId !== sessionId) return;
     if (msg.method === "Network.requestWillBeSent") {
-      inflight++;
+      inflight.set(msg.params.requestId, Date.now());
       lastActivity = Date.now();
-    } else if (msg.method === "Network.loadingFinished" || msg.method === "Network.loadingFailed") {
-      inflight = Math.max(0, inflight - 1);
+    } else if (msg.method === "Network.responseReceived" || msg.method === "Network.loadingFinished" || msg.method === "Network.loadingFailed") {
+      inflight.delete(msg.params.requestId);
       lastActivity = Date.now();
     } else if (msg.method === "Runtime.exceptionThrown") {
       const d = msg.params.exceptionDetails;
@@ -134,18 +198,26 @@ export async function openPage(browser, { base }) {
       await send("Page.navigate", { url });
       await page.idle({ settle, timeout });
     },
+    /**
+     * Go to another screen the way a click in the app would (no reload), which is
+     * several times quicker than loading the page again. Falls back to a full
+     * load when the app isn't up yet.
+     */
+    async route(path, { settle = 500, timeout = 20000 } = {}) {
+      const ready = await page.eval(`location.origin === ${JSON.stringify(new URL(base).origin)} && !!document.querySelector('[data-ui~="shell"]')`).catch(() => false);
+      if (!ready) return page.goto(path, { settle: Math.max(settle, 700), timeout });
+      errors.length = 0;
+      lastActivity = Date.now();
+      await page.eval(`(() => { history.pushState({}, "", ${JSON.stringify(path)}); dispatchEvent(new PopStateEvent("popstate", { state: {} })); const m = document.querySelector('[data-ui~="main"]'); if (m) m.scrollTop = 0; })()`);
+      await page.idle({ settle, timeout });
+    },
     /** Network quiet for `settle` ms (and fonts in). */
     async idle({ settle = 700, timeout = 25000 } = {}) {
       const start = Date.now();
       await sleep(250);
       while (Date.now() - start < timeout) {
-        if (inflight === 0 && Date.now() - lastActivity > settle) break;
-        // A stuck long-poll shouldn't hold a shot up for ever.
-        if (Date.now() - lastActivity > 6000) {
-          inflight = 0;
-          break;
-        }
-        await sleep(100);
+        if (busy() === 0 && Date.now() - lastActivity > settle) break;
+        await sleep(80);
       }
       try {
         await page.eval("document.fonts.ready.then(() => 1)");
@@ -170,23 +242,7 @@ export async function openPage(browser, { base }) {
     },
     /** Centre of the first visible element matching a CSS selector, or whose text matches `text:…`. */
     async locate(target) {
-      const expr = `(() => {
-        const t = ${JSON.stringify(target)};
-        const vis = (el) => { const r = el.getBoundingClientRect(); return r.width > 0 && r.height > 0 && getComputedStyle(el).visibility !== "hidden"; };
-        let el = null;
-        if (t.startsWith("text:")) {
-          const want = t.slice(5).trim().toLowerCase();
-          const all = [...document.querySelectorAll("button, a, [role=button], [role=tab], [role=menuitem], [role=option], label, summary")].filter(vis);
-          el = all.find((e) => (e.innerText || e.getAttribute("aria-label") || "").trim().toLowerCase() === want)
-            ?? all.find((e) => (e.innerText || e.getAttribute("aria-label") || "").trim().toLowerCase().startsWith(want))
-            ?? all.find((e) => (e.innerText || "").trim().toLowerCase().includes(want));
-        } else el = [...document.querySelectorAll(t)].find(vis) ?? null;
-        if (!el) return null;
-        el.scrollIntoView({ block: "center", inline: "center" });
-        const r = el.getBoundingClientRect();
-        return { x: r.left + r.width / 2, y: r.top + r.height / 2 };
-      })()`;
-      return page.eval(expr);
+      return page.eval(LOCATE(target));
     },
     async click(target, { optional = false } = {}) {
       const at = await page.locate(target);
@@ -219,6 +275,75 @@ export async function openPage(browser, { base }) {
     },
     async wait(ms) {
       await sleep(ms);
+    },
+    // ── Inside a code form's frame ──────────────────────────────────────────
+    /** The frame a code form's page is running in: its context, and where the frame sits on screen. */
+    async appFrame() {
+      const box = await page.eval(`(() => { const f = document.querySelector("iframe[sandbox]"); if (!f) return null; const r = f.getBoundingClientRect(); return { x: r.left, y: r.top, w: r.width, h: r.height }; })()`);
+      if (!box) throw new Error("no code form frame on this screen");
+      // The newest context that is a code form's document (it has #root and isn't this page).
+      for (const ctx of [...frames.values()].reverse()) {
+        try {
+          const r = await browser.send("Runtime.evaluate", { expression: `!!document.getElementById("root") && window.top !== window`, contextId: ctx.id, returnByValue: true }, ctx.session);
+          if (r.result?.value === true) return { ctx, box };
+        } catch {
+          /* a context that has gone */
+        }
+      }
+      throw new Error("the code form's frame hasn't loaded");
+    },
+    async frameEval(expression) {
+      const { ctx } = await page.appFrame();
+      const r = await browser.send("Runtime.evaluate", { expression, contextId: ctx.id, awaitPromise: true, returnByValue: true }, ctx.session);
+      if (r.exceptionDetails) throw new Error(r.exceptionDetails.exception?.description ?? r.exceptionDetails.text);
+      return r.result.value;
+    },
+    /** Like locate(), inside the frame; the point comes back in this page's coordinates. */
+    async frameLocate(target) {
+      const { ctx, box } = await page.appFrame();
+      const r = await browser.send("Runtime.evaluate", { expression: LOCATE(target), contextId: ctx.id, returnByValue: true }, ctx.session);
+      const at = r.result?.value;
+      return at ? { ...at, x: box.x + at.x, y: box.y + at.y } : null;
+    },
+    async frameClick(target, { optional = false } = {}) {
+      const at = await page.frameLocate(target);
+      if (!at) {
+        if (optional) return false;
+        throw new Error("nothing to click in the form: " + target);
+      }
+      await page.clickAt(at.x, at.y);
+      return true;
+    },
+    /** Wait until something matching shows up in the frame (or the page, with `inPage`). */
+    async waitFor(target, { timeout = 12000, inPage = false } = {}) {
+      const start = Date.now();
+      while (Date.now() - start < timeout) {
+        const at = await (inPage ? page.locate(target) : page.frameLocate(target)).catch(() => null);
+        if (at) return at;
+        await sleep(250);
+      }
+      throw new Error("never appeared: " + target);
+    },
+    /** A squiggle with the pointer held down, for a signature box. `at` is its centre. */
+    async scribble(at, { w = 160, h = 40 } = {}) {
+      const pts = [];
+      for (let i = 0; i <= 12; i++) pts.push({ x: at.x - w / 2 + (w * i) / 12, y: at.y + Math.sin(i * 1.3) * (h / 2) });
+      if (page.device?.touch) {
+        await send("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: [pts[0]] });
+        for (const p of pts.slice(1)) await send("Input.dispatchTouchEvent", { type: "touchMove", touchPoints: [p] });
+        await send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] });
+      } else {
+        await send("Input.dispatchMouseEvent", { type: "mouseMoved", ...pts[0] });
+        await send("Input.dispatchMouseEvent", { type: "mousePressed", ...pts[0], button: "left", clickCount: 1 });
+        for (const p of pts.slice(1)) await send("Input.dispatchMouseEvent", { type: "mouseMoved", ...p, button: "left", buttons: 1 });
+        await send("Input.dispatchMouseEvent", { type: "mouseReleased", ...pts[pts.length - 1], button: "left", clickCount: 1 });
+      }
+      await sleep(300);
+    },
+    /** Offline or back online, as the browser sees it. */
+    async offline(on) {
+      await send("Network.emulateNetworkConditions", { offline: on, latency: 0, downloadThroughput: -1, uploadThroughput: -1 });
+      await sleep(400);
     },
     async shot(file, { quality = 84 } = {}) {
       mkdirSync(dirname(file), { recursive: true });
