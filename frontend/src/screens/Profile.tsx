@@ -1,8 +1,7 @@
 import { useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { useQueryClient } from "@tanstack/react-query";
-import { Compass, LogOut, Moon, Palette, RotateCcw, SquarePlus, Sun } from "lucide-react";
-import { labIsOn, setLabOn } from "@/components/StyleLab";
+import { Compass, LogOut, Moon, RotateCcw, SquarePlus, Sun } from "lucide-react";
 import { resetTours } from "@/lib/tour/progress";
 import { MobileBackLink, Page, PageHeader } from "@/components/shell/AppShell";
 import { SnapshotSummary } from "@/components/shell/OfflineBar";
@@ -82,7 +81,6 @@ export function ProfilePage() {
   const navigate = useNavigate();
   const qc = useQueryClient();
   const [resetting, setResetting] = useState(false);
-  const [lab, setLab] = useState(labIsOn);
   /** Forget which forms' tutorials they've seen, so each runs again next time they open it. */
   async function showFormTutorialsAgain() {
     if (!user) return;
@@ -202,18 +200,6 @@ export function ProfilePage() {
           </label>
           <Switch id="dark-mode" checked={dark} onCheckedChange={setDark} aria-label="Dark mode" />
         </div>
-        {user?.globalAdmin && (
-          <div className="mt-3 flex items-center justify-between gap-3 rounded-card border border-hairline p-3">
-            <label htmlFor="style-lab" className="cursor-pointer">
-              <span className="flex items-center gap-2 text-label font-semibold text-ink">
-                <Palette className="h-4 w-4" />
-                Style lab
-              </span>
-              <span className="block text-caption text-muted">Try whole-site styles on this device. Nobody else sees them.</span>
-            </label>
-            <Switch id="style-lab" checked={lab} onCheckedChange={(on) => { setLabOn(on); setLab(on); }} aria-label="Style lab" />
-          </div>
-        )}
         <div className="mt-3 grid grid-cols-2 gap-2 sm:grid-cols-4">
           {THEMES.map(themeSwatch)}
         </div>

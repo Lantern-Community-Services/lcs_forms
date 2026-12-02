@@ -18,13 +18,16 @@ interface Row {
   external?: boolean;
 }
 
+/** Opens the command menu from anywhere (the sidebar's search box does). */
+export const openCommandPalette = () => window.dispatchEvent(new Event("command-palette"));
+
 /**
- * Style lab redesigns: the command menu (Ctrl K, or openLabPalette()). The same
- * search as the sidebar's (residents, forms, screens), in a centred panel you
- * drive from the keyboard. With nothing typed it offers pinned forms and the
- * main screens.
+ * Search and jump: Ctrl K (Cmd K on a Mac), or the sidebar's search box. One
+ * search over residents, forms and screens, in a glass sheet you can drive from
+ * the keyboard. With nothing typed it offers your pinned forms and the main
+ * screens.
  */
-export function LabPalette() {
+export function CommandPalette() {
   const [open, setOpen] = useState(false);
   const [q, setQ] = useState("");
   const [active, setActive] = useState(0);
@@ -33,26 +36,28 @@ export function LabPalette() {
   const { categories, pinned } = useNavCatalog();
   const hits = useGlobalSearch(q, categories);
   const listRef = useRef<HTMLDivElement>(null);
+  // Focus goes back to whatever had it (the search box, a row) when the menu closes.
+  const returnTo = useRef<HTMLElement | null>(null);
 
   useEffect(() => {
     const show = () => {
+      returnTo.current = document.activeElement instanceof HTMLElement ? document.activeElement : null;
       setQ("");
       setActive(0);
       setOpen(true);
     };
-    // Capture, so the sidebar's own Ctrl K (focus its search) never runs.
     const key = (e: KeyboardEvent) => {
       if (e.key.toLowerCase() !== "k" || !(e.ctrlKey || e.metaKey) || e.altKey || e.shiftKey) return;
+      // The code editor has its own use for the chord.
       if ((e.target as HTMLElement | null)?.closest?.(".cm-editor")) return;
       e.preventDefault();
-      e.stopImmediatePropagation();
       show();
     };
-    window.addEventListener("lab-palette", show);
-    document.addEventListener("keydown", key, true);
+    window.addEventListener("command-palette", show);
+    document.addEventListener("keydown", key);
     return () => {
-      window.removeEventListener("lab-palette", show);
-      document.removeEventListener("keydown", key, true);
+      window.removeEventListener("command-palette", show);
+      document.removeEventListener("keydown", key);
     };
   }, []);
 
@@ -84,6 +89,10 @@ export function LabPalette() {
 
   if (!open) return null;
 
+  const close = () => {
+    setOpen(false);
+    returnTo.current?.focus?.({ preventScroll: true });
+  };
   const go = (r: Row | undefined) => {
     if (!r) return;
     if (r.external) window.open(r.to, "_blank", "noopener,noreferrer");
@@ -93,8 +102,8 @@ export function LabPalette() {
 
   let lastGroup = "";
   return (
-    <div className="lab-pal-wrap fixed inset-0 z-[70] flex items-start justify-center bg-[rgba(31,36,54,0.24)] px-3 pt-[12vh]" onMouseDown={() => setOpen(false)}>
-      <div role="dialog" aria-label="Search and jump" className="lab-pal flex max-h-[70vh] w-full max-w-[640px] flex-col overflow-hidden" onMouseDown={(e) => e.stopPropagation()}>
+    <div className="glass-scrim fixed inset-0 z-[70] flex items-start justify-center px-3 pt-[12vh]" onMouseDown={close}>
+      <div role="dialog" aria-modal="true" aria-label="Search and jump" className="glass-sheet sheet-panel flex max-h-[70vh] w-full max-w-[640px] flex-col overflow-hidden rounded-sheet" data-state="open" onMouseDown={(e) => e.stopPropagation()}>
         <div className="flex items-center gap-3 border-b border-hairline px-4 py-3.5">
           <Search className="h-[18px] w-[18px] shrink-0 text-muted" />
           <input
@@ -105,28 +114,38 @@ export function LabPalette() {
               if (e.key === "ArrowDown") { e.preventDefault(); setActive((a) => Math.min(rows.length - 1, a + 1)); }
               else if (e.key === "ArrowUp") { e.preventDefault(); setActive((a) => Math.max(0, a - 1)); }
               else if (e.key === "Enter") { e.preventDefault(); go(rows[active]); }
-              else if (e.key === "Escape") setOpen(false);
+              else if (e.key === "Escape") close();
+              // One control in the dialog: Tab stays on it.
+              else if (e.key === "Tab") e.preventDefault();
             }}
             placeholder="Search residents, forms and screens"
             aria-label="Search residents, forms and screens"
+            role="combobox"
+            aria-expanded="true"
+            aria-controls="command-palette-list"
+            aria-activedescendant={rows[active] ? `command-row-${active}` : undefined}
             className="min-w-0 flex-1 border-0 bg-transparent text-body-lg text-ink outline-none placeholder:text-muted"
           />
-          <kbd className="rounded border border-hairline px-1.5 py-px text-micro font-semibold text-muted">Esc</kbd>
+          <kbd className="rounded-[5px] border border-strongline px-1.5 py-px text-micro font-semibold text-muted">Esc</kbd>
         </div>
-        <div ref={listRef} className="overflow-y-auto p-1.5">
+        <div ref={listRef} id="command-palette-list" role="listbox" aria-label="Results" className="overflow-y-auto p-1.5 scroll-thin">
           {rows.length === 0 && <p className="px-3 py-4 text-label text-muted">Nothing matches “{q}”. Try a last name, a unit or a form's name.</p>}
           {rows.map((r, i) => {
             const head = r.group !== lastGroup ? (lastGroup = r.group) : null;
             const Icon = r.Icon;
             return (
-              <div key={r.key}>
-                {head && <div className="px-3 pb-1 pt-2.5 text-caption font-semibold text-muted">{head}</div>}
+              <div key={r.key} role="presentation">
+                {head && <div role="presentation" className="px-3 pb-1 pt-2.5 text-caption font-semibold text-muted">{head}</div>}
                 <button
                   type="button"
+                  role="option"
+                  id={`command-row-${i}`}
+                  aria-selected={i === active}
+                  tabIndex={-1}
                   data-row={i}
                   onMouseMove={() => setActive(i)}
                   onClick={() => go(r)}
-                  className={cn("flex min-h-[40px] w-full items-center gap-3 rounded-input px-3 text-left touch:min-h-11", i === active && "bg-navsel/70")}
+                  className={cn("flex min-h-[40px] w-full items-center gap-3 rounded-input px-3 text-left touch:min-h-11", i === active && "bg-navsel")}
                 >
                   {r.person ? <Avatar name={r.person} size={22} /> : Icon ? <Icon className="h-4 w-4 shrink-0 text-muted" /> : null}
                   <span className="min-w-0 flex-1 truncate text-body font-semibold text-ink">{r.label}</span>

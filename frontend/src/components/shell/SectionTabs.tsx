@@ -44,7 +44,7 @@ export function SectionTabsLayout({ title, tabs, enter = false }: { title: strin
   // and scrolls inside itself, so the section stops at the viewport too.
   return (
     <div className="flex min-h-full flex-col has-[[data-fit-screen]]:h-full">
-      <div data-ui="page-head" className="flex-none border-b border-hairline bg-sidebar pt-safe-top md:bg-surface md:pt-6">
+      <div data-ui="page-head" className="flex-none pb-2 pt-safe-top md:pb-0 md:pt-6">
         <div className="mx-auto max-w-[1240px] md:px-7">
           <h1 data-ui="page-title" className={cn("hidden text-title font-heading font-extrabold text-ink md:block", enter && "enter-up")}>{title}</h1>
           {/* The Roster has up to nine tabs with case management on: wider than a narrow desktop window, so the row scrolls there too, as on a phone. */}
@@ -52,7 +52,7 @@ export function SectionTabsLayout({ title, tabs, enter = false }: { title: strin
             ref={navRef}
             aria-label={title}
             data-tour="section-tabs"
-            className={cn("chiprow flex scroll-px-8 px-1.5 md:mt-2 md:gap-1 md:overflow-x-auto md:overflow-y-hidden md:px-0 md:[scrollbar-width:none] md:[&::-webkit-scrollbar]:hidden", enter && "enter-up")}
+            className={cn("glass-tabs mx-3 scroll-px-8 md:mx-0 md:mt-3", enter && "enter-up")}
           >
             {tabs.map((t) => (
               <NavLink
@@ -63,8 +63,8 @@ export function SectionTabsLayout({ title, tabs, enter = false }: { title: strin
                 data-ui="tab"
                 className={({ isActive }) =>
                   cn(
-                    "-mb-px flex min-h-[44px] shrink-0 items-center gap-1.5 whitespace-nowrap border-b-2 px-2.5 text-label font-semibold transition-colors md:min-h-[42px] md:px-3 md:text-body touch:min-h-11",
-                    isActive ? "border-navy text-accent dark:border-white dark:text-white" : "border-transparent text-muted hover:text-ink"
+                    "flex min-h-[40px] shrink-0 items-center gap-1.5 whitespace-nowrap px-3 text-label font-semibold md:min-h-[34px] md:px-3.5 md:text-body touch:min-h-[40px]",
+                    isActive ? "text-accent dark:text-white" : "text-muted hover:text-ink"
                   )
                 }
               >

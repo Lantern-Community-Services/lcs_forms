@@ -133,7 +133,7 @@ export function FormsPage() {
         <section aria-labelledby="forms-title">
           {/* Stays put while the page scrolls under it, so the filter is always in reach. */}
           {/* z-20: above the cards' pin buttons (z-10), which otherwise drew over it while scrolling. */}
-          <div className="sticky top-0 z-20 -mx-7 mb-2 border-b border-hairline bg-surface/95 px-7 pb-3 pt-7 backdrop-blur">
+          <div className="glass-bar sticky top-0 z-20 -mx-7 mb-3 px-7 pb-3 pt-7">
             <div className="enter-up flex flex-wrap items-end justify-between gap-4">
               <div className="min-w-0">
                 <div className="flex items-center gap-1">

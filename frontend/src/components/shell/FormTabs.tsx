@@ -45,7 +45,7 @@ export function FormTabsHeader({
   // tabs across the full width below (beside the links they were cut off at "Repor").
   // Wider: the title on top, the tabs below it and the links at their right.
   return (
-    <div data-ui="page-head" className="flex-none border-b border-hairline bg-sidebar pt-safe-top md:bg-surface md:pt-5">
+    <div data-ui="page-head" className="flex-none pb-2 pt-safe-top md:pb-1 md:pt-5">
       <div
         className={cn(
           "mx-auto grid grid-cols-[minmax(0,1fr)_auto] items-end gap-x-3 md:px-7",
@@ -65,7 +65,7 @@ export function FormTabsHeader({
               ref={navRef}
               aria-label={title}
               data-tour="app-tabs"
-              className="chiprow flex scroll-px-8 px-1.5 md:-mb-px md:mt-1 md:gap-1 md:overflow-x-auto md:overflow-y-hidden md:px-0 md:[scrollbar-width:none] md:[&::-webkit-scrollbar]:hidden"
+              className="glass-tabs mx-3 mt-1.5 scroll-px-8 md:mx-0 md:mt-2.5"
             >
               {tabs.map((t) => (
                 <NavLink
@@ -77,8 +77,8 @@ export function FormTabsHeader({
                   data-ui="tab"
                   className={({ isActive }) =>
                     cn(
-                      "-mb-px flex min-h-[44px] shrink-0 items-center gap-1.5 whitespace-nowrap border-b-2 px-2.5 text-label font-semibold md:mb-0 md:min-h-[42px] md:px-3 md:text-body touch:min-h-11",
-                      isActive ? "border-navy text-accent dark:border-white dark:text-white" : "border-transparent text-muted hover:text-ink"
+                      "flex min-h-[40px] shrink-0 items-center gap-1.5 whitespace-nowrap px-3 text-label font-semibold md:min-h-[34px] md:px-3.5 md:text-body touch:min-h-[40px]",
+                      isActive ? "text-accent dark:text-white" : "text-muted hover:text-ink"
                     )
                   }
                 >
@@ -90,7 +90,7 @@ export function FormTabsHeader({
             <div className="hidden h-3 md:block" />
           )}
         </div>
-        {actions && <div className="flex shrink-0 items-center gap-3 self-center pr-3 [grid-area:actions] md:self-end md:pb-2 md:pr-0 touch:md:pb-0">{actions}</div>}
+        {actions && <div className="flex shrink-0 items-center gap-3 self-center pr-3 [grid-area:actions] md:pb-0.5 md:pr-0">{actions}</div>}
       </div>
     </div>
   );

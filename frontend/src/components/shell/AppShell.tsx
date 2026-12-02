@@ -25,9 +25,7 @@ import { ViewAsBar } from "./ViewAs";
 import { cn } from "@/lib/utils";
 import { PageHelp } from "@/components/PageHelp";
 import { HomeScreenPrompt } from "./HomeScreenPrompt";
-import { useLabLayout } from "@/lib/styleLab";
-import { LabCrumbs, LabTopNav } from "@/components/lab/LabNav";
-import { LabPalette } from "@/components/lab/LabPalette";
+import { CommandPalette } from "./CommandPalette";
 
 /**
  * Full-page shell.
@@ -142,9 +140,6 @@ export function AppShell() {
   // A code form filling the screen for a report (SDK app.focus) hides the dock, as the lock does.
   const appFocus = useAppFocus();
   const nav = !lock && !(touch && appFocus);
-  // Style lab redesigns: some put the navigation across the top on a computer.
-  const layout = useLabLayout();
-  const topNav = !touch && nav && (layout === "topbar" || layout === "sites" || layout === "guided");
   // Once the app has shrunk above the keyboard, the field being typed into may sit below
   // the new edge: bring it back into view. (Code forms do the same inside their frame.)
   useEffect(() => {
@@ -175,12 +170,10 @@ export function AppShell() {
         if (el.scrollTop || el.scrollLeft) el.scrollTo(0, 0);
       }}
       data-ui="shell"
-      className={cn("fixed inset-0 flex flex-col overflow-hidden overscroll-none bg-appbg", !touch && "md:flex-row")}
+      className={cn("fixed inset-0 flex flex-col overflow-hidden overscroll-none", !touch && "md:flex-row")}
     >
-      {!touch && nav && !topNav && <Sidebar />}
+      {!touch && nav && <Sidebar />}
       <div className="relative flex min-h-0 min-w-0 flex-1 flex-col">
-        {topNav && <LabTopNav layout={layout!} />}
-        {!touch && nav && layout === "workspace" && <LabCrumbs />}
         {lock && <LockedBar lock={lock} />}
         <ViewAsBar top={!lock} />
         <TestSiteBar top={!lock && !viewingAs} />
@@ -190,7 +183,7 @@ export function AppShell() {
             page is short, so content doesn't jump sideways when a list grows or
             shrinks past the fold (collapsing roster sites, filtering). */}
         {/* Locked, or on a test site, a bar above already clears the status bar, so screens' own headers needn't. */}
-        <main ref={mainRef} data-ui="main" style={lock || testSite || viewingAs ? ({ "--safe-top": "0px" } as React.CSSProperties) : undefined} className="min-h-0 flex-1 overflow-y-auto scroll-thin bg-surface [scrollbar-gutter:stable]">
+        <main ref={mainRef} data-ui="main" style={lock || testSite || viewingAs ? ({ "--safe-top": "0px" } as React.CSSProperties) : undefined} className="min-h-0 flex-1 overflow-y-auto scroll-thin [scrollbar-gutter:stable]">
           <Outlet />
         </main>
         {/* Installed to the home screen there's no reload button: pull down from the top instead. */}
@@ -203,7 +196,8 @@ export function AppShell() {
       <HomeScreenPrompt enabled={nav} />
       {touch && nav && <Launcher device={device} open={launcher} onClose={closeLauncher} />}
       {touch && nav && !keyboard && <Dock device={device} launcherOpen={launcher} onToggleLauncher={() => setLauncher((o) => !o)} onCloseLauncher={closeLauncher} />}
-      {nav && layout && <LabPalette />}
+      {/* Search and jump: Ctrl K, or the sidebar's search box. */}
+      {nav && <CommandPalette />}
     </div>
   );
 }

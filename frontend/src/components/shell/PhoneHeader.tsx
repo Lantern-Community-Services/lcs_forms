@@ -41,7 +41,7 @@ export function PhoneHeader({
   if (inTabs) {
     if (!subtitle && !actions && !children && !help) return null;
     return (
-      <div data-ui="phone-header" className="flex-none border-b border-hairline bg-sidebar px-4 pb-3 pt-3 md:hidden">
+      <div data-ui="phone-header" className="flex-none px-4 pb-3 pt-1 md:hidden">
         {(subtitle || actions || help) && (
           <div className="flex items-center gap-2.5">
             {help && <PageHelp article={help.article}>{help.text}</PageHelp>}
@@ -57,7 +57,7 @@ export function PhoneHeader({
   // No title: the screen draws its own (a resident's page), so this is just the way back.
   if (!title) {
     return (
-      <div data-ui="phone-header" className="flex-none border-b border-hairline bg-sidebar px-4 pb-1 pt-safe-top md:hidden">
+      <div data-ui="phone-header" className="flex-none px-4 pb-1 pt-safe-top md:hidden">
         {back && <MobileBackLink to={back.to} label={back.label} />}
         {children}
       </div>
@@ -65,7 +65,7 @@ export function PhoneHeader({
   }
 
   return (
-    <div data-ui="phone-header" className="flex-none border-b border-hairline bg-sidebar px-4 pb-3 pt-safe-top md:hidden">
+    <div data-ui="phone-header" className="flex-none px-4 pb-3 pt-safe-top md:hidden">
       {back && <MobileBackLink to={back.to} label={back.label} className="mb-0.5" />}
       <div className={cn("flex items-start gap-2.5", enter && "enter-up")}>
         <div className="min-w-0 flex-1">

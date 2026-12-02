@@ -1,37 +1,58 @@
-/* The style lab (styleLab.css) — inert unless a device has switched it on. */
-@import "./styleLab.css";
+/* The Glass look's own rules: the colour field, the see-through sidebar and dock, lit edges. */
+@import "./glass.css";
 
 @tailwind base;
 @tailwind components;
 @tailwind utilities;
 
+/* ═══════════════════════════════════════════════════════════════════════════
+   Design tokens: the Glass design.
+
+   Brand guide (May 2026): navy #2C3454, sky #6BAAC4, teal #27728C, green
+   #9CBA5C; Montserrat for headings (600), Source Sans 3 for text.
+
+   Colours are RGB triplets so Tailwind's opacity modifiers work. Fonts,
+   corners, shadows and the heavy font weights are variables too
+   (tailwind.theme.ts reads them), so code forms' frames get the same look:
+   their runtime.css is built from this file.
+   ═══════════════════════════════════════════════════════════════════════════ */
 :root {
-  --font-heading: "Archivo", system-ui, sans-serif;
-  --font-body: "Archivo", system-ui, sans-serif;
-  --teal: #2f8f7f;
-  --c-brand: 44 52 83;
+  --font-heading: "Montserrat", system-ui, -apple-system, "Segoe UI", sans-serif;
+  --font-body: "Source Sans 3", system-ui, -apple-system, "Segoe UI", sans-serif;
+  /* `font-bold` / `font-extrabold`: 700 in running text, 600 in a heading (below). */
+  --fw-bold: 700;
+  --fw-extrabold: 700;
+  --fw-heading: 600;
+  --track-heading: -0.02em;
+
+  /* Corners: controls 8px, containers 14px, never more than 16px. Pills are for chips only. */
+  --r-input: 8px;
+  --r-panel: 12px;
+  --r-card: 14px;
+  --r-sheet: 16px;
+
+  --teal: #27728c;
+  --c-brand: 44 52 84;
   --c-brand-600: 35 41 69;
-  --c-brand-700: 26 32 56;
+  --c-brand-700: 27 32 56;
 
-  /* Theme-aware tokens (RGB triplets so Tailwind opacity modifiers work). */
-  --c-appbg: 233 237 242;
+  /* Theme-aware tokens. */
+  --c-appbg: 237 242 246;      /* the page under the colour field */
   --c-surface: 255 255 255;
-  --c-sidebar: 251 252 253;
-  --c-ink: 35 42 58;
-  /* Secondary text: 4.5:1 or better on white and on every tinted fill it sits on (navsel, subtle). */
-  --c-muted: 90 97 120;
-  --c-hairline: 226 230 238;
-  --c-divider: 221 226 234;
-  --c-rowhover: 246 248 251;
-  --c-navsel: 219 224 235; /* active nav item background — reads against the gray sidebar */
+  --c-sidebar: 255 255 255;    /* the see-through sidebar and dock are this, part clear */
+  --c-ink: 30 35 54;
+  /* Secondary text: 4.5:1 or better on a card, and on the strongest part of the colour field. */
+  --c-muted: 72 84 104;
+  --c-hairline: 219 227 234;
+  --c-divider: 212 221 229;
+  --c-rowhover: 242 247 250;
+  --c-navsel: 222 236 243;     /* a selected chip or row: a tint of the brand sky */
 
-  /* Subtle surface fills / borders used inline across screens (icon circles,
-     drop zones, readonly inputs). Tokenized so dark mode recolors them. */
-  --c-subtle: 241 244 249;    /* light gray fill (was #f4f6f9 / #f8fafc / #f3f5fa) */
-  --c-subtle2: 238 241 246;   /* slightly cooler fill (was #eef1f6 / #eef1f5) */
-  --c-strongline: 195 205 222;/* stronger border (was #c3cdde / #b9c2d3) */
-  /* A form field's edge: 3:1 against white, so an empty field still reads as one (WCAG 1.4.11). */
-  --c-fieldline: 124 133 152;
+  --c-subtle: 240 244 248;
+  --c-subtle2: 232 238 243;
+  --c-strongline: 190 201 212;
+  /* A form field's edge: 3:1 against a card, so an empty field still reads as one (WCAG 1.4.11). */
+  --c-fieldline: 120 132 150;
 
   /* The type scale's small steps (tailwind.theme.ts fontSize). They grow by
      1px on a phone or tablet, below. */
@@ -41,22 +62,51 @@
   --fs-body: 14px;
   --fs-body-lg: 15px;
 
-  /* Accent for links / interactive text. Navy in light, lightened in dark so
-     it stays readable on dark surfaces (bg-navy buttons keep the fixed navy). */
-  --c-accent: 44 52 83;
+  /* Links and interactive text: the brand teal, a step deeper so it holds 4.5:1
+     on a card and on the colour field. Primary buttons stay navy. */
+  --c-accent: 29 91 116;
+
+  /* The colour field behind everything: four soft pools of the brand colours.
+     A theme swaps the four colours; the page colour shows through between them. */
+  --field-a: 107 170 196;
+  --field-b: 39 114 140;
+  --field-c: 156 186 92;
+  --field-d: 44 52 84;
+  --field:
+    radial-gradient(900px 600px at 0% 0%, rgb(var(--field-a) / 0.45), transparent 60%),
+    radial-gradient(800px 600px at 100% 12%, rgb(var(--field-b) / 0.22), transparent 60%),
+    radial-gradient(900px 700px at 35% 110%, rgb(var(--field-c) / 0.3), transparent 60%),
+    radial-gradient(600px 500px at 88% 96%, rgb(var(--field-d) / 0.13), transparent 60%);
+
+  /* Glass: how clear each kind of surface is, its lit top edge and its outline. */
+  --glass-chrome: 0.58;          /* sidebar, dock: blurred */
+  --glass-card: 0.8;             /* cards: no blur, so long lists stay smooth on an older iPad */
+  --glass-sheet: 0.9;            /* dialogs and sheets: blurred */
+  --glass-edge: 255 255 255 / 0.8;
+  --glass-lit: inset 0 1px 0 rgb(255 255 255 / 0.95);
+  --glass-sel: 255 255 255 / 0.95;   /* the selected item on glass: a lit white tile */
+  --glass-hover: 255 255 255 / 0.5;
+  --glass-field: 255 255 255 / 0.9;  /* inputs */
+  --scrim: 30 35 54 / 0.34;
+
+  --sh-card: var(--glass-lit), 0 0 0 1px rgb(44 52 84 / 0.04), 0 1px 2px rgb(44 52 84 / 0.05), 0 8px 24px rgb(44 52 84 / 0.06);
+  --sh-panel: var(--glass-lit), 0 0 0 1px rgb(44 52 84 / 0.05), 0 16px 44px rgb(44 52 84 / 0.18);
+  --sh-modal: var(--glass-lit), 0 0 0 1px rgb(44 52 84 / 0.05), 0 30px 80px rgb(30 35 54 / 0.3);
+  --sh-chrome: var(--glass-lit), 0 12px 40px rgb(44 52 84 / 0.12);
+  --sh-raised: 0 1px 2px rgb(44 52 84 / 0.08), 0 4px 12px rgb(44 52 84 / 0.08);
 
   /* Semantic status palette (bg / text / dot per hue). */
-  --st-amber-bg: 251 238 207;  --st-amber-text: 138 90 17;   --st-amber-dot: 217 147 39;
-  --st-blue-bg: 227 236 247;   --st-blue-text: 47 77 122;    --st-blue-dot: 74 114 173;
+  --st-amber-bg: 251 238 211;  --st-amber-text: 132 86 15;   --st-amber-dot: 217 147 39;
+  --st-blue-bg: 225 238 244;   --st-blue-text: 29 91 116;    --st-blue-dot: 74 138 170;
   --st-violet-bg: 236 233 246; --st-violet-text: 88 74 134;  --st-violet-dot: 122 104 184;
-  --st-green-bg: 226 239 231;  --st-green-text: 47 107 66;   --st-green-dot: 78 156 107;
+  --st-green-bg: 232 240 218;  --st-green-text: 64 92 26;    --st-green-dot: 122 158 62;
   --st-red-bg: 251 232 229;    --st-red-text: 165 55 42;     --st-red-dot: 207 90 72;
-  --st-neutral-bg: 236 239 244; --st-neutral-text: 82 90 110;
+  --st-neutral-bg: 232 238 243; --st-neutral-text: 72 84 104;
   /* Solid fills under white text (Success / Danger buttons, "Done" chips): 4.5:1 or better. */
-  --st-green-fill: 47 107 66;  --st-red-fill: 165 55 42;     --st-amber-fill: 138 90 17;
+  --st-green-fill: 58 104 40;  --st-red-fill: 165 55 42;     --st-amber-fill: 132 86 15;
 
   /* Teal (AI accent). */
-  --c-teal: 47 143 127;  --c-teal-tint: 238 247 244;  --c-teal-tintborder: 207 230 223;
+  --c-teal: 39 114 140;  --c-teal-tint: 232 243 247;  --c-teal-tintborder: 196 224 234;
 
   /* AI banner + aging chips. */
   --c-aibanner-bg: 253 246 231;  --c-aibanner-border: 240 224 184;  --c-aibanner-text: 109 85 29;
@@ -112,41 +162,67 @@ html[data-device="tablet"] {
   --fs-body: 15px;
   --fs-body-lg: 16px;
 }
+/* A phone's cards are a touch tighter: big corners eat a narrow screen. */
+html[data-device="phone"] {
+  --r-card: 12px;
+}
 
 .dark {
-  /* Brand fills (primary buttons, the selected dock item, switches) lifted so they
-     stand 3:1 off the near-black page and still carry white text at 6:1. */
-  --c-brand: 80 95 150;
-  --c-brand-600: 70 84 134;
-  --c-brand-700: 60 72 118;
-  --c-fieldline: 112 112 112;
-  --st-green-fill: 34 110 66;  --st-red-fill: 178 64 50;     --st-amber-fill: 150 98 20;
+  /* Brand fills (primary buttons, switches) lifted so they stand 3:1 off the
+     dark page and still carry white text at 5:1. */
+  --c-brand: 92 104 160;
+  --c-brand-600: 82 94 148;
+  --c-brand-700: 72 84 136;
+  --c-fieldline: 104 116 142;
+  --st-green-fill: 46 112 60;  --st-red-fill: 178 64 50;     --st-amber-fill: 150 98 20;
 
-  --c-appbg: 8 8 8;
-  --c-surface: 15 15 15;
-  --c-sidebar: 5 5 5;
-  --c-ink: 242 242 242;
-  --c-muted: 166 166 166;
-  --c-hairline: 46 46 46;
-  --c-divider: 53 53 53;
-  --c-rowhover: 29 29 29;
-  --c-navsel: 40 40 40;
+  --c-appbg: 10 14 22;
+  --c-surface: 22 28 42;
+  --c-sidebar: 20 26 40;
+  --c-ink: 236 240 247;
+  --c-muted: 162 172 190;
+  --c-hairline: 40 48 66;
+  --c-divider: 46 55 75;
+  --c-rowhover: 30 37 54;
+  --c-navsel: 40 54 80;
 
-  --c-subtle: 28 28 28;
-  --c-subtle2: 35 35 35;
-  --c-strongline: 70 70 70;
+  --c-subtle: 28 35 51;
+  --c-subtle2: 34 42 60;
+  --c-strongline: 66 78 104;
 
-  --c-accent: 188 207 255;
+  --c-accent: 132 198 222;
+
+  --field:
+    radial-gradient(900px 600px at 0% 0%, rgb(var(--field-b) / 0.34), transparent 60%),
+    radial-gradient(800px 600px at 100% 12%, rgb(var(--field-a) / 0.15), transparent 60%),
+    radial-gradient(900px 700px at 35% 110%, rgb(var(--field-c) / 0.14), transparent 60%),
+    radial-gradient(600px 500px at 88% 96%, rgb(var(--field-d) / 0.3), transparent 60%);
+
+  --glass-chrome: 0.6;
+  --glass-card: 0.72;
+  --glass-sheet: 0.9;
+  --glass-edge: 255 255 255 / 0.08;
+  --glass-lit: inset 0 1px 0 rgb(255 255 255 / 0.08);
+  --glass-sel: 140 160 205 / 0.24;
+  --glass-hover: 255 255 255 / 0.06;
+  --glass-field: 14 19 30 / 0.55;
+  --scrim: 0 0 0 / 0.55;
+
+  --sh-card: var(--glass-lit), 0 1px 2px rgb(0 0 0 / 0.3), 0 8px 24px rgb(0 0 0 / 0.28);
+  --sh-panel: var(--glass-lit), 0 16px 44px rgb(0 0 0 / 0.5);
+  --sh-modal: var(--glass-lit), 0 30px 80px rgb(0 0 0 / 0.6);
+  --sh-chrome: var(--glass-lit), 0 12px 40px rgb(0 0 0 / 0.4);
+  --sh-raised: 0 1px 2px rgb(0 0 0 / 0.3), 0 4px 12px rgb(0 0 0 / 0.25);
 
   /* Muted, low-luminance status fills so nothing glares; text lightened per hue. */
   --st-amber-bg: 58 47 22;    --st-amber-text: 232 192 121; --st-amber-dot: 217 147 39;
-  --st-blue-bg: 28 39 64;     --st-blue-text: 169 196 232;  --st-blue-dot: 90 130 189;
+  --st-blue-bg: 26 44 62;     --st-blue-text: 160 205 226;  --st-blue-dot: 90 150 189;
   --st-violet-bg: 42 37 69;   --st-violet-text: 195 182 232; --st-violet-dot: 146 128 200;
-  --st-green-bg: 22 48 31;    --st-green-text: 143 208 165; --st-green-dot: 95 175 123;
+  --st-green-bg: 30 48 26;    --st-green-text: 176 210 122; --st-green-dot: 132 170 78;
   --st-red-bg: 58 32 28;      --st-red-text: 232 155 143;   --st-red-dot: 217 112 94;
-  --st-neutral-bg: 42 49 69;  --st-neutral-text: 170 178 196;
+  --st-neutral-bg: 40 48 68;  --st-neutral-text: 172 181 198;
 
-  --c-teal: 87 182 166;  --c-teal-tint: 22 48 43;  --c-teal-tintborder: 47 91 82;
+  --c-teal: 107 170 196;  --c-teal-tint: 22 44 54;  --c-teal-tintborder: 44 84 100;
 
   --c-aibanner-bg: 46 42 26;  --c-aibanner-border: 74 67 38;  --c-aibanner-text: 221 201 138;
   --c-aging-bg: 51 38 28;     --c-aging-border: 122 74 42;    --c-aging-text: 217 154 106;
@@ -170,37 +246,50 @@ html[data-device="tablet"] {
   --chart-empty: 26 32 47;
 }
 
-/* App themes alter the navigation chrome, selection states, and primary
-   interactive color. Avatar colors remain personal and never read these tokens. */
+/* Headings: the brand's Montserrat at 600, wherever they are (and whatever weight class they carry). */
+h1, h2, h3, h4, h5, h6,
+.font-heading,
+.kicker {
+  --fw-bold: var(--fw-heading);
+  --fw-extrabold: var(--fw-heading);
+}
+
+/* App themes (Profile → Appearance) recolour the colour field, selection states
+   and the primary interactive colour. Avatar colours remain personal and never
+   read these tokens. */
 html:not(.dark)[data-theme="ocean"] {
-  --c-brand: 14 116 144; --c-brand-600: 12 94 117; --c-brand-700: 10 75 93;
-  /* Accent a step deeper than the brand so the selected nav item's label holds 4.5:1 on its tint. */
-  --c-sidebar: 239 249 252; --c-navsel: 202 232 241; --c-rowhover: 242 250 253; --c-accent: 12 100 125;
+  --c-brand: 14 98 124; --c-brand-600: 12 82 104; --c-brand-700: 10 66 84;
+  --c-navsel: 208 236 244; --c-rowhover: 240 249 252; --c-accent: 12 92 116;
+  --field-a: 94 196 222; --field-b: 14 116 144; --field-c: 120 206 196; --field-d: 12 74 110;
 }
 html:not(.dark)[data-theme="plum"] {
   --c-brand: 109 40 115; --c-brand-600: 88 32 93; --c-brand-700: 68 25 72;
-  --c-sidebar: 251 247 252; --c-navsel: 237 220 240; --c-rowhover: 253 249 253; --c-accent: 109 40 115;
+  --c-navsel: 240 224 243; --c-rowhover: 251 246 252; --c-accent: 109 40 115;
+  --field-a: 205 160 224; --field-b: 150 70 160; --field-c: 244 178 196; --field-d: 68 25 72;
 }
 html:not(.dark)[data-theme="forest"] {
   --c-brand: 22 101 52; --c-brand-600: 18 81 42; --c-brand-700: 14 62 32;
-  --c-sidebar: 245 250 246; --c-navsel: 215 235 219; --c-rowhover: 248 252 248; --c-accent: 22 101 52;
+  --c-navsel: 218 238 222; --c-rowhover: 245 251 246; --c-accent: 20 92 48;
+  --field-a: 150 206 160; --field-b: 22 120 70; --field-c: 206 214 120; --field-d: 14 62 32;
 }
 
 /* Dark mode is a separate switch, so each theme also has a dark version: the
-   page stays the neutral dark of .dark above, the sidebar and selection pick up
-   a deep tint of the theme, and the accent is lightened to read on dark.
-   Lantern's dark version is .dark itself. */
+   colour field takes the theme's colours, deep, and the accent is lightened to
+   read on dark. Lantern's dark version is .dark itself. */
 html.dark[data-theme="ocean"] {
-  --c-brand: 14 116 144; --c-brand-600: 12 94 117; --c-brand-700: 10 75 93;
-  --c-sidebar: 6 20 24; --c-navsel: 18 56 66; --c-rowhover: 18 30 34; --c-accent: 125 200 222;
+  --c-brand: 20 128 158; --c-brand-600: 16 110 138; --c-brand-700: 12 94 118;
+  --c-navsel: 18 56 66; --c-rowhover: 22 38 46; --c-accent: 125 206 228;
+  --field-a: 94 196 222; --field-b: 14 116 144; --field-c: 120 206 196; --field-d: 12 74 110;
 }
 html.dark[data-theme="plum"] {
   --c-brand: 150 66 158; --c-brand-600: 128 56 135; --c-brand-700: 106 46 112;
-  --c-sidebar: 18 8 19; --c-navsel: 54 28 58; --c-rowhover: 30 22 31; --c-accent: 214 170 220;
+  --c-navsel: 58 34 64; --c-rowhover: 36 28 44; --c-accent: 220 176 226;
+  --field-a: 205 160 224; --field-b: 150 70 160; --field-c: 244 178 196; --field-d: 68 25 72;
 }
 html.dark[data-theme="forest"] {
-  --c-brand: 28 122 63; --c-brand-600: 24 104 54; --c-brand-700: 20 86 45;
-  --c-sidebar: 7 18 11; --c-navsel: 22 52 32; --c-rowhover: 20 30 23; --c-accent: 134 205 156;
+  --c-brand: 30 128 68; --c-brand-600: 26 110 58; --c-brand-700: 22 92 48;
+  --c-navsel: 24 56 36; --c-rowhover: 24 38 30; --c-accent: 140 210 160;
+  --field-a: 150 206 160; --field-b: 22 120 70; --field-c: 206 214 120; --field-d: 14 62 32;
 }
 
 html,
@@ -215,7 +304,7 @@ body {
   color: rgb(var(--c-ink));
   font-family: var(--font-body);
   font-size: 14px;
-  line-height: 1.55;
+  line-height: 1.5;
   -webkit-font-smoothing: antialiased;
 }
 
@@ -226,8 +315,8 @@ h4,
 h5,
 h6 {
   font-family: var(--font-heading);
-  font-weight: 800;
-  letter-spacing: -0.015em;
+  font-weight: var(--fw-heading);
+  letter-spacing: var(--track-heading);
   margin: 0;
 }
 
@@ -243,20 +332,18 @@ h6 {
 /* A card's or section's own heading: sentence case, bold, ink. (It was an 11px all-caps
    muted label, which read as a template "eyebrow" and was too small to scan.) */
 .kicker {
+  font-family: var(--font-heading);
   font-size: var(--fs-body);
   line-height: 1.35;
-  font-weight: 800;
+  font-weight: var(--fw-heading);
+  letter-spacing: -0.01em;
   color: rgb(var(--c-ink));
 }
 
 /* Teal AI tint — dormant unless a field actually carries an AI flag. */
 .ln-ai {
-  background: #eef7f4;
-  border-color: #cfe6df !important;
-}
-.dark .ln-ai {
-  background: rgba(47, 143, 127, 0.14);
-  border-color: rgba(47, 143, 127, 0.4) !important;
+  background: rgb(var(--c-teal-tint));
+  border-color: rgb(var(--c-teal-tintborder)) !important;
 }
 
 .scroll-thin::-webkit-scrollbar {
@@ -371,7 +458,7 @@ h6 {
 /* Guided tours (components/tour/TourOverlay.tsx). The card moves with
    `translate`, not `transform`, so a card centred with a transform keeps it.
    The dimming is deeper in dark mode, where a light veil barely shows. */
-:root { --tour-dim: rgba(15, 19, 30, 0.58); }
+:root { --tour-dim: rgba(20, 24, 40, 0.5); }
 .dark { --tour-dim: rgba(0, 0, 0, 0.72); }
 @keyframes tour-card-in {
   from { opacity: 0; translate: 0 8px; }
@@ -580,7 +667,7 @@ h6 {
 .approval-decision__label {
   font-family: var(--font-heading);
   font-size: 14px;
-  font-weight: 800;
+  font-weight: var(--fw-heading);
   letter-spacing: 0.01em;
 }
 
@@ -864,7 +951,7 @@ h6 {
 .prose-form a { color: rgb(var(--c-accent)); text-decoration: underline; text-underline-offset: 2px; }
 .prose-form ul { list-style: disc; padding-left: 1.3em; margin: 0 0 0.6em; }
 .prose-form ol { list-style: decimal; padding-left: 1.3em; margin: 0 0 0.6em; }
-.prose-form h1, .prose-form h2, .prose-form h3 { font-family: Archivo, system-ui, sans-serif; font-weight: 800; margin: 0.4em 0 0.3em; }
+.prose-form h1, .prose-form h2, .prose-form h3 { font-family: var(--font-heading); font-weight: var(--fw-heading); margin: 0.4em 0 0.3em; }
 .prose-form h2 { font-size: 1.15em; }
 .prose-form h3 { font-size: 1.05em; }
 .prose-form img { max-width: 100%; height: auto; border-radius: 6px; }
