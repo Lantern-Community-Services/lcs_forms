@@ -56,7 +56,7 @@
 
   /* The type scale's small steps (tailwind.theme.ts fontSize). They grow by
      1px on a phone or tablet, below. */
-  --fs-micro: 11px;
+  --fs-micro: 12px;
   --fs-caption: 12px;
   --fs-label: 13px;
   --fs-body: 14px;
@@ -156,7 +156,7 @@
    The shell and a code form's runtime both keep the device on <html data-device>. */
 html[data-device="phone"],
 html[data-device="tablet"] {
-  --fs-micro: 12px;
+  --fs-micro: 13px;
   --fs-caption: 13px;
   --fs-label: 14px;
   --fs-body: 15px;

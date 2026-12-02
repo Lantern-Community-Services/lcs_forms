@@ -117,7 +117,8 @@ export const SignaturePad = forwardRef<SignaturePadHandle, { className?: string;
       onPointerUp={onUp}
       onPointerCancel={onUp}
       onPointerLeave={onUp}
-      className={cn("touch-none rounded-card border border-hairline bg-white", className)}
+      // Paper for dark ink in both themes (a signature is saved as drawn): white in light, a dimmed paper tone in dark.
+      className={cn("touch-none rounded-input border border-fieldline bg-white dark:bg-[#d7dee8]", className)}
     />
   );
 });

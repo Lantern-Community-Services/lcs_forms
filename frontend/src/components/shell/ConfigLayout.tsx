@@ -75,7 +75,7 @@ export function ConfigLayout() {
 
   return (
     <div className="flex h-full min-h-0 flex-col md:flex-row">
-      <nav className="w-full shrink-0 px-3 pb-2 pt-safe-top md:my-3 md:ml-3 md:w-[214px] md:overflow-y-auto md:scroll-thin md:flex md:flex-col md:rounded-sheet md:border md:border-[rgb(var(--glass-edge))] md:bg-surface/55 md:px-2.5 md:py-4 md:shadow-card">
+      <nav data-ui="admin-nav" className="w-full shrink-0 px-3 pb-2 pt-safe-top md:my-3 md:ml-3 md:w-[214px] md:overflow-y-auto md:scroll-thin md:flex md:flex-col md:rounded-sheet md:border md:border-[rgb(var(--glass-edge))] md:bg-surface/55 md:px-2.5 md:py-4 md:shadow-card">
         {/* Phone: the page's name above its chips. A computer already says Admin in the main sidebar. */}
         <p className="mb-2 px-2 font-heading text-body-lg font-extrabold text-ink md:hidden">{isSiteSettingsOnly(can) ? "Site settings" : "Admin"}</p>
         <div className="chiprow -mx-1 flex gap-1.5 px-1 md:mx-0 md:block md:overflow-visible md:px-0">

@@ -153,7 +153,7 @@ html [data-ui~="page-title"] { letter-spacing: -0.025em; }
    The strip across the foot or head of a screen that holds Save, Next, Back.
    Part clear like a card; blurred as well when the page scrolls under it. */
 html .bg-surface:is(.border-t, .border-b):is(footer, header, .flex-none, .shrink-0, .sticky):not([class*="rounded"]):not(tr, th, td, thead) {
-  background-color: rgb(var(--c-surface) / var(--glass-card));
+  background-color: rgb(var(--c-surface) / 0.5);
 }
 html .sticky.bg-surface:is(.border-t, .border-b):not([class*="rounded"]):not(tr, th, td, thead) {
   background-color: rgb(var(--c-surface) / 0.72);
@@ -336,3 +336,213 @@ html:is([data-device="phone"], [data-device="tablet"]) .sticky.bg-surface:is(.bo
 }
 html:is([data-device="phone"], [data-device="tablet"]) .glass-bar { background-color: rgb(var(--c-appbg) / 0.92); }
 html:is([data-device="phone"], [data-device="tablet"]) .sticky.bg-surface:is(.border-t, .border-b):not([class*="rounded"]):not(tr, th, td, thead) { background-color: rgb(var(--c-surface) / 0.94); }
+
+/* ── A code form's sheet ──────────────────────────────────────────────────────
+   Every code form's page sits in one glass sheet under its title and tabs
+   (apps/AppHostPage.tsx). The frame inside is clear, so the page's own side
+   panel, cards and foot bar read as parts of the sheet. */
+.glass-frame-sheet {
+  overflow: hidden;
+  border: 1px solid rgb(var(--glass-edge));
+  border-radius: var(--r-card);
+  background-color: rgb(var(--c-surface) / 0.55);
+  box-shadow: var(--sh-card);
+}
+
+/* A full-screen layer inside a form (signing, the "Thanks" flash): a glass sheet over the page, not a white slab. */
+html[data-bp] .fixed.inset-0.bg-surface {
+  background-color: rgb(var(--c-surface) / var(--glass-sheet));
+  -webkit-backdrop-filter: blur(30px) saturate(160%);
+  backdrop-filter: blur(30px) saturate(160%);
+}
+
+/* ── Shape ────────────────────────────────────────────────────────────────────
+   Nothing you press is a pill or a circle: buttons and links take the control
+   corner, wherever they are (and however a code form wrote them). Pills are
+   left to counts and status badges, which are not buttons; a switch keeps its
+   track, and a radio its dot. */
+html :is(button, a).rounded-pill:not([role="switch"]) { border-radius: var(--r-input); }
+html :is(button, a).rounded-full:not([role="switch"], [role="radio"], [role="checkbox"]) { border-radius: var(--r-input); }
+
+/* ── Sentence case ────────────────────────────────────────────────────────────
+   Labels and table headings are written in sentence case; the ALL-CAPS utility
+   is switched off, and the smallest of them come up to a readable size. */
+html .uppercase { text-transform: none; letter-spacing: normal; }
+html .uppercase:is(.text-micro, [class*="text-[10px]"], [class*="text-[11px]"]) { font-size: var(--fs-caption); }
+
+/* ── Buttons speak in the text face ───────────────────────────────────────────
+   Montserrat is for headings. A button or link that asked for the heading font
+   (most hand-made ones did) is set in Source Sans 3, semibold. */
+html :is(button, a, [role="button"]).font-heading:not(:is(h1, h2, h3, h4, h5, h6) *) {
+  font-family: var(--font-body);
+  --fw-bold: 700;
+  --fw-extrabold: 700;
+}
+
+/* A main button that can't be pressed yet: pale with grey words, not a washed-out navy with white ones. */
+html :is(.ui-btn-primary, .ui-btn-danger, .ui-btn-success):disabled {
+  opacity: 1;
+  background-color: rgb(var(--c-subtle2));
+  color: rgb(var(--c-muted));
+  --tw-ring-color: transparent;
+  --tw-shadow: inset 0 0 0 1px rgb(var(--c-strongline));
+  box-shadow: var(--tw-shadow);
+}
+
+/* ── Tick boxes and radio buttons ─────────────────────────────────────────────
+   The browser's own are bright blue in light and a filled grey disc in dark.
+   These are the app's: a clear box with a field edge, navy when ticked. */
+:where(input:is([type="checkbox"], [type="radio"])) { width: 18px; height: 18px; }
+html input:is([type="checkbox"], [type="radio"]):not(.sr-only, .hidden, .opacity-0, [hidden]) {
+  -webkit-appearance: none;
+  appearance: none;
+  display: inline-grid;
+  flex: none;
+  place-content: center;
+  margin: 0;
+  border: 1.5px solid rgb(var(--c-fieldline));
+  background-color: rgb(var(--c-surface));
+  color: rgb(var(--c-on-brand, 255 255 255));
+  vertical-align: middle;
+  cursor: pointer;
+}
+html input[type="checkbox"]:not(.sr-only, .hidden, .opacity-0, [hidden]) { border-radius: 4px; }
+html input[type="radio"]:not(.sr-only, .hidden, .opacity-0, [hidden]) { border-radius: 50%; }
+html.dark input:is([type="checkbox"], [type="radio"]):not(.sr-only, .hidden, .opacity-0, [hidden]) { background-color: rgb(var(--glass-field)); }
+html input:is([type="checkbox"], [type="radio"]):is(:checked, :indeterminate):not(.sr-only, .hidden, .opacity-0, [hidden]) {
+  border-color: rgb(var(--c-brand));
+  background-color: rgb(var(--c-brand));
+}
+html input[type="checkbox"]:checked:not(.sr-only, .hidden, .opacity-0, [hidden])::before {
+  content: "";
+  width: 10px;
+  height: 6px;
+  border: solid currentColor;
+  border-width: 0 0 2px 2px;
+  transform: translateY(-1px) rotate(-45deg);
+}
+html input[type="checkbox"]:indeterminate:not(.sr-only, .hidden, .opacity-0, [hidden])::before {
+  content: "";
+  width: 9px;
+  height: 2px;
+  background-color: currentColor;
+}
+html input[type="radio"]:checked:not(.sr-only, .hidden, .opacity-0, [hidden])::before {
+  content: "";
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background-color: currentColor;
+}
+html input:is([type="checkbox"], [type="radio"]):disabled { opacity: 0.5; cursor: default; }
+
+/* ── What dims the page behind a popup ────────────────────────────────────────
+   On a computer the page behind is softly blurred as well as dimmed. Not on a
+   phone or tablet: a blur across the whole screen is the costliest kind. */
+html[data-device="desktop"] .glass-scrim {
+  -webkit-backdrop-filter: blur(5px);
+  backdrop-filter: blur(5px);
+}
+
+/* ── The status pill ──────────────────────────────────────────────────────────
+   One small pill for the site's standing statuses (test site, saving for
+   offline use, offline, viewing as someone, locked to a form): at the foot of
+   the sidebar, on the dock's top edge, or floating at the top when neither is
+   on screen (components/shell/StatusPill.tsx). It floats over the page and
+   takes no room. Its colour is the most urgent status's. */
+.status-pill {
+  position: relative;
+  display: inline-flex;
+  align-items: stretch;
+  max-width: 100%;
+  min-height: 30px;
+  border: 1px solid rgb(var(--glass-edge));
+  border-radius: 999px;
+  background-color: rgb(var(--c-surface) / 0.78);
+  -webkit-backdrop-filter: blur(18px) saturate(160%);
+  backdrop-filter: blur(18px) saturate(160%);
+  box-shadow: var(--glass-lit), 0 1px 2px rgb(44 52 84 / 0.08), 0 6px 16px rgb(44 52 84 / 0.12);
+  color: rgb(var(--c-ink));
+  font-size: var(--fs-caption);
+  font-weight: 600;
+  line-height: 1.2;
+}
+.status-pill[data-tone="amber"] { border-color: rgb(var(--st-amber-dot) / 0.5); background-color: rgb(var(--st-amber-bg) / 0.94); }
+.status-pill[data-tone="red"] { border-color: rgb(var(--st-red-dot) / 0.5); background-color: rgb(var(--st-red-bg) / 0.94); }
+.status-pill[data-tone="violet"] { border-color: rgb(var(--st-violet-dot) / 0.5); background-color: rgb(var(--st-violet-bg) / 0.94); }
+.status-pill[data-tone="blue"] { border-color: rgb(var(--st-blue-dot) / 0.4); background-color: rgb(var(--st-blue-bg) / 0.94); }
+.status-pill[data-tone="green"] { border-color: rgb(var(--st-green-dot) / 0.5); background-color: rgb(var(--st-green-bg) / 0.94); }
+.status-pill-main {
+  position: relative;
+  display: flex;
+  min-width: 0;
+  flex: 1 1 auto;
+  align-items: center;
+  gap: 10px;
+  padding: 0 12px;
+  border-radius: 999px;
+  white-space: nowrap;
+}
+/* A finger-sized target around a slim pill. */
+.status-pill-main::after { content: ""; position: absolute; inset: -8px -2px; }
+.status-pill-quick {
+  position: relative;
+  flex: none;
+  padding: 0 12px 0 10px;
+  border-left: 1px solid rgb(var(--c-ink) / 0.14);
+  border-radius: 0 999px 999px 0;
+  color: rgb(var(--c-accent));
+  font-weight: 700;
+  white-space: nowrap;
+}
+.status-pill-quick::after { content: ""; position: absolute; inset: -8px -2px; }
+.status-pill-quick:hover { background-color: rgb(var(--c-ink) / 0.06); }
+.status-pill-quick:disabled { opacity: 0.5; }
+.dark .status-pill-quick { color: #fff; }
+/* In the sidebar it spans the column; folded to icons it is one round dot with a count. */
+.status-pill[data-placement="sidebar"] { display: flex; width: 100%; }
+.status-pill.status-pill-dot { width: 40px; height: 32px; min-height: 32px; }
+.status-pill.status-pill-dot .status-pill-main { justify-content: center; padding: 0; gap: 0; }
+.status-pill-count {
+  position: absolute;
+  top: -5px;
+  right: -3px;
+  display: grid;
+  min-width: 16px;
+  height: 16px;
+  place-items: center;
+  padding: 0 4px;
+  border-radius: 999px;
+  background-color: rgb(var(--c-brand));
+  color: rgb(var(--c-on-brand, 255 255 255));
+  font-size: 10px;
+  font-weight: 700;
+  line-height: 1;
+}
+html:is([data-device="phone"], [data-device="tablet"]) .status-pill { min-height: 32px; font-size: var(--fs-caption); }
+.status-panel { animation: sheet-pop 160ms cubic-bezier(0.22, 1, 0.36, 1) both; }
+@media (prefers-reduced-motion: reduce) {
+  .status-panel { animation: none; }
+}
+
+/* The Admin menu beside the sidebar: its current item is the same lit tile as the sidebar's. */
+@media (min-width: 768px) {
+  [data-ui~="admin-nav"] a[aria-current="page"] {
+    background-color: rgb(var(--glass-sel));
+    box-shadow: var(--sh-raised);
+  }
+}
+
+/* A stat tile's big number sizes itself to the tile, so "81,057" fits six-across as well as two-across. */
+.stat-value { font-size: 24px; }
+@supports (font-size: 1cqw) {
+  .stat-tile { container-type: inline-size; }
+  .stat-value { font-size: clamp(18px, 15cqw, 28px); white-space: nowrap; }
+}
+
+/* A question that still needs an answer: its picker gets the red edge too (the site and resident pickers draw their own boxes). */
+html [data-field-error] :is(select, [role="combobox"], .rounded-input.border-dashed, .rounded-input.border-fieldline) { border-color: rgb(var(--st-red-dot)); }
+
+/* A code form's side column or full-height pane that painted itself white: part of the sheet instead. */
+html[data-bp] .bg-surface:is(.border-r, .border-l):not([class*="rounded"]):not(.fixed) { background-color: rgb(var(--c-surface) / 0.5); }
+html[data-bp] .bg-surface.flex-col.min-h-0:not([class*="rounded"]):not(.fixed):not(.border-r):not(.border-l) { background-color: transparent; }

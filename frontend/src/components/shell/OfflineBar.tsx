@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import { AlertTriangle, CheckCircle2, ChevronRight, CloudDownload, CloudOff, Loader2, RefreshCw, Trash2, X } from "lucide-react";
+import { AlertTriangle, CheckCircle2, CloudOff, RefreshCw, Trash2, X } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Sheet, SheetBody, SheetClose, SheetContent, SheetFooter, SheetHeader } from "@/components/ui/sheet";
 import { offlineEnabled, useConnectivity } from "@/lib/offline";
@@ -9,14 +9,14 @@ import { allQueued, discard as discardAppEntry, onQueueChange, retryFailed, sync
 import { cn } from "@/lib/utils";
 
 /**
- * The shell's word on the connection, above every screen.
+ * The shell's word on the connection, shown on the status pill (StatusPill.tsx).
  *
- * Hidden while online with nothing waiting. Offline it says so and that forms
+ * Nothing while online with nothing waiting. Offline it says so and that forms
  * still work, how many entries are kept on the device, and how old the data on
  * screen is. Online it shows entries uploading, then "everything uploaded" for
- * a moment; and in red, anything the server refused. Tapping it lists every
- * entry on the device, from both queues (built forms and code forms), with
- * retry and discard.
+ * a moment; and in red, anything the server refused. The pill's panel opens
+ * the sheet here, which lists every entry on the device, from both queues
+ * (built forms and code forms), with retry and discard.
  */
 
 interface Row {
@@ -119,117 +119,53 @@ export function useOfflineBarVisible() {
   };
 }
 
-interface PillContent {
-  tone: string;
-  icon: React.ReactNode;
+export interface OfflineStatus {
+  kind: "failed" | "offline" | "uploading" | "downloading" | "done";
+  tone: "red" | "amber" | "blue" | "green";
+  /** A word or two, for the pill. */
+  short: string;
   title: string;
   detail: string | null;
   progress: number | null;
 }
 
-/** What the pill says, most urgent first. */
-function pillContent({ conn, box, snap, celebrate, downloading, ready }: ReturnType<typeof useOfflineBarVisible>): PillContent {
+/** What the status pill says about the connection, most urgent first. */
+export function offlineStatus({ conn, box, snap, celebrate, downloading, ready }: ReturnType<typeof useOfflineBarVisible>): OfflineStatus {
   const waiting = box.pending.length;
   const failed = box.failed.length;
-  if (failed) return { tone: "bg-status-redBg text-status-redText border-status-redDot/30", icon: <AlertTriangle className="h-4 w-4" />, title: `${plural(failed, "entry", "entries")} couldn't upload`, detail: "Tap to see why", progress: null };
+  if (failed) return { kind: "failed", tone: "red", short: `${failed} not uploaded`, title: `${plural(failed, "entry", "entries")} couldn't upload`, detail: "Open the list to see why, then retry or discard each one.", progress: null };
   if (!conn.online) {
     let detail = !conn.ready
-      ? "Keep the app open until the connection is back"
+      ? "Keep the app open until the connection is back."
       : conn.showingSavedFrom
-        ? `Forms still work · data from ${clock(conn.showingSavedFrom)}`
-        : "Forms still work and are saved on this device";
+        ? `Forms still work. Screens show data from ${clock(conn.showingSavedFrom)}.`
+        : "Forms still work and are saved on this device.";
     // The download didn't finish before the connection went: say how far it got.
-    if (conn.ready && snap.total && snap.fresh < snap.total && !snap.completeAt) detail += ` · ${snap.fresh} of ${snap.total} saved for offline`;
-    return { tone: "bg-status-amberBg text-status-amberText border-status-amberDot/40", icon: <CloudOff className="h-4 w-4" />, title: waiting ? `Offline · ${plural(waiting, "entry", "entries")} saved on this device` : "Offline", detail, progress: null };
+    if (conn.ready && snap.total && snap.fresh < snap.total && !snap.completeAt) detail += ` ${snap.fresh} of ${snap.total} saved for offline.`;
+    return { kind: "offline", tone: "amber", short: waiting ? `Offline · ${waiting} saved` : "Offline", title: waiting ? `Offline · ${plural(waiting, "entry", "entries")} saved on this device` : "Offline", detail, progress: null };
   }
-  if (waiting) return { tone: "bg-status-blueBg text-status-blueText border-status-blueDot/30", icon: <Loader2 className="h-4 w-4 animate-spin" />, title: `Uploading ${plural(waiting, "saved entry", "saved entries")}…`, detail: null, progress: null };
-  if (celebrate) return { tone: "bg-status-greenBg text-status-greenText border-status-greenDot/30", icon: <CheckCircle2 className="h-4 w-4" />, title: "Back online · everything uploaded", detail: null, progress: null };
+  if (waiting) return { kind: "uploading", tone: "blue", short: `Uploading ${waiting}`, title: `Uploading ${plural(waiting, "saved entry", "saved entries")}…`, detail: null, progress: null };
+  if (celebrate) return { kind: "done", tone: "green", short: "All uploaded", title: "Back online · everything uploaded", detail: null, progress: null };
   if (downloading)
     return {
-      tone: "bg-status-blueBg text-status-blueText border-status-blueDot/30",
-      icon: <CloudDownload className="h-4 w-4" />,
+      kind: "downloading",
+      tone: "blue",
+      short: `Saving ${snap.fresh}/${snap.total}`,
       title: `Saving for offline use · ${snap.fresh} of ${snap.total}`,
-      detail: snap.current,
+      detail: snap.current ? `Now: ${snap.current}. Forms work without a connection once this is done.` : "Forms work without a connection once this is done.",
       progress: snap.total ? Math.round((snap.fresh / snap.total) * 100) : null,
     };
-  return { tone: "bg-status-greenBg text-status-greenText border-status-greenDot/30", icon: <CheckCircle2 className="h-4 w-4" />, title: ready ? "Ready to work offline" : "Everything uploaded", detail: ready ? "the whole site is saved on this device" : null, progress: null };
+  return { kind: "done", tone: "green", short: ready ? "Ready offline" : "All uploaded", title: ready ? "Ready to work offline" : "Everything uploaded", detail: ready ? "The whole site is saved on this device." : null, progress: null };
 }
 
-const EXIT_MS = 240;
-
-/**
- * Mounted while shown and for its exit; `shown` flips a frame after mounting
- * so the entrance transition has a start to run from.
- */
-function usePresence(visible: boolean) {
-  const [mounted, setMounted] = useState(visible);
-  const [shown, setShown] = useState(false);
-  useEffect(() => {
-    if (visible) {
-      setMounted(true);
-      const raf = requestAnimationFrame(() => requestAnimationFrame(() => setShown(true)));
-      return () => cancelAnimationFrame(raf);
-    }
-    setShown(false);
-    const t = setTimeout(() => setMounted(false), EXIT_MS);
-    return () => clearTimeout(t);
-  }, [visible]);
-  return { mounted, shown };
-}
-
-/**
- * A pill floating over the top of the screen (it takes no room, so nothing
- * below moves when it comes and goes). It slides down into place and back up
- * out of the way; with Reduce Motion it only fades.
- */
-export function OfflineBar({ state }: { state: ReturnType<typeof useOfflineBarVisible> }) {
-  const { conn, box, visible } = state;
-  const [open, setOpen] = useState(false);
-  const { mounted, shown } = usePresence(visible);
-  // Leaving, it keeps saying what it last said rather than "Everything uploaded".
-  const last = useRef<PillContent | null>(null);
-  if (visible) last.current = pillContent(state);
-  const c = last.current;
-
+/** "Saved on this device": every entry waiting on the device, with retry and discard. Opened from the status pill. */
+export function OfflineSheet({ state, open, onOpenChange }: { state: ReturnType<typeof useOfflineBarVisible>; open: boolean; onOpenChange: (open: boolean) => void }) {
+  const { conn, box } = state;
   const waiting = box.pending.length;
   const failed = box.failed.length;
 
   return (
-    <>
-      {mounted && c && (
-        <div
-          // Clear of the status bar on a phone or iPad; over the main column, under sheets and the launcher.
-          style={{ top: "calc(var(--safe-top) + 8px)" }}
-          className="pointer-events-none absolute inset-x-0 z-40 flex justify-center px-3"
-        >
-          <button
-            type="button"
-            onClick={() => setOpen(true)}
-            aria-label={`${c.title}. ${c.detail ?? ""} Show what's saved on this device.`}
-            className={cn(
-              "relative flex min-h-[38px] max-w-[min(640px,100%)] items-center gap-2 overflow-hidden rounded-pill border px-4 py-1.5 text-left text-label font-semibold shadow-panel backdrop-blur",
-              "transition-[transform,opacity] duration-[240ms] ease-out motion-reduce:transition-opacity",
-              shown ? "pointer-events-auto translate-y-0 opacity-100" : "-translate-y-3 opacity-0 motion-reduce:translate-y-0",
-              c.tone
-            )}
-          >
-            {c.icon}
-            <span className="min-w-0 truncate">
-              {c.title}
-              {c.detail && <span className="font-normal opacity-90"> · {c.detail}</span>}
-            </span>
-            <ChevronRight className="h-4 w-4 shrink-0 opacity-70" />
-            {c.progress !== null && (
-              <>
-                <span aria-hidden className="absolute inset-x-0 bottom-0 h-[2px] bg-current opacity-20" />
-                <span aria-hidden className="absolute bottom-0 left-0 h-[2px] bg-current transition-[width] duration-500 motion-reduce:transition-none" style={{ width: `${c.progress}%` }} />
-              </>
-            )}
-          </button>
-        </div>
-      )}
-
-      <Sheet open={open} onOpenChange={setOpen}>
+      <Sheet open={open} onOpenChange={onOpenChange}>
         <SheetContent aria-describedby={undefined}>
           <SheetHeader
             title="Saved on this device"
@@ -283,7 +219,6 @@ export function OfflineBar({ state }: { state: ReturnType<typeof useOfflineBarVi
           )}
         </SheetContent>
       </Sheet>
-    </>
   );
 }
 

@@ -269,7 +269,7 @@ function Editor({ initial }: { initial: BuiltFormDetail }) {
           value={doc.title}
           onChange={(e) => commit({ ...doc, title: e.target.value })}
           aria-label="Form title"
-          className="min-w-[120px] max-w-[360px] flex-1 rounded-input border border-transparent bg-transparent px-2 py-1 font-heading text-[16px] font-extrabold text-ink hover:border-hairline focus:border-navy focus:outline-none"
+          className="min-w-[120px] max-w-[440px] flex-1 text-ellipsis rounded-input border border-transparent bg-transparent px-2 py-1 font-heading text-[16px] font-extrabold text-ink hover:border-hairline focus:border-navy focus:outline-none"
         />
         <StatusBadge status={form.status} unpublished={form.unpublishedChanges || (dirty && form.status !== "draft")} />
         <div className="flex-1" />

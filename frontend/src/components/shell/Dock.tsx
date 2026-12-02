@@ -11,6 +11,7 @@ import { formLinkIcon, isInternalForm } from "@/lib/formIcons";
 import type { FormLink } from "@/lib/types";
 import { useUnreadCount, useUrgentCount } from "@/lib/notifications";
 import { MAX_NAV_PINS, ROSTER_URL, searchForms, shortFormName, useIsLit, useNavCatalog, usePinToggle, useReviewCount, type NavForm } from "./navData";
+import { StatusPill } from "./StatusPill";
 
 /**
  * Phone and tablet navigation: a floating dock at the bottom, within thumb
@@ -106,6 +107,12 @@ export function Dock({ device, launcherOpen, onToggleLauncher, onCloseLauncher }
         launcherOpen && "z-50"
       )}
     >
+      {/* The site's statuses ride the dock's top edge at its right end: over the last, faded sliver of the page, not over a control. */}
+      {!launcherOpen && !menuOpen && (
+        <div className="pointer-events-none absolute inset-x-3 -top-[18px] z-[46] flex justify-end [&>*]:pointer-events-auto">
+          <StatusPill placement={phone ? "dock-phone" : "dock-tablet"} />
+        </div>
+      )}
       {menuOpen && <AccountMenu phone={phone} onClose={() => setMenuOpen(false)} />}
       {phone ? (
         <div

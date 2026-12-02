@@ -623,7 +623,7 @@ function EventLog({ range, counts }: { range: RangeKey; counts: Record<string, n
         <p className="text-body font-bold text-ink">Events</p>
         <p className="text-caption text-muted">Server errors and warnings, slow requests and queries, server starts, and what browsers report. Newest first.</p>
         <div className="mt-3 flex flex-col gap-2 md:flex-row md:items-center">
-          <div className="chiprow -mx-1 flex min-w-0 flex-1 gap-1.5 px-1">
+          <div className="chiprow -mx-1 flex min-w-0 flex-1 gap-1.5 px-1 md:flex-wrap">
             {FILTERS.map((f) => (
               <Chip key={f.key} active={filter === f.key} onClick={() => setFilter(f.key)}>
                 {f.label} <span className="tabular text-muted">{num(countOf(f))}</span>

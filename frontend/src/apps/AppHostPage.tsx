@@ -37,7 +37,8 @@ export function AppHostPage() {
   const [search, setSearch] = useSearchParams();
   const navigate = useNavigate();
   // The code editor is desktop only, so no way into it elsewhere.
-  const desktop = useDeviceKind() === "desktop";
+  const device = useDeviceKind();
+  const desktop = device === "desktop";
   const canOpenEditor = desktop;
   // A multi-step report asked for the whole screen (SDK app.focus): on a phone or tablet the
   // tabs go (the shell hides the dock). Leaving the page, or the form, gives them back.
@@ -106,6 +107,8 @@ export function AppHostPage() {
   // width for the whole form, its widest page's, so switching tabs never moves them.
   const width = onRouting ? "wide" : desktop ? (current.width ?? "tablet") : "full";
   const headerWidth = desktop ? widestHeader(runtime.pages.map((p) => p.width ?? "tablet")) : "full";
+  // The glass sheet around the page: on a computer or tablet, unless the page has asked for the whole screen.
+  const sheet = !fullScreen && device !== "phone";
   const relay = draft && window.parent !== window
     ? (line: ConsoleLine) => window.parent.postMessage({ lcsConsole: line }, window.location.origin)
     : undefined;
@@ -151,10 +154,16 @@ export function AppHostPage() {
           </Suspense>
         </div>
       ) : (
-      /* Like the Roster: the page sits straight on the white main area, in a centered column — no sheet edges or shadow.
-         Full screen, the frame still clears the status bar and the home indicator: a frame can't read the
-         safe areas itself, so the host pads them here. */
-      <div className={cn("mx-auto min-h-0 w-full flex-1", FRAME_WIDTH[width])} style={fullScreen ? { paddingTop: "var(--safe-top)", paddingBottom: "var(--safe-bottom)" } : undefined}>
+      /* The form's page is one glass sheet under its title and tabs, as wide as they are, so the sheet's edge
+         lines up with the title at every window width. A phone has no room for the sheet's gutters: there the
+         page sits straight on the colour field. Full screen, the frame still clears the status bar and the home
+         indicator: a frame can't read the safe areas itself, so the host pads them here. */
+      <div
+        className={cn("mx-auto flex min-h-0 w-full flex-1 flex-col", HEADER_WIDTH[headerWidth], sheet && (desktop ? "px-7 pb-5" : "px-3 pb-1"))}
+        style={fullScreen ? { paddingTop: "var(--safe-top)", paddingBottom: "var(--safe-bottom)" } : undefined}
+      >
+        <div className={cn("min-h-0 flex-1", sheet && "glass-frame-sheet")}>
+        <div className={cn("mx-auto h-full w-full", sheet && FRAME_WIDTH[width])}>
         <AppFrame
           runtime={runtime}
           slug={slug}
@@ -166,15 +175,17 @@ export function AppHostPage() {
           onFocus={(on) => setAppFocus(on && !desktop)}
           onConsole={relay}
         />
+        </div>
+        </div>
       </div>
       )}
     </div>
   );
 }
 
-// The page below is as wide as the title and tabs row, edge to edge: a page's own side padding (px-4 md:px-7)
-// then puts its content under the title at every window width, not only when the window is wider than the page.
-const FRAME_WIDTH: Record<PageWidth, string> = { narrow: "max-w-[816px]", tablet: "max-w-[1080px]", wide: "max-w-[1296px]", full: "" };
+// The page's own column inside the sheet: the sheet is as wide as the title and tabs row (less its 28px
+// gutters), and a page narrower than the form's widest sits centred in it.
+const FRAME_WIDTH: Record<PageWidth, string> = { narrow: "max-w-[760px]", tablet: "max-w-[1024px]", wide: "max-w-[1240px]", full: "" };
 // A full page spans the window, so its title and tabs do too, lined up with its left edge (phones and iPads,
 // always full, get the same: on a 12.9" iPad held sideways they no longer stop short at 1240px).
 const HEADER_WIDTH: Record<PageWidth, string> = { narrow: "max-w-[816px]", tablet: "max-w-[1080px]", wide: "max-w-[1296px]", full: "" };

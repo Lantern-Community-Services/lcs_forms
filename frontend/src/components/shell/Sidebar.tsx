@@ -17,6 +17,7 @@ import { useNavMode } from "@/lib/shellNav";
 import { useUnreadCount, useUrgentCount } from "@/lib/notifications";
 import { isFormPath, MAX_NAV_PINS, ROSTER_URL, useIsLit, useNavCatalog, useReviewCount } from "./navData";
 import { openCommandPalette } from "./CommandPalette";
+import { StatusPill } from "./StatusPill";
 
 const EXPANDED_WIDTH = 240;
 const COLLAPSED_WIDTH = 64;
@@ -358,13 +359,16 @@ export function Sidebar() {
       <button
         onClick={toggleCollapsed}
         title={collapsed ? "Expand" : "Collapse"}
-        className="mb-3 flex h-10 w-full shrink-0 items-center overflow-hidden rounded-input text-label font-semibold text-muted transition-colors hover:bg-[rgb(var(--glass-hover))] hover:text-ink"
+        className="mb-2 flex h-10 w-full shrink-0 items-center overflow-hidden rounded-input text-label font-semibold text-muted transition-colors hover:bg-[rgb(var(--glass-hover))] hover:text-ink"
       >
         <span className="flex h-10 w-10 shrink-0 items-center justify-center">
           {collapsed ? <PanelLeftOpen className="h-[18px] w-[18px]" /> : <PanelLeftClose className="h-[18px] w-[18px]" />}
         </span>
         <span className={cn("whitespace-nowrap", fade(collapsed))}>Collapse</span>
       </button>
+
+      {/* The site's statuses (test site, offline, viewing as): one pill here, in the corner, over nothing. */}
+      <StatusPill placement={collapsed ? "sidebar-collapsed" : "sidebar"} className="mb-2.5 shrink-0" />
 
       {/* You: the whole chip opens Profile & settings; sign out sits apart at its end. */}
       <div className="-mx-1 shrink-0 border-t border-ink/10 px-1 pt-3">

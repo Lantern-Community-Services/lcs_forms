@@ -60,7 +60,7 @@ export function MovesPage() {
       ) : isLoading || !data ? (
         <LoadingState />
       ) : (
-        <div className="grid gap-4">
+        <div className="grid grid-cols-[minmax(0,1fr)] gap-4">
           {can("clients.view") && <HmisExport from={from} to={to} sites={supportive} canSsn={can("clients.ssn")} />}
           <Report r={data} />
         </div>
@@ -121,7 +121,7 @@ function Report({ r }: { r: ResidencyReport }) {
   );
   const c = r.checklist;
   return (
-    <div className="grid gap-4">
+    <div className="grid grid-cols-[minmax(0,1fr)] gap-4">
       <div className="grid grid-cols-2 gap-3 md:grid-cols-6">
         <Tile label="Moved in" value={totals.moveIns} />
         <Tile label="Moved out" value={totals.moveOuts} />

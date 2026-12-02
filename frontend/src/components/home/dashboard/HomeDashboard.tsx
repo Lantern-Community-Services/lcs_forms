@@ -626,11 +626,9 @@ function WidgetPalette({ available, placed, ctx, presetList, current, unchanged,
   return (
     <aside
       aria-label="Widgets"
-      style={{ bottom: dock }}
-      className={cn(
-        "dashboard-palette fixed right-0 top-0 z-40 flex w-[380px] max-w-[calc(100vw-1rem)] flex-col border-l border-hairline bg-surface shadow-modal",
-        dock > 0 && "rounded-bl-card border-b"
-      )}
+      // A floating glass panel with a gap all round, like the sidebar; clear of the dock on a tablet.
+      style={{ bottom: dock + 12 }}
+      className="dashboard-palette glass-sheet fixed right-3 top-3 z-40 flex w-[380px] max-w-[calc(100vw-1.5rem)] flex-col overflow-hidden rounded-sheet"
     >
       <div className="flex items-center gap-2 border-b border-hairline px-4 py-3 pt-safe-top">
         <div className="min-w-0 flex-1">

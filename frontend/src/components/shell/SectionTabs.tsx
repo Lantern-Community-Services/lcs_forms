@@ -79,7 +79,8 @@ export function SectionTabsLayout({ title, tabs, enter = false }: { title: strin
         {/* Each screen's root is `min-h-full`, which has no height to resolve
             against in here — so it's stretched as a flex item instead, and the
             review deck still gets the rest of the viewport. */}
-        <div className="flex min-h-0 flex-1 flex-col [&>*]:flex-1">
+        {/* The same 1240px box as the title and tabs above, so a narrower screen starts at their left edge instead of the middle. */}
+        <div className="mx-auto flex min-h-0 w-full max-w-[1240px] flex-1 flex-col [&>*]:flex-1">
           <Outlet />
         </div>
       </InSectionTabs.Provider>
