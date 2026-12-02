@@ -1,3 +1,6 @@
+/* The style lab (styleLab.css) — inert unless a device has switched it on. */
+@import "./styleLab.css";
+
 @tailwind base;
 @tailwind components;
 @tailwind utilities;

@@ -9,6 +9,8 @@ import { useAuth } from "@/lib/auth";
 import { useHome, useHomeApps } from "@/lib/queries";
 import type { HomeData } from "@/lib/types";
 import { PhoneForms, useCatalogBrowser } from "./Forms";
+import { LabHome } from "@/components/lab/LabHome";
+import { useLabLayout } from "@/lib/styleLab";
 
 /**
  * Home: the day's work, not the forms. What needs the person, what's coming
@@ -22,6 +24,12 @@ import { PhoneForms, useCatalogBrowser } from "./Forms";
  *   phone has no sidebar to reach the Forms page from, then activity.
  */
 export function HomePage() {
+  // Style lab redesigns bring their own Home (Glass keeps this one, restyled).
+  const layout = useLabLayout();
+  return layout && layout !== "glass" ? <LabHome layout={layout} /> : <TodayHome />;
+}
+
+function TodayHome() {
   const { user } = useAuth();
   const homeOnly = useHome();
   const homeApps = useHomeApps();

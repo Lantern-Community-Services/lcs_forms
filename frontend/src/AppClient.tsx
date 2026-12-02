@@ -10,6 +10,7 @@ import { PrefsProvider } from "./lib/prefs";
 import { ToastProvider } from "./components/ui/toast";
 import { App } from "./App";
 import { RoutedErrorBoundary } from "./components/RoutedErrorBoundary";
+import { StyleLab } from "./components/StyleLab";
 
 /**
  * Client entry point — the React-Router SPA and its provider tree. Mounted by
@@ -47,6 +48,7 @@ export function AppClient() {
               </RoutedErrorBoundary>
             </ToastProvider>
           </AuthProvider>
+          <StyleLab />
         </PrefsProvider>
       </BrowserRouter>
     </QueryClientProvider>

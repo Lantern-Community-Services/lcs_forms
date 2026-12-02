@@ -45,7 +45,7 @@ export function FormTabsHeader({
   // tabs across the full width below (beside the links they were cut off at "Repor").
   // Wider: the title on top, the tabs below it and the links at their right.
   return (
-    <div className="flex-none border-b border-hairline bg-sidebar pt-safe-top md:bg-surface md:pt-5">
+    <div data-ui="page-head" className="flex-none border-b border-hairline bg-sidebar pt-safe-top md:bg-surface md:pt-5">
       <div
         className={cn(
           "mx-auto grid grid-cols-[minmax(0,1fr)_auto] items-end gap-x-3 md:px-7",
@@ -54,7 +54,7 @@ export function FormTabsHeader({
         )}
       >
         <div className="min-w-0 self-center [grid-area:title] md:self-end">
-          <h1 className="hidden font-heading text-title font-extrabold text-ink md:block">{title}</h1>
+          <h1 data-ui="page-title" className="hidden font-heading text-title font-extrabold text-ink md:block">{title}</h1>
           {/* On a phone the tabs alone don't say which form this is (Entries, Notifications…). */}
           <p className={cn("truncate px-4 font-heading text-lead font-extrabold text-ink md:hidden", showTabs ? "pt-1" : "py-2")}>{title}</p>
         </div>
@@ -74,6 +74,7 @@ export function FormTabsHeader({
                   end={t.end}
                   title={t.title}
                   data-tour={t.tour}
+                  data-ui="tab"
                   className={({ isActive }) =>
                     cn(
                       "-mb-px flex min-h-[44px] shrink-0 items-center gap-1.5 whitespace-nowrap border-b-2 px-2.5 text-label font-semibold md:mb-0 md:min-h-[42px] md:px-3 md:text-body touch:min-h-11",

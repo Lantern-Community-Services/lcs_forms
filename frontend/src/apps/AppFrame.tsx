@@ -16,6 +16,7 @@ import { mobileBrowser, printPdf } from "@/lib/exportPipeline";
 import { discard, enqueue, localFile, onQueueChange, queueStatus, retryFailed, saveLocalFile } from "./queue";
 import { CameraCapture, shrinkImage, type CameraRequest } from "./CameraCapture";
 import { ExportEntriesDialog, readPreset, type ExportPreset } from "./ExportEntries";
+import { LAB_FONTS_URL } from "@/lib/styleLab";
 import { attachFrame, frameLoaded, fromFrame, startTutorialFromFrame, tourActive, type FrameCommand, type FrameReport } from "@/lib/tour/frameBridge";
 
 /**
@@ -129,7 +130,8 @@ function srcDoc(runtime: AppRuntime, key: string, base: { js: string; css: strin
   return `<!doctype html><html class="${esc(theme.className)}" data-theme="${esc(theme.dataTheme)}" data-device="${device.kind}" data-orientation="${device.orientation}" data-bp="${device.breakpoints.join(" ")}" style="${esc(theme.style)}"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline' https://fonts.googleapis.com; font-src https://fonts.gstatic.com data:; img-src https: data: blob:; media-src data: blob:">
-<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Archivo:wght@400;500;600;700;800&display=swap">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Archivo:wght@400;500;600;700;800&display=swap">${/lab/.test(theme.className) ? `
+<link rel="stylesheet" href="${LAB_FONTS_URL}">` : ""}
 <style>${noClose(base.css, "style")}</style>
 <style>html,body{height:100%;margin:0;background:transparent}body{color:rgb(var(--c-ink));font-family:Archivo,system-ui,sans-serif}#root{min-height:100%}${gutter}${noClose(runtime.css, "style")}</style>
 <script>${noClose(base.js, "script")}</script>

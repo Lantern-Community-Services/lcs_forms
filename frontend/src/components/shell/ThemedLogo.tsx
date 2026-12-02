@@ -56,5 +56,5 @@ export function ThemedLogo() {
     return () => { cancelled = true; };
   }, [light, outline, asDrawn]);
 
-  return <img src={src} alt="Lantern Community Services" className="h-11 w-auto max-w-none shrink-0" />;
+  return <img data-ui="logo" src={src} alt="Lantern Community Services" className="h-11 w-auto max-w-none shrink-0" />;
 }

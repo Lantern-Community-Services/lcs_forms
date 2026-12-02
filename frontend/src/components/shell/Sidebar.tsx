@@ -1,10 +1,12 @@
 import { useEffect, useRef, useState } from "react";
 import { NavLink, useLocation, useNavigate } from "react-router-dom";
 import {
-  Settings, Home, Contact, CalendarDays, Bell, CircleHelp, ExternalLink, LayoutGrid, LogOut, PanelLeftClose, PanelLeftOpen, Search, ClipboardList,
+  Settings, Home, Contact, CalendarDays, Bell, CircleHelp, ExternalLink, LayoutGrid, LogOut, PanelLeftClose, PanelLeftOpen, Search, ClipboardList, ChevronDown, ChevronRight,
 } from "lucide-react";
 import { useCaseManagementNav, useShowCaseload } from "@/lib/caseload";
 import { cn } from "@/lib/utils";
+import { hueOf, openLabPalette, useLabLayout } from "@/lib/styleLab";
+import { useSites } from "@/lib/queries";
 import { ADMIN_AREA, isSiteSettingsOnly, useAuth } from "@/lib/auth";
 import { usePrefs } from "@/lib/prefs";
 import { Avatar } from "@/components/ui/avatar";
@@ -101,10 +103,10 @@ function NavItem({ to, label, Icon, collapsed, end, lit, count, tour }: {
 }) {
   const waiting = (count ?? 0) > 0;
   return (
-    <NavLink to={to} end={end} data-tour={tour} title={collapsed ? label : undefined} className={({ isActive }) => itemClass(lit ?? isActive, collapsed)}>
+    <NavLink to={to} end={end} data-tour={tour} data-ui="nav-item" data-lit={lit ? "" : undefined} title={collapsed ? label : undefined} className={({ isActive }) => itemClass(lit ?? isActive, collapsed)}>
       {({ isActive }) => (
         <>
-          <span className={iconBox(lit ?? isActive, collapsed)}>
+          <span data-ui="nav-icon" data-hue={hueOf(label)} className={iconBox(lit ?? isActive, collapsed)}>
             <Icon className="h-[18px] w-[18px]" />
             {waiting && <WaitingDot collapsed={collapsed} />}
           </span>
@@ -141,7 +143,7 @@ function FormRow({ form, Icon, subtitle, collapsed, lit, count, indented }: {
   const body = (
     <>
       {Icon && (
-        <span className={iconBox(lit, collapsed)}>
+        <span data-ui="nav-icon" data-hue={hueOf(form.title)} className={iconBox(lit, collapsed)}>
           <Icon className="h-[18px] w-[18px]" />
           {waiting && <WaitingDot collapsed={collapsed} />}
         </span>
@@ -157,9 +159,9 @@ function FormRow({ form, Icon, subtitle, collapsed, lit, count, indented }: {
     </>
   );
   return internal ? (
-    <NavLink to={form.url} title={collapsed ? form.title : undefined} className={className}>{body}</NavLink>
+    <NavLink to={form.url} data-ui="nav-item" data-lit={lit ? "" : undefined} title={collapsed ? form.title : undefined} className={className}>{body}</NavLink>
   ) : (
-    <a href={form.url} target="_blank" rel="noopener noreferrer" title={`${form.title} (opens in a new tab)`} className={className}>{body}</a>
+    <a href={form.url} data-ui="nav-item" target="_blank" rel="noopener noreferrer" title={`${form.title} (opens in a new tab)`} className={className}>{body}</a>
   );
 }
 
@@ -239,6 +241,7 @@ export function Sidebar() {
   const siteSettingsOnly = isSiteSettingsOnly(can);
   const showCaseload = useShowCaseload();
   const caseNav = useCaseManagementNav();
+  const layout = useLabLayout();
 
   const countFor = (form: FormLink) => (form.url === ROSTER_URL ? reviewCount : 0);
   // The Forms page stays lit inside any form it lists, so you can see where you came from.
@@ -250,7 +253,7 @@ export function Sidebar() {
   // Ctrl/⌘ K: straight to the search, unfolding the sidebar if it has to.
   useEffect(() => {
     function onKey(e: KeyboardEvent) {
-      if (e.key.toLowerCase() !== "k" || !(e.metaKey || e.ctrlKey) || e.altKey || e.shiftKey) return;
+      if (e.key.toLowerCase() !== "k" || !(e.metaKey || e.ctrlKey) || e.altKey || e.shiftKey || layout) return;
       // The code editor has its own use for the chord.
       if ((e.target as HTMLElement | null)?.closest?.(".cm-editor")) return;
       e.preventDefault();
@@ -288,7 +291,9 @@ export function Sidebar() {
   return (
     <aside
       {...swipe}
+      data-layout={layout ?? undefined}
       data-tour="nav"
+      data-ui="sidebar chrome"
       style={{ width: collapsed ? COLLAPSED_WIDTH : EXPANDED_WIDTH, touchAction: "pan-y" }}
       // `hidden md:flex` as well as AppShell's choice, so even the very first
       // paint on a phone (before the device is known) never shows it.
@@ -307,7 +312,7 @@ export function Sidebar() {
           {/* ml-3 pairs with the gap-3 so the rule sits centred in the space
               between the mark and the wordmark. */}
           <span className="ml-3 h-9 w-[1.5px] shrink-0 bg-hairline" />
-          <span className="font-heading text-title-sm font-extrabold text-accent dark:text-white">Forms</span>
+          <span data-ui="wordmark" className="font-heading text-title-sm font-extrabold text-accent dark:text-white">Forms</span>
         </div>
       </div>
 
@@ -328,6 +333,7 @@ export function Sidebar() {
         <div className={cn("absolute inset-y-0 left-0 w-[209px]", fade(collapsed), collapsed && "pointer-events-none")} aria-hidden={collapsed || undefined}>
           <SearchInput
             ref={searchRef}
+            onFocus={layout ? (e) => { e.currentTarget.blur(); openLabPalette(); } : undefined}
             value={q}
             onChange={(e) => setQ(e.target.value)}
             onKeyDown={(e) => {
@@ -403,6 +409,7 @@ export function Sidebar() {
                 ))}
               </div>
             )}
+            {layout === "workspace" && can("roster.view") && <SiteTree collapsed={collapsed} />}
           </>
         )}
       </nav>
@@ -416,13 +423,14 @@ export function Sidebar() {
       <NavLink
         to="/notifications"
         data-tour="nav-notifications"
+        data-ui="nav-item"
         title={collapsed ? (unread ? `Notifications (${unread} unread${urgent ? `, ${urgent} urgent` : ""})` : "Notifications") : undefined}
         aria-label={unread ? `Notifications, ${unread} unread${urgent ? `, ${urgent} urgent` : ""}` : "Notifications"}
         className={({ isActive }) => cn(itemClass(isActive, collapsed))}
       >
         {({ isActive }) => (
           <>
-            <span className={iconBox(isActive, collapsed)}>
+            <span data-ui="nav-icon" data-hue={hueOf("Notifications")} className={iconBox(isActive, collapsed)}>
               <Bell className="h-[18px] w-[18px]" />
               <UnreadBubble count={unread} urgent={urgent} className="right-0.5 top-0.5 ring-sidebar" />
             </span>
@@ -490,5 +498,44 @@ export function Sidebar() {
         </div>
       </div>
     </aside>
+  );
+}
+
+/**
+ * Style lab, Workspace redesign: your sites as a tree, each opening to its
+ * residents, its review and its calendar.
+ */
+function SiteTree({ collapsed }: { collapsed: boolean }) {
+  const { can } = useAuth();
+  const { data } = useSites(false, true);
+  const { pathname, search } = useLocation();
+  const [open, setOpen] = useState<string[]>([]);
+  const sites = (data ?? []).filter((s) => s.active && s.siteType !== "office");
+  if (!sites.length || collapsed) return null;
+  const here = new URLSearchParams(search).get("site");
+  return (
+    <>
+      <SectionLabel label="Sites" collapsed={false} />
+      {sites.map((s) => {
+        const isOpen = open.includes(s.code) || here === s.code;
+        const links = [
+          { to: `/roster?site=${encodeURIComponent(s.code)}`, label: "Residents", on: pathname === "/roster" && here === s.code },
+          ...(can("roster.archive") ? [{ to: `/roster/review?site=${encodeURIComponent(s.code)}`, label: s.attentionCount ? `Review (${s.attentionCount})` : "Review", on: pathname === "/roster/review" && here === s.code }] : []),
+          ...(can("calendar.view") ? [{ to: `/calendar?site=${encodeURIComponent(s.code)}`, label: "Calendar", on: pathname === "/calendar" && here === s.code }] : []),
+        ];
+        return (
+          <div key={s.code} className="flex shrink-0 flex-col">
+            <button type="button" onClick={() => setOpen((o) => (o.includes(s.code) ? o.filter((x) => x !== s.code) : [...o, s.code]))} className={cn(itemClass(false), "font-medium")} aria-expanded={isOpen}>
+              <span className={iconBox(false, false)}>{isOpen ? <ChevronDown className="h-4 w-4" /> : <ChevronRight className="h-4 w-4" />}</span>
+              <span className="min-w-0 flex-1 truncate pr-2 text-left">{s.name}</span>
+              {s.attentionCount > 0 && <span className="mr-2 text-caption font-semibold text-status-amberText">{s.attentionCount}</span>}
+            </button>
+            {isOpen && links.map((l) => (
+              <NavLink key={l.to} to={l.to} className={cn(itemClass(l.on), "h-8 pl-10 text-label font-medium")}>{l.label}</NavLink>
+            ))}
+          </div>
+        );
+      })}
+    </>
   );
 }

@@ -8,6 +8,7 @@ import { Avatar } from "@/components/ui/avatar";
 import { CountBadge, UnreadBubble } from "@/components/ui/badge";
 import { SearchInput } from "@/components/ui/input";
 import { formLinkIcon, isInternalForm } from "@/lib/formIcons";
+import { hueOf } from "@/lib/styleLab";
 import type { FormLink } from "@/lib/types";
 import { useUnreadCount, useUrgentCount } from "@/lib/notifications";
 import { MAX_NAV_PINS, ROSTER_URL, searchForms, shortFormName, useIsLit, useNavCatalog, usePinToggle, useReviewCount, type NavForm } from "./navData";
@@ -97,6 +98,7 @@ export function Dock({ device, launcherOpen, onToggleLauncher, onCloseLauncher }
       ref={navRef}
       aria-label="Main"
       data-tour="dock"
+      data-ui="dock"
       // While the launcher is open its scrim covers the whole screen and the dock
       // floats on top of it: the band goes clear, so there's no edge between the
       // dimmed page and a white strip.
@@ -108,6 +110,7 @@ export function Dock({ device, launcherOpen, onToggleLauncher, onCloseLauncher }
       {menuOpen && <AccountMenu phone={phone} onClose={() => setMenuOpen(false)} />}
       {phone ? (
         <div
+          data-ui="dock-bar chrome"
           className="relative z-[45] grid w-full max-w-[480px] gap-0.5 rounded-[24px] border border-hairline bg-surface p-1.5 shadow-panel"
           style={{ gridTemplateColumns: `repeat(${[home, rosterItem, calendarItem, all, ...pinItems, account].filter(Boolean).length}, minmax(0, 1fr))` }}
         >
@@ -119,7 +122,7 @@ export function Dock({ device, launcherOpen, onToggleLauncher, onCloseLauncher }
           {account}
         </div>
       ) : (
-        <div className="relative z-[45] flex items-center gap-1 rounded-[26px] border border-hairline bg-surface p-2 shadow-panel">
+        <div data-ui="dock-bar chrome" className="relative z-[45] flex items-center gap-1 rounded-[26px] border border-hairline bg-surface p-2 shadow-panel">
           {home}
           {rosterItem}
           {caseloadItem}
@@ -178,7 +181,7 @@ function Badge({ count }: { count: number }) {
 /** onClick closes the launcher: tapping the page you are already on changes no route, so nothing else would. */
 function DockLink({ to, end, label, Icon, active, count = 0, phone, onClick, tour }: { to: string; end?: boolean; label: string; Icon: React.ElementType; active: boolean; count?: number; phone: boolean; onClick: () => void; tour?: string }) {
   return (
-    <NavLink to={to} end={end} onClick={onClick} data-tour={tour} className={itemClass(active, phone)}>
+    <NavLink to={to} end={end} onClick={onClick} data-tour={tour} data-ui="dock-item" data-active={active ? "" : undefined} data-hue={hueOf(label)} className={itemClass(active, phone)}>
       <Icon className="h-[22px] w-[22px]" />
       <span className="max-w-full truncate">{label}</span>
       {count > 0 && <Badge count={count} />}
@@ -188,7 +191,7 @@ function DockLink({ to, end, label, Icon, active, count = 0, phone, onClick, tou
 
 function DockButton({ label, Icon, active, onClick, phone, expanded, tour }: { label: string; Icon: React.ElementType; active: boolean; onClick: () => void; phone: boolean; expanded: boolean; tour?: string }) {
   return (
-    <button type="button" onClick={onClick} aria-expanded={expanded} aria-haspopup="dialog" data-tour={tour} className={itemClass(active, phone)}>
+    <button type="button" onClick={onClick} aria-expanded={expanded} aria-haspopup="dialog" data-tour={tour} data-ui="dock-item" data-active={active ? "" : undefined} data-hue={hueOf(label)} className={itemClass(active, phone)}>
       <Icon className="h-[22px] w-[22px]" />
       <span className="max-w-full truncate">{label}</span>
     </button>
@@ -201,7 +204,7 @@ function DockAccount({ active, open, onClick, phone }: { active: boolean; open: 
   const unread = useUnreadCount();
   const urgent = useUrgentCount();
   return (
-    <button type="button" onClick={onClick} aria-expanded={open} aria-haspopup="dialog" data-tour="dock-account" className={itemClass(active, phone)}>
+    <button type="button" onClick={onClick} aria-expanded={open} aria-haspopup="dialog" data-tour="dock-account" data-ui="dock-item" data-active={active ? "" : undefined} className={itemClass(active, phone)}>
       <span className="relative">
         <Avatar name={user?.name ?? "?"} color={user?.avatarColor} size={26} />
         <UnreadBubble count={unread} urgent={urgent} className="-right-2.5 -top-1.5" />
@@ -275,9 +278,9 @@ function DockPin({ pin, active, phone, onClick }: { pin: NavForm; active: boolea
     </>
   );
   return isInternalForm(form.url) ? (
-    <NavLink to={form.url} onClick={onClick} title={form.title} className={itemClass(active, phone)}>{body}</NavLink>
+    <NavLink to={form.url} onClick={onClick} title={form.title} data-ui="dock-item" data-active={active ? "" : undefined} data-hue={hueOf(form.title)} className={itemClass(active, phone)}>{body}</NavLink>
   ) : (
-    <a href={form.url} target="_blank" rel="noopener noreferrer" onClick={onClick} title={`${form.title} (opens in a new tab)`} className={itemClass(false, phone)}>{body}</a>
+    <a href={form.url} target="_blank" rel="noopener noreferrer" onClick={onClick} title={`${form.title} (opens in a new tab)`} data-ui="dock-item" data-hue={hueOf(form.title)} className={itemClass(false, phone)}>{body}</a>
   );
 }
 
@@ -600,6 +603,8 @@ function AppTile({ form, Icon, lit, count, onPick, editing, pinned, markPinned, 
   const body = (
     <>
       <span
+        data-ui="tile-icon"
+        data-hue={hueOf(form.title)}
         onAnimationEnd={() => setRefused(false)}
         className={cn(
           "relative flex h-[58px] w-[58px] items-center justify-center rounded-[16px] transition-colors",

@@ -11,6 +11,7 @@ export function Chip({ active, onClick, className, children }: { active: boolean
       type="button"
       onClick={onClick}
       aria-pressed={active}
+      data-ui="chip"
       className={cn(
         "inline-flex min-h-[36px] shrink-0 items-center gap-1.5 whitespace-nowrap rounded-pill border px-3 text-label transition-colors md:min-h-[32px] touch:min-h-11",
         active ? "border-navy bg-navsel font-bold text-accent dark:text-white" : "border-hairline bg-surface font-medium text-ink hover:bg-navsel/60",

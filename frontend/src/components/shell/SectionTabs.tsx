@@ -44,9 +44,9 @@ export function SectionTabsLayout({ title, tabs, enter = false }: { title: strin
   // and scrolls inside itself, so the section stops at the viewport too.
   return (
     <div className="flex min-h-full flex-col has-[[data-fit-screen]]:h-full">
-      <div className="flex-none border-b border-hairline bg-sidebar pt-safe-top md:bg-surface md:pt-6">
+      <div data-ui="page-head" className="flex-none border-b border-hairline bg-sidebar pt-safe-top md:bg-surface md:pt-6">
         <div className="mx-auto max-w-[1240px] md:px-7">
-          <h1 className={cn("hidden text-title font-heading font-extrabold text-ink md:block", enter && "enter-up")}>{title}</h1>
+          <h1 data-ui="page-title" className={cn("hidden text-title font-heading font-extrabold text-ink md:block", enter && "enter-up")}>{title}</h1>
           {/* The Roster has up to nine tabs with case management on: wider than a narrow desktop window, so the row scrolls there too, as on a phone. */}
           <nav
             ref={navRef}
@@ -60,6 +60,7 @@ export function SectionTabsLayout({ title, tabs, enter = false }: { title: strin
                 to={t.to}
                 end={t.end}
                 data-tour={`tab-${t.label.toLowerCase()}`}
+                data-ui="tab"
                 className={({ isActive }) =>
                   cn(
                     "-mb-px flex min-h-[44px] shrink-0 items-center gap-1.5 whitespace-nowrap border-b-2 px-2.5 text-label font-semibold transition-colors md:min-h-[42px] md:px-3 md:text-body touch:min-h-11",
