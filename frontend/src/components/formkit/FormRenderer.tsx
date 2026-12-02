@@ -1,6 +1,6 @@
 import { MAX_UPLOAD_BYTES, shrinkPhotoFile } from "@/lib/upload";
 import { useContext, useEffect, useMemo, useRef, useState } from "react";
-import { ChevronDown, ChevronLeft, ChevronRight, CloudOff, Loader2, Paperclip, Plus, Search, Star, Trash2, X } from "lucide-react";
+import { ChevronDown, ChevronLeft, ChevronRight, CloudOff, Loader2, Paperclip, PenLine, Plus, Search, Star, Trash2, X } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input, Textarea } from "@/components/ui/input";
 import { Select } from "@/components/ui/select";
@@ -58,11 +58,14 @@ export function FormRenderer({
   submitLabel,
   onValuesChange,
   initialSiteCode,
+  showAdminOnly,
 }: {
   doc: FormDoc;
   /** Needed for file uploads; without it (builder preview) uploads are simulated. */
   slug?: string;
   mode?: "fill" | "preview" | "edit";
+  /** Admin-only questions too. Default: when editing ("edit"), which an Admin does — staff adding to an entry later pass false. */
+  showAdminOnly?: boolean;
   initial?: Values;
   user: RendererUser | null;
   onSubmit?: (values: Values, extra: SubmitExtra) => void;
@@ -116,8 +119,11 @@ export function FormRenderer({
     if (serverErrors) setErrors(serverErrors);
   }, [serverErrors]);
 
+  const adminView = showAdminOnly ?? mode === "edit";
   const computed = useMemo(() => applyCalculations(doc, values), [doc, values]);
-  const visible = useMemo(() => visibleFieldIds(doc, computed, { includeAdminOnly: mode === "edit" }), [doc, computed, mode]);
+  const visible = useMemo(() => visibleFieldIds(doc, computed, { includeAdminOnly: adminView }), [doc, computed, adminView]);
+  // Signatures signed after filing aren't filled in here, but those the answers call for show where they go.
+  const signedLater = useMemo(() => (signOffFieldIds(doc).size ? visibleFieldIds(doc, computed, { includeAdminOnly: adminView, includeSignOff: true }) : null), [doc, computed, adminView]);
   const pages = useMemo(() => pagesOf(doc).filter((p) => !p.pageField || visible.has(p.pageField.id)), [doc, visible]);
   const current = pages[Math.min(page, pages.length - 1)] ?? pages[0];
   const last = page >= pages.length - 1;
@@ -158,7 +164,7 @@ export function FormRenderer({
   };
 
   function check(only?: Set<string>) {
-    const errs = validateValues(doc, computed, { only, includeAdminOnly: mode === "edit", codeErrors });
+    const errs = validateValues(doc, computed, { only, includeAdminOnly: adminView, codeErrors });
     if (doc.settings.requireSite && mode === "fill" && !siteCode && (!only || page === 0)) errs._site = "Pick the site this is for.";
     setErrors(errs);
     if (Object.keys(errs).length) {
@@ -179,7 +185,7 @@ export function FormRenderer({
     if (!last) return next();
     if (!check()) {
       // Jump to the first page with an error.
-      const errs = validateValues(doc, computed, { includeAdminOnly: mode === "edit", codeErrors });
+      const errs = validateValues(doc, computed, { includeAdminOnly: adminView, codeErrors });
       const firstBad = pages.findIndex((p) => p.fields.some((f) => errs[f.id] || Object.keys(errs).some((k) => k.startsWith(`${f.id}.`))));
       if (firstBad >= 0 && firstBad !== page) setPage(firstBad);
       return;
@@ -251,6 +257,10 @@ export function FormRenderer({
                 doc={doc}
                 onCodeValidity={(msg) => setCodeErrors((prev) => { const n = { ...prev }; if (msg) n[f.id] = msg; else delete n[f.id]; return n; })}
               />
+            </div>
+          ) : f.signOff && signedLater?.has(f.id) ? (
+            <div key={f.id} className={cn(widthClass(f), f.cssClass)} data-field={f.id}>
+              <SignOffSlot field={f} doc={doc} value={computed[f.id]} editing={mode === "edit"} />
             </div>
           ) : null
         )}
@@ -847,6 +857,51 @@ function SignatureInput({ value, onChange, disabled }: { value: string; onChange
   );
 }
 
+const ROLE_WORDS: Record<string, string> = { admin: "an Admin", main_office: "Main Office", site_manager: "a Site Manager", site_staff: "site staff" };
+
+/** Who signs a sign-off, in a few words: "a Site Manager", "PD or Program Director". */
+function signersInWords(by: { kind: string; [key: string]: unknown }[]): string {
+  const words = by.map((r) => {
+    switch (r.kind) {
+      case "role": return ROLE_WORDS[String(r.role)] ?? String(r.role).replace(/_/g, " ");
+      case "title": return String(r.title);
+      case "person": return String(r.name || r.email);
+      case "group": return "a staff group";
+      case "field": return "the person the form names";
+      default: return "";
+    }
+  });
+  return [...new Set(words.filter(Boolean))].join(" or ");
+}
+
+/**
+ * A signature signed after filing (signOff): not filled in here, but shown where it goes, so
+ * whoever fills the form in sees it's coming and who signs it. Its signer's own questions (the
+ * date signed) go with it. Reopening an entry, it shows the signature once signed.
+ */
+function SignOffSlot({ field: f, doc, value, editing }: { field: Field; doc: FormDoc; value: unknown; editing: boolean }) {
+  const who = signersInWords(f.signOff?.by ?? []);
+  const also = (f.signOff?.fields ?? []).map((id) => doc.fields.find((x) => x.id === id)?.label || id);
+  const signed = typeof value === "string" && value !== "";
+  return (
+    <div>
+      <FieldLabel label={f.label} />
+      {signed ? (
+        <img src={value} alt="Signature" className="h-24 max-w-[320px] rounded border border-hairline bg-white object-contain" />
+      ) : (
+        <p className="flex items-start gap-2 rounded-input border border-dashed border-strongline bg-subtle/40 px-3 py-2.5 text-label text-muted">
+          <PenLine className="mt-0.5 h-4 w-4 shrink-0" aria-hidden />
+          <span>
+            {editing ? "Not signed yet. " : "Signed after this is filed. "}
+            {who ? `${who.charAt(0).toUpperCase()}${who.slice(1)} ${editing ? "signs it on the entry" : "is asked to sign it on the entry"}` : "It's signed on the entry"}
+            {also.length ? `, and fills in ${also.join(" and ")}` : ""}.
+          </span>
+        </p>
+      )}
+    </div>
+  );
+}
+
 function SiteSelect({ inputId, value, onChange, disabled, slug }: { inputId: string; value: string; onChange: (v: unknown, auto?: boolean) => void; disabled?: boolean; slug?: string }) {
   const { data: sites, isLoading } = useSites(false, true, slug);
   return <LocatedSiteSelect id={inputId} sites={sites} value={value} onChange={onChange} disabled={disabled} loading={isLoading} className="min-h-[44px] md:min-h-9" />;
@@ -856,6 +911,8 @@ interface ResidentValue {
   id: string;
   name: string;
   unit?: string;
+  /** Case management: the funded program they live under, for the form's rules ({field}.program). The server sets it again on filing. */
+  program?: string;
 }
 
 function ResidentPicker({ siteCode, highAcuityOnly, value, onChange, disabled, needsSite }: { siteCode: string | null; highAcuityOnly?: boolean; value?: ResidentValue; onChange: (v: unknown) => void; disabled?: boolean; needsSite: string }) {
@@ -906,7 +963,7 @@ function ResidentPicker({ siteCode, highAcuityOnly, value, onChange, disabled, n
         {isLoading && <li className="px-2 py-2 text-label text-muted">Loading the roster…</li>}
         {people.slice(0, 200).map((t) => (
           <li key={t.id}>
-            <button type="button" role="option" aria-selected={false} onClick={() => { onChange({ id: t.id, name: t.displayName, unit: t.unit ?? undefined }); setOpen(false); setShowList(false); setQ(""); }} className="flex min-h-[40px] w-full items-center gap-2 rounded px-2 text-left text-body text-ink hover:bg-rowhover">
+            <button type="button" role="option" aria-selected={false} onClick={() => { onChange({ id: t.id, name: t.displayName, unit: t.unit ?? undefined, ...(t.program ? { program: t.program } : {}) }); setOpen(false); setShowList(false); setQ(""); }} className="flex min-h-[40px] w-full items-center gap-2 rounded px-2 text-left text-body text-ink hover:bg-rowhover">
               <span className="min-w-0 flex-1 truncate">{t.displayName}</span>
               {t.unit && <span className="text-micro text-muted">{t.unit}</span>}
             </button>
@@ -943,8 +1000,10 @@ export function AnswerList({ doc, values, slug, compact }: { doc: FormDoc; value
   );
 }
 
-function AnswerValue({ field: f, value, slug }: { field: Field; value: unknown; slug?: string }) {
+export function AnswerValue({ field: f, value, slug }: { field: Field; value: unknown; slug?: string }) {
   if (value === undefined || value === null || value === "") return <span className="text-muted">—</span>;
+  // An entry's history keeps a signature only as "signed", never its image.
+  if (f.type === "signature" && value === "signed") return <>Signed</>;
   if (f.type === "signature" && typeof value === "string") return <img src={value} alt="Signature" className="h-24 max-w-[320px] rounded border border-hairline bg-white object-contain" />;
   if (f.type === "file" && Array.isArray(value)) {
     return (

@@ -16,8 +16,8 @@ import { formDraftsRouter } from "./formDrafts.js";
 import { actorOf } from "../services/audit.js";
 import { CLINICAL_REFUSAL, PART2_NOTICE, auditClinicalView, clinicalBlocked, isClinicalForm } from "../forms/clinical.js";
 import {
-  canSeeEntry, canArchiveEntries, docForViewer, canVoidEntries, closedReason, entryReachOf, visibleWhere, docForEntry, entryRow, entryWhere, exportEntries, fillBlocker, isFormAdmin, canTryDraft,
-  entryScope, inOrder, liveDoc, NEWEST, saveUpload, sortedEntryIds, submitEntry, updateEntry, type EntryFilter, type EntrySort,
+  canSeeEntry, canArchiveEntries, docForViewer, canVoidEntries, closedReason, editRightsOn, entryReachOf, entryRevision, visibleWhere, docForEntry, entryRow, entryWhere, exportEntries,
+  fillBlocker, isFormAdmin, canTryDraft, entryScope, inOrder, liveDoc, NEWEST, saveUpload, sortedEntryIds, submitEntry, updateEntry, type EntryFilter, type EntrySort,
 } from "../forms/entries.js";
 
 /**
@@ -298,6 +298,10 @@ fillRouter.get(
       canVoid: canVoidEntries(form, liveOrDraft, req.user),
       canArchive: canArchiveEntries(form, liveOrDraft, req.user, reach),
       isAdmin: isFormAdmin(req.user),
+      // Whether this person can change its answers: as an Admin, or adding to it later (settings.editLater).
+      editAs: editRightsOn(form, req.user, entry),
+      // Sent back with an edit: answers changed by someone else since then refuse it (409).
+      revision: entryRevision(entry),
     });
   })
 );
@@ -306,11 +310,15 @@ fillRouter.patch(
   "/:slug/entries/:id",
   asyncHandler(async (req, res) => {
     const { form, reach } = await readable(req);
-    if (!isFormAdmin(req.user)) throw forbidden("Only admins can edit entries.");
     const entry = await entryIn(req, form, reach);
-    const { values } = z.object({ values: z.record(z.unknown()) }).parse(req.body);
-    const updated = await updateEntry(form, entry, values, req.user!.name);
-    res.json(entryRow(updated));
+    const as = editRightsOn(form, req.user, entry);
+    if (!as) {
+      if (!liveDoc(form)?.settings.editLater) throw forbidden("Only admins can edit entries on this form.");
+      throw forbidden(entry.status !== "active" || entry.archivedAt ? "This entry is voided or archived, so it can't be changed." : "You can't fill in this form, so you can't change its entries.");
+    }
+    const { values, revision } = z.object({ values: z.record(z.unknown()), revision: z.string().max(64).optional() }).parse(req.body);
+    const updated = await updateEntry(form, entry, values, { name: req.user!.name, as, revision });
+    res.json({ ...entryRow(updated), revision: entryRevision(updated) });
   })
 );
 

@@ -529,6 +529,39 @@ export async function signEntry(
   return updated;
 }
 
+/**
+ * An entry's sign-offs after an edit changed its answers (forms/entries.ts updateEntry): one the
+ * new answers call for (a final review just filled in) can be signed from now, and askAfterEdit
+ * asks its people; one they no longer call for, that nobody signed, is dropped. What's signed
+ * stays signed. Null when the form has no sign-offs.
+ */
+export function signOffsAfterEdit(doc: Pick<FormDoc, "fields">, entry: Pick<FormEntry, "signOffs" | "createdAt">, before: Values, after: Values, now = new Date()) {
+  if (!hasSignOffs(doc)) return null;
+  const rec = parseSignOffs(entry.signOffs);
+  const signed = signedIn(rec);
+  const needed = neededSignOffs(doc, after);
+  const neededIds = new Set(needed.map((f) => f.id));
+  const next: Record<string, SignOffRecord> = {};
+  for (const [id, r] of Object.entries(rec)) if (signed[id] || neededIds.has(id)) next[id] = r;
+  // Signable now and not before (or never asked for): asked from now, its reminders counted from now.
+  const wasSignable = new Set(signableSignOffs(doc, before, signed).map((f) => f.id));
+  const opened = signableSignOffs(doc, after, signed).filter((f) => !wasSignable.has(f.id) || !next[f.id]);
+  for (const f of opened) next[f.id] = { ...next[f.id], since: now.toISOString() };
+  const left = needed.filter((f) => !signed[f.id]);
+  return {
+    signOff: left.length ? "waiting" : needed.length || Object.keys(signed).length ? "done" : null,
+    signOffs: Object.keys(next).length ? JSON.stringify(next) : null,
+    signOffBackupAt: left.length ? nextBackupAt(doc, after, next, entry.createdAt) : null,
+    opened,
+  };
+}
+
+/** Ask the people of the sign-offs an edit opened (signOffsAfterEdit) to sign. Never throws: the edit is saved. */
+export function askAfterEdit(form: BuiltForm, entry: FormEntry, opened: Field[]) {
+  if (!opened.length) return;
+  void askToSign(form, entry, opened, null).catch((err) => console.error(`[sign-off] couldn't ask about ${entry.id} after an edit:`, err));
+}
+
 /** An Admin's edit keeps the sign-offs as they were: they change only by signing. */
 export function keepSignOffAnswers(doc: Pick<FormDoc, "fields">, before: Values, after: Values) {
   for (const id of signOffFieldIds(doc)) {

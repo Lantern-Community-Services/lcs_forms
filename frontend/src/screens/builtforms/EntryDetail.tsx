@@ -13,9 +13,10 @@ import { ToneBadge } from "@/components/ui/badge";
 import { EmptyState, LoadingState } from "@/components/ui/misc";
 import { Dialog, DialogBody, DialogContent, DialogFooter, DialogHeader } from "@/components/ui/dialog";
 import { useToast } from "@/components/ui/toast";
-import { AnswerList, FormRenderer } from "@/components/formkit/FormRenderer";
-import { fillApi, submitErrors, useEntry, type CheckState, type DoneField, type EntryDetail, type SignOffState } from "@/lib/builder";
-import type { Errors, Values } from "@/lib/formEngine";
+import { AnswerList, AnswerValue, FormRenderer } from "@/components/formkit/FormRenderer";
+import { fillApi, submitErrors, useEntry, type CheckState, type DoneField, type EntryDetail, type EntryHistory, type EntryNote, type SignOffState } from "@/lib/builder";
+import { editLocks, findField, type Errors, type FormDoc, type Values } from "@/lib/formEngine";
+import { ApiError } from "@/lib/api";
 import { cn, errorMessage, formatDateTime } from "@/lib/utils";
 import { backFrom } from "@/lib/backLink";
 import { deviceLabel, fillTimeText } from "@/lib/fillMeta";
@@ -31,8 +32,12 @@ export function BuiltFormEntryPage() {
   const [voiding, setVoiding] = useState(false);
   const [reason, setReason] = useState("");
   const [editing, setEditing] = useState(false);
+  // The form as the edit shows it: for staff adding to it later, what they can't change is read-only.
+  const [editDoc, setEditDoc] = useState<FormDoc | null>(null);
   const [saving, setSaving] = useState(false);
   const [editErrors, setEditErrors] = useState<Errors | undefined>();
+  // Someone else changed it while this edit was open: it can't be saved over theirs.
+  const [conflict, setConflict] = useState(false);
   const [note, setNote] = useState("");
   // Opened from another screen (a case manager's board): a way back there, and ?sign=1 goes straight to the sign-off.
   const location = useLocation();
@@ -62,15 +67,31 @@ export function BuiltFormEntryPage() {
     }
   }
 
+  const staffEdit = data.editAs === "staff";
+
+  function startEdit() {
+    setEditDoc(staffEdit ? lockedDoc(doc, entry.values) : doc);
+    setEditErrors(undefined);
+    setConflict(false);
+    setEditing(true);
+  }
+
+  function stopEdit() {
+    setEditing(false);
+    setEditDoc(null);
+    setConflict(false);
+  }
+
   async function saveEdit(values: Values) {
     setSaving(true);
     setEditErrors(undefined);
     try {
-      await fillApi.updateEntry(slug, id, values);
+      await fillApi.updateEntry(slug, id, values, data?.revision);
       await refresh();
-      setEditing(false);
-      toast("Entry updated. The change is noted below.");
+      stopEdit();
+      toast("Saved. The change is in the entry's history below.");
     } catch (e) {
+      if (e instanceof ApiError && e.status === 409) setConflict(true);
       const errs = submitErrors(e);
       if (Object.keys(errs).length) setEditErrors(errs);
       toast(errorMessage(e, "Couldn't save."), "error");
@@ -96,7 +117,7 @@ export function BuiltFormEntryPage() {
           <Star className={cn("h-4 w-4", entry.starred && "fill-[#f5a524] text-[#f5a524]")} /> {entry.starred ? "Starred" : "Star"}
         </Button>
         <Button variant="secondary" onClick={() => window.print()}><Printer className="h-4 w-4" /> Print</Button>
-        {data.isAdmin && !editing && <Button variant="secondary" onClick={() => setEditing(true)}><Pencil className="h-4 w-4" /> Edit</Button>}
+        {data.editAs && !editing && <Button variant={staffEdit ? "primary" : "secondary"} onClick={startEdit}><Pencil className="h-4 w-4" /> {staffEdit ? "Add to this entry" : "Edit"}</Button>}
         {data.canArchive && (
           <Button variant="secondary" onClick={() => act(() => fillApi.archive(slug, !entry.archivedAt, [id]), entry.archivedAt ? "Brought back from the archive." : "Archived. It's hidden from the entries list now.")}>
             {entry.archivedAt ? <><ArchiveRestore className="h-4 w-4" /> Bring back</> : <><Archive className="h-4 w-4" /> Archive</>}
@@ -146,9 +167,19 @@ export function BuiltFormEntryPage() {
       <Card className="mb-4 p-5">
         {editing ? (
           <>
-            <p className="mb-4 rounded-input bg-subtle px-3 py-2 text-label text-muted">Editing as an admin. Fields hidden from the person filling in are shown too. Every change is written to the notes.</p>
-            <FormRenderer doc={doc} slug={slug} mode="edit" initial={entry.values} user={null} onSubmit={(v) => saveEdit(v)} submitting={saving} serverErrors={editErrors} submitLabel="Save changes" />
-            <Button variant="ghost" className="mt-2" onClick={() => setEditing(false)}>Cancel</Button>
+            <p className="mb-4 rounded-input bg-subtle px-3 py-2 text-label text-muted">
+              {staffEdit
+                ? "Fill in what's new, or fix an answer. Every change is kept in the entry's history with your name. Signatures, the site and the resident stay as they are."
+                : "Editing as an admin. Fields hidden from the person filling in are shown too. Every change is kept in the entry's history."}
+            </p>
+            {conflict && (
+              <div className="mb-4 flex flex-wrap items-center justify-between gap-2 rounded-input bg-status-amberBg px-3 py-2 text-label text-status-amberText">
+                <span>Someone else changed this entry while you had it open, so yours can't be saved over theirs.</span>
+                <button type="button" className="font-semibold underline-offset-2 hover:underline" onClick={async () => { stopEdit(); await refresh(); }}>Load their changes</button>
+              </div>
+            )}
+            <FormRenderer doc={editDoc ?? doc} slug={slug} mode="edit" showAdminOnly={!staffEdit} initial={entry.values} user={null} onSubmit={(v) => saveEdit(v)} submitting={saving} serverErrors={editErrors} submitLabel="Save changes" />
+            <Button variant="ghost" className="mt-2" onClick={stopEdit}>Cancel</Button>
           </>
         ) : (
           <AnswerList doc={doc} values={entry.values} slug={slug} />
@@ -182,12 +213,16 @@ export function BuiltFormEntryPage() {
         <p className="mb-3 font-heading text-body-lg font-extrabold text-ink">Notes</p>
         {data.notes.length === 0 && <p className="mb-3 text-label text-muted">No notes yet.</p>}
         <ul className="mb-4 space-y-3">
-          {data.notes.map((n) => (
-            <li key={n.id} className={cn("rounded-input px-3 py-2 text-body", n.kind === "system" ? "bg-subtle text-muted" : "border border-hairline text-ink")}>
-              <p className="whitespace-pre-wrap">{n.body}</p>
-              <p className="mt-1 text-micro text-muted">{n.authorName} · {formatDateTime(n.createdAt)}</p>
-            </li>
-          ))}
+          {data.notes.map((n) =>
+            n.kind === "history" ? (
+              <HistoryNote key={n.id} note={n} doc={doc} slug={slug} />
+            ) : (
+              <li key={n.id} className={cn("rounded-input px-3 py-2 text-body", n.kind === "system" ? "bg-subtle text-muted" : "border border-hairline text-ink")}>
+                <p className="whitespace-pre-wrap">{n.body}</p>
+                <p className="mt-1 text-micro text-muted">{n.authorName} · {formatDateTime(n.createdAt)}</p>
+              </li>
+            )
+          )}
         </ul>
         <Textarea value={note} onChange={(e) => setNote(e.target.value)} placeholder="Add a note for whoever looks at this next…" className="min-h-[70px]" />
         <div className="mt-2 flex justify-end">
@@ -551,5 +586,64 @@ function Meta({ label, value }: { label: string; value: string }) {
       <p className="text-micro font-bold uppercase tracking-[0.04em] text-muted">{label}</p>
       <p className="mt-0.5 text-ink">{value}</p>
     </div>
+  );
+}
+
+/** The form as staff adding to an entry later get it: what they can't change (editLocks) is read-only. */
+function lockedDoc(doc: FormDoc, values: Values): FormDoc {
+  const locked = editLocks(doc, values);
+  return { ...doc, fields: doc.fields.map((f) => (locked.has(f.id) && !f.signOff ? { ...f, readOnly: true } : f)) };
+}
+
+function parseHistory(body: string): EntryHistory | null {
+  try {
+    const h = JSON.parse(body) as EntryHistory;
+    return h && h.kind === "edit" && Array.isArray(h.changes) ? h : null;
+  } catch {
+    return null;
+  }
+}
+
+/** One edit in the entry's history: who changed which answers, and each one before and after. */
+function HistoryNote({ note, doc, slug }: { note: EntryNote; doc: FormDoc; slug: string }) {
+  const [open, setOpen] = useState(false);
+  const h = parseHistory(note.body);
+  // Under its heading ("Tenant SMART goal #2: SMART goal"), unless the label already says it ("Month 1 check-in date").
+  const name = (c: EntryHistory["changes"][number]) => (c.group && !c.label.toLowerCase().includes(c.group.toLowerCase()) ? `${c.group}: ${c.label}` : c.label);
+  return (
+    <li className="rounded-input bg-subtle px-3 py-2 text-body text-muted">
+      {h ? (
+        <>
+          <p>
+            <span className="font-semibold text-ink">Changed</span>{" "}
+            {h.changes.length === 1 ? name(h.changes[0]) : `${h.changes.length} answers: ${h.changes.map(name).join("; ")}`}
+          </p>
+          <button type="button" onClick={() => setOpen((o) => !o)} className="mt-1 text-label font-semibold text-accent underline-offset-2 hover:underline print:hidden">
+            {open ? "Hide before and after" : "Show before and after"}
+          </button>
+          {open && (
+            <dl className="mt-2 space-y-2">
+              {h.changes.map((c) => {
+                const f = findField(doc, c.field) ?? { id: c.field, type: "text", label: c.label };
+                return (
+                  <div key={c.field} className="rounded-input border border-hairline bg-surface px-3 py-2">
+                    <dt className="text-label font-semibold text-ink">{name(c)}</dt>
+                    <dd className="mt-1 grid gap-1 text-label text-ink sm:grid-cols-[auto_1fr] sm:gap-x-3">
+                      <span className="text-muted">Before</span>
+                      <span className="min-w-0 whitespace-pre-wrap break-words"><AnswerValue field={f} value={c.from} slug={slug} /></span>
+                      <span className="text-muted">After</span>
+                      <span className="min-w-0 whitespace-pre-wrap break-words"><AnswerValue field={f} value={c.to} slug={slug} /></span>
+                    </dd>
+                  </div>
+                );
+              })}
+            </dl>
+          )}
+        </>
+      ) : (
+        <p className="whitespace-pre-wrap">{note.body}</p>
+      )}
+      <p className="mt-1 text-micro text-muted">{note.authorName} · {formatDateTime(note.createdAt)}</p>
+    </li>
   );
 }

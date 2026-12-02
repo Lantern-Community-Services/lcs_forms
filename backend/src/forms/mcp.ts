@@ -73,7 +73,7 @@ type (required), label (required), description, placeholder, required, defaultVa
 width ("full" | "half" | "third"), adminOnly, readOnly, cssClass,
 conditional: { "action": "show"|"hide", "match": "all"|"any", "rules": [{ "field": "<id>", "op": "<op>", "value": "…" }] }
 Rule ops: is, is_not, gt, lt, gte, lte, contains, not_contains, starts_with, ends_with, empty, not_empty.
-For choice fields compare against the choice VALUE. Name/address parts: "field": "applicant.first".
+For choice fields compare against the choice VALUE. Name/address parts: "field": "applicant.first". A resident's parts: name, unit, program ("client.program" contains "HASA").
 A section's or page's conditional hides everything under it.
 
 ## Field types
@@ -86,6 +86,7 @@ Number: min, max, step, prefix, suffix. Date: minDate/maxDate as YYYY-MM-DD or "
 Repeater: "fields": [sub-fields] (no page/file/signature/code/resident/repeater inside), minRows, maxRows, addLabel.
 Likert: "choices" = the scale, "statements" = the rows.
 Resident: "siteField": "<id of a site field>" (else the form's site). Logs roster activity unless logActivity:false. "highAcuityOnly": true lists only residents flagged High Acuity on the roster.
+  Its answer carries "program": the funded program the person lives under, from case management (their stay's program, else their unit's — Roster → Units), e.g. "Amber Hall - HASA/CoC Single Adults"; missing when none is set. Rules read it as { "field": "client.program", "op": "contains", "value": "HASA" }, merge tags as {client.program}.
 Sign-off (signature, signed after filing by someone else — a supervisor, a licensed reviewer): "signOff": { "by": [people], "fields": ["license_number"], "whatToDo": "…" }.
   The question is left out when the form is filled in; once the entry is filed, the people in "by" are asked to sign it on the entry (in the app and by email), and reminded every 3 days (3 times) until they do. Whoever filed it is told when every sign-off is in.
   "by" takes a notification route's kinds of people, at the entry's site: { "kind": "role", "role": "site_manager" } (siteOnly false: everyone with the role), { "kind": "title", "title": "Program Director", "siteOnly": true }, { "kind": "group", "group": "<staff group id>" }, { "kind": "person", "email": "…" }, { "kind": "field", "field": "<a question holding an email>" }.
@@ -113,6 +114,7 @@ access: { mode: "signed_in" | "roles" | "public" | "link", roles: [role keys] } 
 entriesRoles: [role keys that can read entries; Admin always can];
 requireSite: true to ask which site the entry is for (entries are then limited to that site's staff);
 clinical: true for a clinical record (diagnoses, medications, substance use, suicide/homicide risk: a Psychosocial, a Face Sheet). On top of who sees entries, its entries, their files, exports and the entry tools (list_entries, get_entry, export_entries, count_entries) are only for Admins and people who can see client information (clients.view) — not even their own entries otherwise. Every opening and export is audited (entry.viewed, entries.exported); its answers never go in an email (routes, rules and reports can't pick its fields); exports carry the 42 CFR Part 2 notice; its sign-offs only go to people who can see it;
+editLater: true when an entry is filled in over time (a plan with monthly check-ins, a case conference's later levels): anyone who can see an entry and may fill the form in can open it again (Edit on the entry) to fill in or change answers. Every change is kept in the entry's history (who, when, each answer before and after); signatures once given, the site and the resident stay as they are; a sign-off is asked for once its question's rule passes (e.g. a final review's supervisor sign-off, shown when the review date is filled in). Give later parts no defaultValue and open them with a question (a date) so an edit doesn't fill them in by itself. Not for public or link forms;
 limits: { maxEntries, perUser: { count, period: day|week|month|ever }, opensAt, closesAt (ISO), closedMessage };
 confirmation: { type: "message"|"redirect", message (HTML, merge tags), url, showSummary };
 notifications: [{ id, name, enabled, kind: "email"|"webhook"|"notify", to, subject, url, secret, roles, siteOnly, body, link, conditional }].
