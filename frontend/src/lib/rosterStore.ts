@@ -39,6 +39,8 @@ interface SiteMeta {
 }
 
 interface State {
+  /** What a kept row holds (SHAPE): a copy from before a new column is dropped and loaded again. */
+  shape?: number;
   userId: string;
   /** Server time to pull changes from. */
   cursor: string;
@@ -67,6 +69,12 @@ const ROWS = "tenants";
 const META = "meta";
 const PULL_EVERY = 20_000;
 const FULL_EVERY = 12 * 3600_000;
+/**
+ * Bumped when the server adds something every row needs: 2 = `program` (case management's
+ * funded program, which forms' rules read off a resident answer). Pulls only bring changed
+ * people, so an older copy is reloaded whole instead.
+ */
+const SHAPE = 2;
 
 // ── Storage ──────────────────────────────────────────────────────────────
 
@@ -192,7 +200,8 @@ const codesOf = (site: string | undefined, state: State | null) => (site ? site.
 /** The kept copy for a selection, or null if any of its sites isn't kept here. */
 async function readLocal(site: string | undefined): Promise<RosterList | null> {
   const state = await readState();
-  if (!state || state.userId !== currentUser) return null;
+  // An older shape is reloaded whole when online; offline it's still better than no roster.
+  if (!state || state.userId !== currentUser || (state.shape !== SHAPE && isOnline())) return null;
   const codes = codesOf(site, state);
   if (!codes || !codes.every((c) => state.loaded.includes(c))) return null;
   return present(await rowsFor(codes), state, codes);
@@ -205,10 +214,11 @@ async function loadFull(site: string | undefined): Promise<RosterList> {
   if (userId && userId === currentUser && !res.truncated) {
     const codes = res.sites.map((s) => s.code);
     const prev = await readState();
-    // Another person's copy is never built on.
-    const same = prev && prev.userId === userId ? prev : null;
+    // Another person's copy is never built on, nor one whose rows are an older shape.
+    const same = prev && prev.userId === userId && prev.shape === SHAPE ? prev : null;
     if (prev && !same) await clearRoster();
     const state: State = {
+      shape: SHAPE,
       userId,
       // The older cursor wins: changes since then at the other kept sites still need pulling (this site's are in hand).
       cursor: same && same.cursor < res.next ? same.cursor : res.next,
@@ -290,7 +300,8 @@ export function pull(opts: { timeoutMs?: number; force?: boolean } = {}): Promis
 async function doPull() {
   const userId = currentUser;
   let state = await readState();
-  if (!userId || !state || state.userId !== userId || !state.loaded.length) return;
+  // An older shape is reloaded by the next loadTenants (readLocal won't use it), not patched here.
+  if (!userId || !state || state.userId !== userId || state.shape !== SHAPE || !state.loaded.length) return;
 
   // Twice a day, reload the kept sites whole instead.
   if (Date.now() - state.fullAt > FULL_EVERY && isOnline()) {

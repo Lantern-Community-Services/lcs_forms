@@ -3,6 +3,7 @@ import { Prisma, type Tenant } from "@prisma/client";
 import { prisma } from "../prisma.js";
 import { attentionHours } from "./settings.js";
 import { cutoff, serializeTenant, type TenantDTO } from "./roster.js";
+import { residentPrograms } from "./residentProgram.js";
 import { sitesInScope, type ScopedSite } from "./siteScope.js";
 
 export type RosterStatus = "active" | "attention" | "archived";
@@ -87,7 +88,9 @@ export async function loadRoster(
 
   // Site names come from the list already loaded for scoping — no join needed.
   const siteById = new Map(sites.map((s) => [s.id, s]));
-  const items = rows.map((t) => serializeTenant({ ...t, version: Number(t.version), site: siteById.get(t.siteId) }, hours));
+  // Their funded program, for forms' rules (a resident picker keeps it with the answer).
+  const programs = status === "archived" ? new Map<string, string>() : await residentPrograms(rows);
+  const items = rows.map((t) => serializeTenant({ ...t, version: Number(t.version), site: siteById.get(t.siteId), program: programs.get(t.id) ?? null }, hours));
   if (status !== "archived") {
     items.sort(
       (a, b) =>

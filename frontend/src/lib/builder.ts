@@ -177,10 +177,27 @@ export interface EntryList {
 
 export interface EntryNote {
   id: string;
-  kind: "note" | "system";
+  /** "history": someone changed answers — the body is JSON EntryHistory. */
+  kind: "note" | "system" | "history";
   authorName: string;
   body: string;
   createdAt: string;
+}
+
+/** One answer an edit changed (backend forms/entries.ts EntryChange). A signature shows as "signed". */
+export interface EntryChange {
+  field: string;
+  label: string;
+  /** The section or heading it's under. */
+  group?: string;
+  from: unknown;
+  to: unknown;
+}
+
+/** A "history" note's body: an edit and what it changed. */
+export interface EntryHistory {
+  kind: "edit";
+  changes: EntryChange[];
 }
 
 export interface EntryDetail {
@@ -206,6 +223,10 @@ export interface EntryDetail {
   signOffs?: SignOffState[];
   /** A clinical record (settings.clinical): the 42 CFR Part 2 notice it's printed with. */
   clinicalNotice?: string | null;
+  /** Whether this person can change its answers: as an Admin, or adding to it later (the form's settings.editLater). */
+  editAs?: "admin" | "staff" | null;
+  /** Its answers' fingerprint, sent back with an edit: if someone else changed them since, the edit is refused. */
+  revision?: string;
 }
 
 /** A follow-up checklist item on one entry (backend services/followUp.ts). */
@@ -342,7 +363,8 @@ export const fillApi = {
     return body as { id: string; name: string; size: number; mime: string };
   },
   fileUrl: (slug: string, fileId: string) => `${API_BASE}/f/${slug}/files/${fileId}`,
-  updateEntry: (slug: string, id: string, values: Values) => api.patch(`/f/${slug}/entries/${id}`, { values }),
+  /** revision: EntryDetail.revision as it was opened; someone else's change since then is refused (409). */
+  updateEntry: (slug: string, id: string, values: Values, revision?: string) => api.patch(`/f/${slug}/entries/${id}`, { values, ...(revision ? { revision } : {}) }),
   void: (slug: string, id: string, reason: string) => api.post(`/f/${slug}/entries/${id}/void`, { reason }),
   restore: (slug: string, id: string) => api.post(`/f/${slug}/entries/${id}/void`, { restore: true }),
   /** Archive entries (or bring them back): these ids, or with none every one the filters (qs) match. */

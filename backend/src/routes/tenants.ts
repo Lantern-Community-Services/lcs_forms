@@ -7,6 +7,7 @@ import { asyncHandler, badRequest, forbidden, HttpError, notFound } from "../htt
 import { canAccessSite, requireAuth, requirePermission } from "../auth/middleware.js";
 import { resolveSite, sitesInScope } from "../services/siteScope.js";
 import { loadRoster } from "../services/rosterQuery.js";
+import { residentPrograms } from "../services/residentProgram.js";
 import { exportFilename, scopeLabel, toCsv, toPdf, toXlsx, type ExportContext } from "../services/rosterExport.js";
 import { actorOf, audit, auditView, diff } from "../services/audit.js";
 import { attentionHours, clientInfoEnabled } from "../services/settings.js";
@@ -99,10 +100,12 @@ tenantsRouter.get(
       ? await prisma.tenant.findMany({ where: { siteId: { in: mine.map((s) => s.id) }, updatedAt: { gt: raw } }, orderBy: { updatedAt: "asc" }, take: SYNC_PAGE })
       : [];
     const hasMore = rows.length === SYNC_PAGE;
+    // Their funded program, as in the list (a form's resident picker keeps it with the answer).
+    const programs = await residentPrograms(rows.filter((t) => t.status === "active"));
     res.json({
       full: false,
       // Staff notes stay on the resident's own page, as in the list.
-      items: rows.map((t) => ({ ...serializeTenant({ ...t, site: siteById.get(t.siteId) }, hours), notes: undefined })),
+      items: rows.map((t) => ({ ...serializeTenant({ ...t, site: siteById.get(t.siteId), program: programs.get(t.id) ?? null }, hours), notes: undefined })),
       // A full page: resume just before its last row, so rows sharing that
       // timestamp aren't skipped.
       next: hasMore ? new Date(rows[rows.length - 1].updatedAt.getTime() - 1).toISOString() : startedAt,

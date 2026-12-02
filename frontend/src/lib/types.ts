@@ -153,6 +153,8 @@ export interface Tenant {
   /** Case management: the unit they live in, and whether they've moved in at all (false = on the roster, waiting to move in). */
   unitId?: string | null;
   movedIn?: boolean;
+  /** Case management: the funded program they live under (their stay's, else their unit's). A form's resident answer keeps it for its rules. */
+  program?: string | null;
   /** Household sites: their head of household (null for the head or someone alone) and relation to the head. */
   householdHeadId?: string | null;
   householdRelation?: string | null;

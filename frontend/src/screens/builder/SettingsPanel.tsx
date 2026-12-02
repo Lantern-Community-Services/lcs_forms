@@ -138,6 +138,15 @@ export function SettingsPanel({
         <WhoSeesEntries formId={form.id} />
       </Section>
 
+      <Section title="After filing">
+        <Toggle
+          label="Staff can add to entries later"
+          hint="For a form filled in over time: a plan with monthly check-ins, a case conference's next levels. Anyone who can see an entry and fill in this form can open it again to fill in or change answers. Every change is kept in the entry's history, with who made it and when. Signatures, the site and the resident stay as they are, and a sign-off is asked for once its part is filled in. Not for public or share-link forms. Takes effect when you publish."
+          checked={Boolean(s.editLater)}
+          onChange={(v) => set({ editLater: v || undefined })}
+        />
+      </Section>
+
       <Section title="Privacy">
         <Toggle
           label="Clinical record"
