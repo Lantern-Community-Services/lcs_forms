@@ -202,6 +202,20 @@ export function signOffFieldIds(doc: Pick<FormDoc, "fields">): Set<string> {
   return ids;
 }
 
+/**
+ * What a staff member adding to an entry later (settings.editLater) can't change: a
+ * signature once given, the site and the resident it's about once picked, admin-only
+ * questions, and sign-offs (those change only by signing). `before` is the entry's answers.
+ */
+export function editLocks(doc: Pick<FormDoc, "fields">, before: Values): Set<string> {
+  const locked = new Set(signOffFieldIds(doc));
+  for (const f of doc.fields) {
+    if (f.adminOnly) locked.add(f.id);
+    else if ((f.type === "signature" || f.type === "site" || f.type === "resident") && !isEmptyValue(before[f.id])) locked.add(f.id);
+  }
+  return locked;
+}
+
 export interface Notification {
   id: string;
   name: string;
@@ -289,6 +303,14 @@ export interface FormSettings {
    * an email; exports carry the 42 CFR Part 2 notice (backend forms/clinical.ts).
    */
   clinical?: boolean;
+  /**
+   * Staff add to entries later: whoever can see an entry (and may fill the form in) can open it
+   * again to fill in or change answers — one plan filled in over months (a service plan's monthly
+   * check-ins), a case conference's later levels. Every change is kept on the entry with who made
+   * it and when (backend forms/entries.ts updateEntry). Signatures, the site and the resident, once
+   * answered, stay as they are (editLocks); a sign-off is asked for once its part is filled in.
+   */
+  editLater?: boolean;
 }
 
 export interface FormDoc {
@@ -488,7 +510,7 @@ export const FIELD_TYPES: FieldTypeInfo[] = [
   { type: "repeater", label: "Repeater", group: "Advanced", input: true, value: "Values[] (one per row)", description: "A group of sub-fields (fields) the person can add rows of. minRows, maxRows." },
   { type: "calculation", label: "Calculation", group: "Advanced", input: true, value: "number | string", description: "Worked out from other fields with `expression`. Read-only; recomputed on the server." },
   { type: "site", label: "Site", group: "Lantern", input: true, value: "string (site code)", description: "Pick a Lantern site, limited to the person's own sites." },
-  { type: "resident", label: "Resident", group: "Lantern", input: true, value: "{ id, name, unit }", description: "Pick a resident from a site's roster (siteField). Logs roster activity. highAcuityOnly lists only High Acuity residents." },
+  { type: "resident", label: "Resident", group: "Lantern", input: true, value: "{ id, name, unit, program? }", description: "Pick a resident from a site's roster (siteField). Logs roster activity. highAcuityOnly lists only High Acuity residents. program: the funded program they live under (their stay's, else their unit's; case management), for rules such as client.program contains HASA." },
   { type: "section", label: "Section", group: "Layout", input: false, value: "—", description: "A heading that groups the fields after it. Its conditional hides the whole section." },
   { type: "html", label: "Content", group: "Layout", input: false, value: "—", description: "Text, links, images (HTML in `content`). Merge tags work." },
   { type: "page", label: "Page break", group: "Layout", input: false, value: "—", description: "Starts a new page. Its conditional skips the whole page." },
@@ -1476,6 +1498,7 @@ export function lintForm(doc: Pick<FormDoc, "fields" | "settings"> & { tutorial?
       if (f.type === "resident" || f.type === "site") problems.push({ path: `fields[${i}].type`, message: `${what} can't use a ${f.type} field — it would show roster data to anyone.` });
     });
     if (doc.settings.requireSite) problems.push({ path: "settings.requireSite", message: `${what} can't require a site.` });
+    if (doc.settings.editLater) problems.push({ path: "settings.editLater", message: `${what} can't be added to later: only staff who can see an entry can do that, and nobody signs in to fill this one in.` });
   }
   if (doc.tutorial) problems.push(...lintTutorial(doc.tutorial, { kind: "basic", fieldIds: known }));
   return problems;

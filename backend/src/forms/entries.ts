@@ -1,6 +1,6 @@
 import { formulaSafe } from "../services/spreadsheetSafe.js";
 import crypto from "node:crypto";
-import type { BuiltForm, FormEntry, Prisma } from "@prisma/client";
+import type { BuiltForm, FormEntry, Prisma, Tenant } from "@prisma/client";
 import ExcelJS from "exceljs";
 import { prisma } from "../prisma.js";
 import { createFormFile, sweepUnattachedFiles } from "../services/fileStore.js";
@@ -8,19 +8,20 @@ import { HttpError, badRequest, forbidden, notFound } from "../http.js";
 import type { CurrentUser } from "../auth/middleware.js";
 import { appBaseUrl } from "../env.js";
 import { displayName, recordActivity } from "../services/roster.js";
+import { residentProgram } from "../services/residentProgram.js";
 import { completeForForm } from "../services/checklist.js";
 import { mailConfigured, sendLogged } from "../services/mailer.js";
 import { isInternalAddress } from "../services/emailTemplate.js";
 import { notify } from "../services/notifications.js";
 import { emailValues, entryInput, outcomeNote, routeEmail, routeQuietly } from "../services/routing.js";
 import { canFollowUp, checklistCount, checklistFor, loadFollowUp, openFollowUp, parseDoneValues, type FollowUpSettings } from "../services/followUp.js";
-import { isSignerOn, keepSignOffAnswers, openSignOffs, parseSigned } from "../services/signOff.js";
+import { askAfterEdit, isSignerOn, keepSignOffAnswers, openSignOffs, parseSigned, signOffsAfterEdit } from "../services/signOff.js";
 import { movedRuleCheck } from "../services/ruleConversion.js";
 import { TZ, stamp } from "../services/exportCommon.js";
 import { canUseBuiltForm, entryReach, isBuiltFormLimited, notifiedCanOpen } from "../services/staffGroups.js";
 import { formIncludesOffice, isOffice } from "../services/officeSites.js";
 import {
-  cleanValues, conditionPasses, formatValue, isEmptyValue, isInputField, renderTemplate, validateValues,
+  cleanValues, conditionPasses, editLocks, formatValue, isEmptyValue, isInputField, renderTemplate, validateValues, visibleFieldIds,
   type Field, type FormDoc, type Values,
 } from "./engine.js";
 import { readDoc, versionDoc } from "./service.js";
@@ -305,7 +306,7 @@ async function resolveLookups(doc: FormDoc, form: BuiltForm, values: Values, who
       const t = id ? await prisma.tenant.findUnique({ where: { id } }) : null;
       if (!t) errors[f.id] = "That resident isn't on the roster.";
       else if (!siteAllowed(who, t.siteId)) errors[f.id] = "That resident is at a site you aren't assigned to.";
-      else values[f.id] = { id: t.id, name: displayName(t), unit: t.unit ?? undefined, siteId: t.siteId };
+      else values[f.id] = await residentAnswer(t);
     }
     if (f.type === "file") {
       const list = v as { id: string }[];
@@ -314,6 +315,15 @@ async function resolveLookups(doc: FormDoc, form: BuiltForm, values: Values, who
       else values[f.id] = rows.map((r) => ({ id: r.id, name: r.name, size: r.size, mime: r.mime }));
     }
   }
+}
+
+/**
+ * A Resident answer as it's kept, from the roster (never the request): their name and unit, their
+ * site (checkResidentSites), and the funded program they live under (services/residentProgram.ts),
+ * which the form's rules read as {field}.program — the same the fill page's roster copy gave.
+ */
+async function residentAnswer(t: Tenant) {
+  return { id: t.id, name: displayName(t), unit: t.unit ?? undefined, siteId: t.siteId, program: await residentProgram(t) };
 }
 
 /**
@@ -730,47 +740,198 @@ export async function docForEntry(form: BuiltForm, version: number): Promise<For
   return (await versionDoc(form.id, version)) ?? liveDoc(form) ?? readDoc(form.draftSchema);
 }
 
+/** A short fingerprint of an entry's answers: an edit made on an older copy is refused (updateEntry). */
+export function entryRevision(e: Pick<FormEntry, "data">): string {
+  return crypto.createHash("sha256").update(e.data).digest("hex").slice(0, 16);
+}
+
 /**
- * Change an entry's answers (Admin only). Validated like a submission, except
- * that admin-only fields are editable; each change is written as a note.
+ * Who may change an entry's answers, and how: an Admin ("admin": everything but sign-offs), or,
+ * when the live form has settings.editLater, anyone who may fill it in ("staff": editLocks keeps
+ * signatures, the site and the resident as they are) — on an active entry that isn't archived.
+ * The caller has checked they can see the entry (routes/fill.ts entryIn).
  */
-export async function updateEntry(form: BuiltForm, entry: FormEntry, incoming: Values, editorName: string) {
+export function editRightsOn(form: BuiltForm, user: Viewer, entry: Pick<FormEntry, "status" | "archivedAt">): "admin" | "staff" | null {
+  if (!user) return null;
+  if (isFormAdmin(user)) return "admin";
+  const live = liveDoc(form);
+  if (!live?.settings.editLater || entry.status !== "active" || entry.archivedAt) return null;
+  const mode = live.settings.access?.mode ?? "signed_in";
+  if (mode === "public" || mode === "link") return null;
+  return fillBlocker(form, live, user) ? null : "staff";
+}
+
+export interface EntryEditor {
+  name: string;
+  /** "staff": adding to it later (settings.editLater), so editLocks apply. "admin": everything but sign-offs. */
+  as: "admin" | "staff";
+  /** entryRevision of the copy the edit was made on: another one now means someone else changed it since. */
+  revision?: string | null;
+}
+
+/** One answer an edit changed, as kept in the entry's history (a "history" note, as code forms keep theirs). */
+export interface EntryChange {
+  field: string;
+  label: string;
+  /** The section or heading it's under, to tell one goal's "SMART goal" from another's. */
+  group?: string;
+  from: unknown;
+  to: unknown;
+}
+
+/** An answer as the history keeps it: in full, but a signature only as "signed" (never its image). */
+function historyValue(f: Field, v: unknown): unknown {
+  if (isEmptyValue(v) && v !== false && v !== 0) return null;
+  return f.type === "signature" ? "signed" : v;
+}
+
+/** The heading each question sits under: its section, else the last heading (h1–h6) in a Content block. */
+function headingsOf(doc: FormDoc): Map<string, string> {
+  const out = new Map<string, string>();
+  let heading = "";
+  for (const f of doc.fields) {
+    if (f.type === "section") heading = f.label || heading;
+    else if (f.type === "html") {
+      const h = /<h[1-6][^>]*>([\s\S]*?)<\/h[1-6]>/i.exec(f.content ?? "");
+      const text = h?.[1].replace(/<[^>]+>/g, "").replace(/&amp;/g, "&").replace(/&nbsp;/g, " ").trim();
+      if (text) heading = text;
+    } else if (heading) out.set(f.id, heading);
+  }
+  return out;
+}
+
+const editConflict = () =>
+  new HttpError(409, "Someone else changed this entry after you opened it. Reload it to see their changes, then make yours again.");
+
+/**
+ * Change an entry's answers: an Admin's edit, or a staff member adding to it later on a form
+ * with settings.editLater (editLocks: signatures once given, the site and the resident stay).
+ * Validated like a submission, but only where the edit made a difference — answers it changed,
+ * and questions it brought into view (a month's check-in, a final review) — so a gap in an old
+ * entry doesn't hold up a new answer. Files added are attached; a resident re-picked comes from
+ * the roster. Every change is kept in the entry's history with who made it, when, and what each
+ * answer was before and after (a "history" note). A sign-off the new answers call for is asked
+ * for (signOffsAfterEdit). Refused (409) when someone else changed the answers in the meantime.
+ */
+export async function updateEntry(form: BuiltForm, entry: FormEntry, incoming: Values, editor: EntryEditor) {
   const doc = await docForEntry(form, entry.formVersion);
+  if (editor.revision && editor.revision !== entryRevision(entry)) throw editConflict();
+  for (let attempt = 0; ; attempt++) {
+    const done = await saveEdit(form, doc, entry, incoming, editor);
+    if (done) return done;
+    // The guarded write missed: someone else's change to the answers is a conflict; anything
+    // else (a reminder's or a backup's bookkeeping on the sign-offs) is worked out again.
+    const fresh = await prisma.formEntry.findUnique({ where: { id: entry.id } });
+    if (!fresh || fresh.data !== entry.data || attempt >= 2) throw editConflict();
+    entry = fresh;
+  }
+}
+
+/** One go at an edit: the saved entry, or null when the guarded write missed (updateEntry tries again). */
+async function saveEdit(form: BuiltForm, doc: FormDoc, entry: FormEntry, incoming: Values, editor: EntryEditor): Promise<FormEntry | null> {
   const before = JSON.parse(entry.data) as Values;
-  const values = cleanValues(doc, { ...before, ...incoming }, { includeAdminOnly: true });
-  // Files and residents keep what they were unless explicitly replaced with the same shape.
-  for (const f of doc.fields) if ((f.type === "file" || f.type === "resident" || f.type === "signature") && !(f.id in incoming) && before[f.id] !== undefined) values[f.id] = before[f.id];
+  const staff = editor.as === "staff";
+  const locked = staff ? editLocks(doc, before) : new Set<string>();
+  // A staff edit never touches what's locked, whatever was sent.
+  const sent: Values = {};
+  for (const [k, v] of Object.entries(incoming)) if (!locked.has(k)) sent[k] = v;
+  const values = cleanValues(doc, { ...before, ...sent }, { includeAdminOnly: true });
+  // Files, residents and signatures keep what they were unless sent again.
+  for (const f of doc.fields) if ((f.type === "file" || f.type === "resident" || f.type === "signature") && !(f.id in sent) && before[f.id] !== undefined) values[f.id] = before[f.id];
+  for (const id of locked) {
+    if (before[id] === undefined) delete values[id];
+    else values[id] = before[id];
+  }
+  // Empty rows the form put in by itself (a repeater opens with one) aren't an answer.
+  for (const f of doc.fields) {
+    if (f.type === "repeater" && before[f.id] === undefined && Array.isArray(values[f.id]) && (values[f.id] as unknown[]).every(isEmptyValue)) delete values[f.id];
+  }
   // Sign-offs change only by signing.
   keepSignOffAnswers(doc, before, values);
+
   const errors = validateValues(doc, values, { includeAdminOnly: true });
-  for (const f of doc.fields) if (f.type === "file" || f.type === "signature") delete errors[f.id];
   // A resident picked in the edit comes from the roster (never the request), like a submission's.
   for (const f of doc.fields) {
-    if (f.type !== "resident" || !(f.id in incoming) || isEmptyValue(values[f.id])) continue;
+    if (f.type !== "resident" || locked.has(f.id) || !(f.id in sent) || isEmptyValue(values[f.id])) continue;
+    if ((values[f.id] as { id?: string }).id === (before[f.id] as { id?: string } | undefined)?.id) {
+      values[f.id] = before[f.id];
+      continue;
+    }
     const id = (values[f.id] as { id?: string }).id;
     const t = id ? await prisma.tenant.findUnique({ where: { id } }) : null;
     if (!t) errors[f.id] = "That resident isn't on the roster.";
-    else values[f.id] = { id: t.id, name: displayName(t), unit: t.unit ?? undefined, siteId: t.siteId };
+    else values[f.id] = await residentAnswer(t);
+  }
+  // Files added in the edit: uploaded to this form's question and not used yet, like a submission's.
+  const attach: string[] = [];
+  for (const f of doc.fields) {
+    if (f.type !== "file" || !Array.isArray(values[f.id])) continue;
+    const had = new Map(((before[f.id] as { id: string }[] | undefined) ?? []).map((x) => [x.id, x]));
+    const list = values[f.id] as { id: string }[];
+    const added = list.filter((x) => !had.has(x.id)).map((x) => x.id);
+    if (!added.length) {
+      values[f.id] = list.map((x) => had.get(x.id)!);
+      continue;
+    }
+    const rows = await prisma.formFile.findMany({ where: { id: { in: added }, formId: form.id, fieldId: f.id, entryId: null } });
+    if (rows.length !== added.length) {
+      errors[f.id] = "A file didn't finish uploading. Remove it and add it again.";
+      continue;
+    }
+    const fresh = new Map(rows.map((r) => [r.id, { id: r.id, name: r.name, size: r.size, mime: r.mime }]));
+    values[f.id] = list.map((x) => had.get(x.id) ?? fresh.get(x.id)!);
+    attach.push(...added);
   }
   // Only where the edit touched the resident or their site, so an old entry can still have other answers fixed.
-  const touched = (f: Field) => f.id in incoming || Boolean(f.siteField && f.siteField in incoming);
+  const touched = (f: Field) => f.id in sent || Boolean(f.siteField && f.siteField in sent);
   await checkResidentSites(doc, values, entry.siteId, errors, touched);
-  if (Object.keys(errors).length) throw new HttpError(422, "Some answers need fixing.", { errors });
+
   const changed = doc.fields.filter((f) => isInputField(f) && JSON.stringify(before[f.id] ?? null) !== JSON.stringify(values[f.id] ?? null));
+  // What has to be right: answers this edit changed, and questions it brought into view.
+  const wasShown = visibleFieldIds(doc, before, { includeAdminOnly: true });
+  const nowShown = visibleFieldIds(doc, values, { includeAdminOnly: true });
+  const counts = new Set([...changed.map((f) => f.id), ...[...nowShown].filter((id) => !wasShown.has(id))]);
+  for (const key of Object.keys(errors)) if (!counts.has(key.split(".")[0]) || locked.has(key.split(".")[0])) delete errors[key];
+  if (Object.keys(errors).length) throw new HttpError(422, "Some answers need fixing.", { errors });
   if (!changed.length) return entry;
-  const updated = await prisma.formEntry.update({ where: { id: entry.id }, data: { data: JSON.stringify(values), updatedByName: editorName, tenantId: entryTenantId(doc, values) } });
-  await prisma.formEntryNote.create({
+
+  const now = new Date();
+  const signOff = signOffsAfterEdit(doc, entry, before, values, now);
+  const saved = await prisma.formEntry.updateMany({
+    // Only over the copy this edit was worked out from.
+    where: { id: entry.id, data: entry.data, signOffs: entry.signOffs },
     data: {
-      entryId: entry.id,
-      kind: "system",
-      authorName: editorName,
-      body: `Edited: ${changed.map((f) => `${f.label || f.id} (“${clip(formatValue(f, before[f.id]))}” → “${clip(formatValue(f, values[f.id]))}”)`).join("; ")}`.slice(0, 4000),
+      data: JSON.stringify(values),
+      updatedByName: editor.name,
+      tenantId: entryTenantId(doc, values),
+      ...(signOff
+        ? {
+            signOff: signOff.signOff,
+            signOffs: signOff.signOffs,
+            signOffBackupAt: signOff.signOffBackupAt,
+            // The people asked now get their reminders on the usual cadence, counted from now.
+            ...(signOff.opened.length ? { signOffReminders: 0, signOffRemindedAt: now } : {}),
+          }
+        : {}),
     },
   });
+  if (!saved.count) return null;
+  if (attach.length) await prisma.formFile.updateMany({ where: { id: { in: attach }, entryId: null }, data: { entryId: entry.id } });
+
+  const headings = headingsOf(doc);
+  const changes: EntryChange[] = changed.map((f) => ({
+    field: f.id,
+    label: f.label || f.id,
+    ...(headings.get(f.id) ? { group: headings.get(f.id) } : {}),
+    from: historyValue(f, before[f.id]),
+    to: historyValue(f, values[f.id]),
+  }));
+  await prisma.formEntryNote.create({ data: { entryId: entry.id, kind: "history", authorName: editor.name, body: JSON.stringify({ kind: "edit", changes }) } });
+
+  const updated = (await prisma.formEntry.findUnique({ where: { id: entry.id } }))!;
+  if (signOff?.opened.length) askAfterEdit(form, updated, signOff.opened);
   return updated;
 }
-
-const clip = (s: string) => (s.length > 80 ? `${s.slice(0, 77)}…` : s || "empty");
 
 // ── Export ───────────────────────────────────────────────────────────────
 

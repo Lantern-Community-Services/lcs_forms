@@ -227,6 +227,11 @@ export async function updateUnit(ctx: Ctx, unit: Unit & { site: SiteRow }, body:
     const u = await tx.unit.update({ where: { id: unit.id }, data });
     // Renamed: the people living there carry its new name.
     if (data.label) await tx.tenant.updateMany({ where: { unitId: unit.id, status: "active" }, data: { unit: data.label as string } });
+    // A new program: the people living there count as changed, so the roster copies on
+    // iPads (rosterStore) pull it, and forms' rules see it on their next pick.
+    else if (body.program !== undefined && (body.program || null) !== (unit.program ?? null)) {
+      await tx.tenant.updateMany({ where: { unitId: unit.id, status: "active" }, data: { updatedAt: new Date() } });
+    }
     return u;
   }, CASE_TX);
   await audit({

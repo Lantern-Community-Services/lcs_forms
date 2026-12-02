@@ -63,7 +63,8 @@ export function cutoff(hours: number, now = new Date()) {
 }
 
 export function serializeTenant(
-  t: Tenant & { site?: Pick<Site, "id" | "code" | "name" | "attentionHours"> | null },
+  /** program: their funded program (services/residentProgram.ts), when the caller looked it up. */
+  t: Tenant & { site?: Pick<Site, "id" | "code" | "name" | "attentionHours"> | null; program?: string | null },
   hours: number
 ) {
   const clock = t.attentionClockAt;
@@ -97,6 +98,8 @@ export function serializeTenant(
     /** The unit they live in (case management), and whether they've moved in at all. */
     unitId: t.unitId ?? null,
     movedIn: t.movedIn !== false,
+    /** The funded program they live under (their stay's, else their unit's): forms' rules read it as {resident}.program. */
+    program: t.program ?? null,
     /** Household sites: their head of household (null for the head or someone alone) and relation to the head. */
     householdHeadId: t.householdHeadId ?? null,
     householdRelation: t.householdRelation ?? null,

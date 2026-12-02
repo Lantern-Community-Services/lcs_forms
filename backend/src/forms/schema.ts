@@ -159,6 +159,8 @@ const settings = z.object({
   icon: z.string().max(40).optional(),
   /** A clinical record: entries only for Admins and people who can see client information (forms/clinical.ts). */
   clinical: z.boolean().optional(),
+  /** Staff who can see an entry open it again to fill in or change answers, every change kept (forms/entries.ts updateEntry). */
+  editLater: z.boolean().optional(),
 }).strict();
 
 export const formDocSchema = z.object({
