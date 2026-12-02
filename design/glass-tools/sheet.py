@@ -9,7 +9,7 @@ from PIL import Image, ImageDraw, ImageFont
 
 args = sys.argv[1:]
 src, out = args[0], args[1]
-opt = {"--match": "", "--cols": "3", "--scale": "0.5", "--per": "6", "--skip": ""}
+opt = {"--match": "", "--cols": "3", "--scale": "0.5", "--per": "6", "--skip": "", "--names": "", "--tag": ""}
 flags = set()
 i = 2
 while i < len(args):
@@ -25,6 +25,11 @@ os.makedirs(out, exist_ok=True)
 files = sorted(f for f in glob.glob(os.path.join(src, "*.jpg")) if opt["--match"] in os.path.basename(f) and (f.endswith("__tall.jpg") == tall))
 if opt["--skip"]:
     files = [f for f in files if opt["--skip"] not in os.path.basename(f)]
+if opt["--names"]:
+    # An explicit list, in the order given (names without .jpg).
+    want = [n for n in opt["--names"].split(",") if n]
+    files = [os.path.join(src, n + ("__tall" if tall else "") + ".jpg") for n in want]
+    files = [f for f in files if os.path.exists(f)]
 try:
     font = ImageFont.truetype("arial.ttf", 15)
 except Exception:
@@ -57,6 +62,7 @@ for start in range(0, len(files), per):
             k += 1
         y += h + GAP
     n += 1
-    name = os.path.join(out, "%s%s-%02d.jpg" % (os.path.basename(os.path.normpath(src)), ("-" + opt["--match"].strip("-")) if opt["--match"] else "", n))
+    label = opt["--tag"] or opt["--match"].strip("-")
+    name = os.path.join(out, "%s%s-%02d.jpg" % (os.path.basename(os.path.normpath(src)), ("-" + label) if label else "", n))
     sheet.save(name, quality=82)
     print(name, sheet.size)

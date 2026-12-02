@@ -170,17 +170,20 @@ html .font-extrabold:is(.text-title, .text-title-sm, .text-display, [class*="tex
 }
 
 /* ── Segmented filters ────────────────────────────────────────────────────────
-   Any `role="tablist"` (On roster / Needs check-in, Month / Week / Day, and the
-   ones inside code forms): the same clear track and lit tile as the tabs. */
-html [role="tablist"]:not(.glass-tabs) {
+   A `role="tablist"` drawn as a track (it has a fill of its own: On roster /
+   Needs check-in, Not served / Served, and the ones inside code forms) gets the
+   same clear track and lit tile as the tabs. A tablist that is a plain row of
+   chips or underlined tabs is left as it is. */
+html [role="tablist"][class*="bg-"]:not(.glass-tabs) {
   border-radius: calc(var(--r-input) + 3px);
   padding: 3px;
   background-color: rgb(var(--glass-hover));
   box-shadow: inset 0 0 0 1px rgb(var(--glass-edge)), inset 0 0 0 1px rgb(var(--c-ink) / 0.05);
 }
-html [role="tablist"] > [role="tab"] { border-radius: var(--r-input); }
-html [role="tablist"] > [role="tab"][aria-selected="true"] {
+html [role="tablist"][class*="bg-"] > [role="tab"] { border-radius: var(--r-input); }
+html [role="tablist"][class*="bg-"] > [role="tab"][aria-selected="true"] {
   background-color: rgb(var(--glass-sel));
+  color: rgb(var(--c-ink));
   box-shadow: var(--sh-raised);
 }
 
@@ -298,3 +301,38 @@ html nav[aria-label="Steps"] > [aria-current="step"].bg-navsel {
   background-color: rgb(var(--glass-sel));
   box-shadow: var(--sh-raised);
 }
+
+/* ── Published code forms ─────────────────────────────────────────────────────
+   A published code form keeps the CSS it was compiled with when it was
+   published: its corners, shadows, weights and font are fixed numbers from the
+   old look. Inside a form's frame (html[data-bp]) these put the same classes on
+   today's tokens, so every published form takes the look without being
+   published again. (A form published after this release compiles to the tokens
+   anyway.) */
+html[data-bp] .rounded-card { border-radius: var(--r-card); }
+html[data-bp] .rounded-panel { border-radius: var(--r-panel); }
+html[data-bp] .rounded-input { border-radius: var(--r-input); }
+html[data-bp] .rounded-t-card { border-top-left-radius: var(--r-card); border-top-right-radius: var(--r-card); }
+html[data-bp] .rounded-b-card { border-bottom-left-radius: var(--r-card); border-bottom-right-radius: var(--r-card); }
+html[data-bp] .rounded-l-input { border-top-left-radius: var(--r-input); border-bottom-left-radius: var(--r-input); }
+html[data-bp] .rounded-r-input { border-top-right-radius: var(--r-input); border-bottom-right-radius: var(--r-input); }
+html[data-bp] .shadow-card { --tw-shadow: var(--sh-card); box-shadow: var(--tw-ring-offset-shadow, 0 0 #0000), var(--tw-ring-shadow, 0 0 #0000), var(--tw-shadow); }
+html[data-bp] .shadow-panel { --tw-shadow: var(--sh-panel); box-shadow: var(--tw-ring-offset-shadow, 0 0 #0000), var(--tw-ring-shadow, 0 0 #0000), var(--tw-shadow); }
+html[data-bp] .shadow-modal { --tw-shadow: var(--sh-modal); box-shadow: var(--tw-ring-offset-shadow, 0 0 #0000), var(--tw-ring-shadow, 0 0 #0000), var(--tw-shadow); }
+html[data-bp] .font-heading { font-family: var(--font-heading); }
+html[data-bp] .font-body { font-family: var(--font-body); }
+html[data-bp] .font-bold { font-weight: var(--fw-bold); }
+html[data-bp] .font-extrabold { font-weight: var(--fw-extrabold); }
+
+/* ── Blur stays with the big glass pieces on a phone or tablet ────────────────
+   The sidebar, the dock and popups are blurred everywhere. The smaller strips
+   that sit over scrolling content (a sticky Save bar, the Forms header) are
+   blurred on a computer only: on an iPad or phone they are simply more solid,
+   so an older device never blurs a strip on every scrolled frame. */
+html:is([data-device="phone"], [data-device="tablet"]) .glass-bar,
+html:is([data-device="phone"], [data-device="tablet"]) .sticky.bg-surface:is(.border-t, .border-b):not([class*="rounded"]):not(tr, th, td, thead) {
+  -webkit-backdrop-filter: none;
+  backdrop-filter: none;
+}
+html:is([data-device="phone"], [data-device="tablet"]) .glass-bar { background-color: rgb(var(--c-appbg) / 0.92); }
+html:is([data-device="phone"], [data-device="tablet"]) .sticky.bg-surface:is(.border-t, .border-b):not([class*="rounded"]):not(tr, th, td, thead) { background-color: rgb(var(--c-surface) / 0.94); }

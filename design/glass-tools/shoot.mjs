@@ -29,6 +29,7 @@ const browser = await launch({ port, profile: resolve(process.env.LOCALAPPDATA ?
 const page = await openPage(browser, { base: BASE });
 await page.setDevice("desktop");
 await page.signIn(USER);
+console.log("form tutorials quieted:", await page.quietTours());
 
 /** Every screen worth a picture: { set, name, path, desktopOnly?, steps? }. */
 async function screens() {

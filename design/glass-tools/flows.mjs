@@ -28,6 +28,7 @@ const page = await openPage(browser, { base: BASE });
 const guest = await openPage(browser, { base: BASE, signedOut: true });
 await page.setDevice("desktop");
 await page.signIn(USER);
+console.log("form tutorials quieted:", await page.quietTours());
 
 const log = [];
 const logFile = resolve(OUT, "flows.json");
@@ -108,6 +109,29 @@ const flows = {
     await p.offline(false);
     await p.wait(800);
   },
+  // ── Keyboard focus: tab through a few controls and look for the ring ─────
+  async focus(p, dir, d) {
+    if (d.kind !== "desktop") return "desktop only";
+    const ring = () => p.eval(`(() => { const e = document.activeElement; if (!e || e === document.body) return "nothing focused"; const s = getComputedStyle(e); return (e.innerText || e.getAttribute("aria-label") || e.tagName).trim().slice(0, 30) + " → outline " + s.outlineStyle + " " + s.outlineWidth + " " + s.outlineColor + (s.boxShadow !== "none" ? " + shadow" : ""); })()`);
+    const seen = [];
+    await p.route("/roster");
+    for (let i = 0; i < 6; i++) {
+      await p.key("Tab", "Tab", 9);
+      seen.push(await ring());
+    }
+    await shot(p, dir, "x-focus-sidebar");
+    for (let i = 0; i < 14; i++) await p.key("Tab", "Tab", 9);
+    seen.push(await ring());
+    await shot(p, dir, "x-focus-page");
+    await p.route("/f/laundry-assistance-log");
+    await p.click("text:Start a new one", { optional: true });
+    const first = await p.locate('[data-field="amount"] input');
+    if (first) await p.clickAt(first.x, first.y);
+    await p.key("Tab", "Tab", 9);
+    seen.push(await ring());
+    await shot(p, dir, "x-focus-form");
+    return seen.filter((x, i, all) => all.indexOf(x) === i).slice(0, 8).join(" | ");
+  },
   // ── Popups ───────────────────────────────────────────────────────────────
   async dialogs(p, dir, d) {
     await p.route("/roster");
@@ -171,6 +195,8 @@ const flows = {
     if (!(await p.click("text:Show form tutorials again", { optional: true })) && !(await p.click("text:Reset", { optional: true }))) return "no reset button";
     await p.wait(900);
     await shot(p, dir, "x-toast");
+    // That button brought every form's tutorial back; put them away again.
+    await p.quietTours();
   },
   // ── A basic form, filled in and sent ─────────────────────────────────────
   async laundry(p, dir, d) {
@@ -216,7 +242,7 @@ const flows = {
     await p.wait(700);
     await shot(p, dir, "flow-laundry-6-entries");
     const entries = await p.api("/builder/fill/laundry-assistance-log/entries?limit=1").catch(() => null);
-    const row = await p.locate('a[href*="/f/laundry-assistance-log/entries/"]');
+    const row = (await p.locate('a[href*="/f/laundry-assistance-log/entries/"]')) ?? (await p.locate("tbody tr td:nth-child(2)"));
     if (row) {
       await p.clickAt(row.x, row.y);
       await p.idle({ settle: 700 });

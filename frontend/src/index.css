@@ -96,14 +96,14 @@
   --sh-raised: 0 1px 2px rgb(44 52 84 / 0.08), 0 4px 12px rgb(44 52 84 / 0.08);
 
   /* Semantic status palette (bg / text / dot per hue). */
-  --st-amber-bg: 251 238 211;  --st-amber-text: 132 86 15;   --st-amber-dot: 217 147 39;
+  --st-amber-bg: 251 238 211;  --st-amber-text: 120 76 8;    --st-amber-dot: 217 147 39;
   --st-blue-bg: 225 238 244;   --st-blue-text: 29 91 116;    --st-blue-dot: 74 138 170;
   --st-violet-bg: 236 233 246; --st-violet-text: 88 74 134;  --st-violet-dot: 122 104 184;
   --st-green-bg: 232 240 218;  --st-green-text: 64 92 26;    --st-green-dot: 122 158 62;
   --st-red-bg: 251 232 229;    --st-red-text: 165 55 42;     --st-red-dot: 207 90 72;
   --st-neutral-bg: 232 238 243; --st-neutral-text: 72 84 104;
   /* Solid fills under white text (Success / Danger buttons, "Done" chips): 4.5:1 or better. */
-  --st-green-fill: 58 104 40;  --st-red-fill: 165 55 42;     --st-amber-fill: 132 86 15;
+  --st-green-fill: 58 104 40;  --st-red-fill: 165 55 42;     --st-amber-fill: 120 76 8;
 
   /* Teal (AI accent). */
   --c-teal: 39 114 140;  --c-teal-tint: 232 243 247;  --c-teal-tintborder: 196 224 234;

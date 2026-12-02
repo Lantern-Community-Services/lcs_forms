@@ -237,6 +237,20 @@ export async function openPage(browser, { base, signedOut = false }) {
       const ok = await page.eval(`fetch("/api/auth/dev-login", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ userId: ${JSON.stringify(userId)} }) }).then(r => r.status)`);
       if (ok !== 200) throw new Error("dev sign-in failed: " + ok);
     },
+    /** Mark every form's tutorial as skipped for this person, so none starts by itself in the middle of a screenshot. */
+    async quietTours() {
+      return page.eval(`(async () => {
+        const get = (p) => fetch("/api" + p).then((r) => (r.ok ? r.json() : []));
+        const [basic, code] = await Promise.all([get("/builder/forms"), get("/apps/projects")]);
+        const ids = [...(Array.isArray(basic) ? basic : []), ...(Array.isArray(code) ? code : [])].map((f) => f.id);
+        let n = 0;
+        for (const id of ids) {
+          const r = await fetch("/api/tutorials/" + encodeURIComponent("form:" + id), { method: "PUT", headers: { "content-type": "application/json" }, body: JSON.stringify({ version: 9999, status: "skipped", step: null, steps: null }) });
+          if (r.ok) n++;
+        }
+        return n + " of " + ids.length;
+      })()`);
+    },
     async api(path) {
       return page.eval(`fetch(${JSON.stringify("/api" + path)}).then(r => r.ok ? r.json() : { __status: r.status })`);
     },
@@ -362,7 +376,7 @@ export async function openPage(browser, { base, signedOut = false }) {
         const m = document.querySelector('[data-ui~="main"]') ?? document.scrollingElement;
         let more = m.scrollHeight - m.clientHeight;
         // A screen that scrolls a pane of its own inside <main>.
-        for (const el of m.querySelectorAll("*")) {
+        for (const el of m.querySelectorAll('[class*="overflow"], [class*="scroll"]')) {
           const s = getComputedStyle(el);
           if ((s.overflowY === "auto" || s.overflowY === "scroll") && el.scrollHeight - el.clientHeight > more && el.clientHeight > 200) more = el.scrollHeight - el.clientHeight;
         }
