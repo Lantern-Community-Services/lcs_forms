@@ -8,7 +8,7 @@ Branch `feature/style-lab`, in `C:\Users\CollinFalkowski\Desktop\LCS_Forms-style
 1. Open **http://localhost:5233** with the local backend on 4233. If they aren't running, start `styles-backend` and `styles-frontend` from `.claude/launch.json` in the `LCS_Forms` folder.
 2. Sign in with the local sign-in. The database is the local `lcs_forms_design`, with made-up residents.
 3. Phone layout: make the browser window narrower than 768px. iPad layout: use the browser's device toolbar with an iPad size (it needs a touch device), or run `window.name = "lcs-device:tablet"` in the console and reload (`window.name = ""` puts it back).
-4. Dark mode and the four colour themes are on **Profile → Appearance**.
+4. Dark mode, the four colour themes and the Moving background switch are on **Profile → Appearance**.
 5. If a code form still looks like the old design, press Ctrl+F5 once: the browser can hold on to the old stylesheet for forms.
 
 Worth opening first: Home, Roster, a resident, All forms, Calendar, a basic form (Laundry Assistance Log, Unit Inspection), Hot Foods, Event Requests, an incident report, Admin → People, Profile. At an iPad or phone size: the dock, All forms (the launcher), and the status pill at the bottom left.
@@ -24,6 +24,7 @@ Worth opening first: Home, Roster, a resident, All forms, Calendar, a basic form
 - Corners: 8px on buttons and fields, 12–14px on cards, 16px on dialogs, the dock and the sidebar. Nothing rounder; pills only for chips, counts and status badges. Round and pill-shaped buttons were squared off across the site, including inside code forms.
 - Type: Montserrat semibold for headings, Source Sans 3 for text. Labels are sentence case; the ALL-CAPS labels are gone, including inside code forms.
 - The four themes (Lantern, Ocean, Plum, Forest) and the custom colour were re-made as Glass fields, each with a dark version.
+- On a computer the colour field drifts, very slowly (added 2026-12-03 at your request). It is off by default on phones and iPads, always still when the device asks for reduced motion, and has a switch: Profile → Appearance → Moving background.
 
 **Screens that were rebuilt, not just re-skinned**
 
@@ -345,6 +346,7 @@ Calls I made without asking, each with the reason. Say which you want changed.
 20. **Dark mode was made lighter and clearer after review:** stronger colour pools, clearer cards, a brighter lit edge, and paler grey text so it holds its contrast on the field.
 21. **Phone screens under Roster and Caseload have no page title above the tabs**, as before. The concept has one; it costs a row.
 22. **Small non-design tidy-ups that came with the layout work:** a site's entity name is hidden in Admin → Sites when it only repeats the site's name; in a narrow month view the event's time is dropped from the cell (it is in the day list and the tooltip); the dev-only "N" badge moved to the bottom right.
+23. **The moving background** (your request, 2026-12-03). My calls: on by default on a computer only; off on phones and iPads unless switched on, because the blurred dock has to redraw whenever the field moves and that costs battery on a device left open all shift. One loop takes 84 seconds for half the pools and 118 for the rest, and no pool travels more than 7% of the screen. It moves about six times a second rather than sixty, which the eye can't tell at that speed. The choice is kept per device, like dark mode. Checked: it runs on a computer in light and dark, stays off at iPad and phone sizes, and stays still under "reduce motion". Not measured: what it costs in processor or battery on a real machine.
 
 ## Proposals
 

@@ -17,6 +17,11 @@ interface Prefs {
   setCustomThemeColor: (color: string) => void;
   collapsed: boolean;
   toggleCollapsed: () => void;
+  /** The colour field behind the page drifts slowly (glass.css). On by default on a computer, off on a phone or iPad. */
+  drift: boolean;
+  setDrift: (drift: boolean) => void;
+  /** The device asks for reduced motion: the field stays still whatever `drift` says. */
+  driftPaused: boolean;
 }
 
 const PrefsContext = createContext<Prefs | null>(null);
@@ -80,6 +85,14 @@ export function PrefsProvider({ children }: { children: ReactNode }) {
   const [theme, setTheme] = useState<ThemeName>(readTheme);
   const [customThemeColor, setCustomThemeColor] = useState(readColor);
   const [collapsed, setCollapsed] = useState(() => readBool("ln.collapsed", false));
+  // null = nobody has chosen on this device: follow the kind of device.
+  const [driftChoice, setDriftChoice] = useState<boolean | null>(() => {
+    const v = readStorage("ln.drift");
+    return v === null ? null : v === "1";
+  });
+  const [kind, setKind] = useState(currentDeviceKind);
+  const [calm, setCalm] = useState(() => window.matchMedia?.("(prefers-reduced-motion: reduce)").matches ?? false);
+  const drift = driftChoice ?? kind === "desktop";
 
   useEffect(() => {
     document.documentElement.classList.toggle("dark", dark);
@@ -92,6 +105,7 @@ export function PrefsProvider({ children }: { children: ReactNode }) {
   useLayoutEffect(() => {
     const update = () => {
       document.documentElement.dataset.device = currentDeviceKind();
+      setKind(currentDeviceKind());
     };
     update();
     const queries = ["(max-width: 767px)", "(min-width: 768px) and (pointer: coarse)"].map((q) => window.matchMedia?.(q));
@@ -159,8 +173,25 @@ export function PrefsProvider({ children }: { children: ReactNode }) {
     writeStorage("ln.collapsed", collapsed ? "1" : "0");
   }, [collapsed]);
 
+  // The drifting field: only where it is wanted, and never against "reduce motion".
+  useEffect(() => {
+    const q = window.matchMedia?.("(prefers-reduced-motion: reduce)");
+    const on = () => setCalm(q.matches);
+    q?.addEventListener?.("change", on);
+    return () => q?.removeEventListener?.("change", on);
+  }, []);
+  useEffect(() => {
+    const root = document.documentElement;
+    if (drift && !calm) root.dataset.field = "drift";
+    else delete root.dataset.field;
+  }, [drift, calm]);
+  const setDrift = (on: boolean) => {
+    setDriftChoice(on);
+    writeStorage("ln.drift", on ? "1" : "0");
+  };
+
   return (
-    <PrefsContext.Provider value={{ dark, setDark, theme, setTheme, customThemeColor, setCustomThemeColor, collapsed, toggleCollapsed: () => setCollapsed((c) => !c) }}>
+    <PrefsContext.Provider value={{ dark, setDark, theme, setTheme, customThemeColor, setCustomThemeColor, collapsed, toggleCollapsed: () => setCollapsed((c) => !c), drift, setDrift, driftPaused: calm }}>
       {children}
     </PrefsContext.Provider>
   );

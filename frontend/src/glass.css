@@ -25,7 +25,67 @@ html:not([data-bp]) body::before {
   background: var(--field), rgb(var(--c-appbg));
 }
 @media print {
-  html body::before { display: none; }
+  html body::before,
+  html body::after { display: none; }
+}
+
+/* ── The field drifts ─────────────────────────────────────────────────────────
+   On a computer (or where someone has switched it on in Profile → Appearance)
+   the pools move, very slowly, so the page behind the glass isn't a still
+   picture. `data-field="drift"` is set by lib/prefs.tsx, and never while the
+   device asks for reduced motion.
+
+   Kept cheap on purpose:
+   - Two layers, each a little bigger than the screen, slide past each other
+     (two of the pools on one, the rest on the other). Only `transform` moves,
+     so the gradients are drawn once and the browser just shifts the picture.
+   - `steps()` moves each layer about six times a second, not sixty. At a few
+     pixels a second the eye can't tell, and the blurred sidebar and popups
+     redraw a tenth as often.
+   - One loop takes 84 seconds for one layer and 118 for the other, so the two
+     don't line up again for a long while. The furthest a pool travels is 7% of
+     the screen. */
+html[data-field="drift"]:not([data-bp]) body::before,
+html[data-field="drift"]:not([data-bp]) body::after {
+  content: "";
+  position: fixed;
+  inset: -9vh -9vw;
+  z-index: -1;
+  pointer-events: none;
+  will-change: transform;
+}
+html[data-field="drift"]:not([data-bp]) body::before {
+  background: var(--field-1);
+  animation: field-drift-1 84s steps(63, end) infinite;
+}
+html[data-field="drift"]:not([data-bp]) body::after {
+  background: var(--field-2);
+  animation: field-drift-2 118s steps(88, end) infinite;
+}
+/* Each layer goes round a soft loop and comes back to where the still field has it. */
+@keyframes field-drift-1 {
+  0%, 100% { transform: translate3d(0, 0, 0); }
+  12.5% { transform: translate3d(3.54vw, 1.03vh, 0); }
+  25% { transform: translate3d(5vw, 3.5vh, 0); }
+  37.5% { transform: translate3d(3.54vw, 5.97vh, 0); }
+  50% { transform: translate3d(0, 7vh, 0); }
+  62.5% { transform: translate3d(-3.54vw, 5.97vh, 0); }
+  75% { transform: translate3d(-5vw, 3.5vh, 0); }
+  87.5% { transform: translate3d(-3.54vw, 1.03vh, 0); }
+}
+@keyframes field-drift-2 {
+  0%, 100% { transform: translate3d(0, 0, 0); }
+  12.5% { transform: translate3d(-1.03vw, -3.18vh, 0); }
+  25% { transform: translate3d(-3.5vw, -4.5vh, 0); }
+  37.5% { transform: translate3d(-5.97vw, -3.18vh, 0); }
+  50% { transform: translate3d(-7vw, 0, 0); }
+  62.5% { transform: translate3d(-5.97vw, 3.18vh, 0); }
+  75% { transform: translate3d(-3.5vw, 4.5vh, 0); }
+  87.5% { transform: translate3d(-1.03vw, 3.18vh, 0); }
+}
+@media (prefers-reduced-motion: reduce) {
+  html[data-field="drift"]:not([data-bp]) body::before,
+  html[data-field="drift"]:not([data-bp]) body::after { animation: none; }
 }
 
 /* ── Glass surfaces ───────────────────────────────────────────────────────── */

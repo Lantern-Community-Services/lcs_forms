@@ -77,6 +77,15 @@
     radial-gradient(800px 600px at 100% 12%, rgb(var(--field-b) / 0.22), transparent 60%),
     radial-gradient(900px 700px at 35% 110%, rgb(var(--field-c) / 0.3), transparent 60%),
     radial-gradient(600px 500px at 88% 96%, rgb(var(--field-d) / 0.13), transparent 60%);
+  /* The same pools as two layers, for the slow drift (glass.css, "The field
+     drifts"). Each layer is 9vw / 9vh bigger than the screen all round, so its
+     pools are placed 9 further in: at rest they sit exactly where --field has them. */
+  --field-1:
+    radial-gradient(900px 600px at 9vw 9vh, rgb(var(--field-a) / 0.45), transparent 60%),
+    radial-gradient(900px 700px at 44vw 119vh, rgb(var(--field-c) / 0.3), transparent 60%);
+  --field-2:
+    radial-gradient(800px 600px at 109vw 21vh, rgb(var(--field-b) / 0.22), transparent 60%),
+    radial-gradient(600px 500px at 97vw 105vh, rgb(var(--field-d) / 0.13), transparent 60%);
 
   /* Glass: how clear each kind of surface is, its lit top edge and its outline. */
   --glass-chrome: 0.58;          /* sidebar, dock: blurred */
@@ -200,6 +209,13 @@ html[data-device="phone"] {
     radial-gradient(1000px 800px at 30% 108%, rgb(var(--field-c) / 0.2), transparent 62%),
     radial-gradient(900px 700px at 92% 92%, rgb(86 100 168 / 0.36), transparent 62%),
     radial-gradient(1200px 900px at 55% 50%, rgb(var(--field-b) / 0.1), transparent 70%);
+  --field-1:
+    radial-gradient(1100px 700px at 9vw 9vh, rgb(var(--field-b) / 0.44), transparent 62%),
+    radial-gradient(1000px 800px at 39vw 117vh, rgb(var(--field-c) / 0.2), transparent 62%),
+    radial-gradient(1200px 900px at 64vw 59vh, rgb(var(--field-b) / 0.1), transparent 70%);
+  --field-2:
+    radial-gradient(900px 700px at 109vw 19vh, rgb(var(--field-a) / 0.24), transparent 62%),
+    radial-gradient(900px 700px at 101vw 101vh, rgb(86 100 168 / 0.36), transparent 62%);
 
   --glass-chrome: 0.56;
   --glass-card: 0.62;

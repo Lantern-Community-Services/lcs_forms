@@ -1,7 +1,7 @@
 import { useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { useQueryClient } from "@tanstack/react-query";
-import { Compass, LogOut, Moon, RotateCcw, SquarePlus, Sun } from "lucide-react";
+import { Compass, LogOut, Moon, RotateCcw, SquarePlus, Sun, Waves } from "lucide-react";
 import { resetTours } from "@/lib/tour/progress";
 import { MobileBackLink, Page, PageHeader } from "@/components/shell/AppShell";
 import { SnapshotSummary } from "@/components/shell/OfflineBar";
@@ -45,7 +45,7 @@ function currentLanding(saved: string | undefined): LandingPage {
 
 export function ProfilePage() {
   const { user, logout, refresh, can } = useAuth();
-  const { dark, setDark, theme, setTheme, customThemeColor, setCustomThemeColor } = usePrefs();
+  const { dark, setDark, theme, setTheme, customThemeColor, setCustomThemeColor, drift, setDrift, driftPaused } = usePrefs();
   const toast = useToast();
   const [avatarColor, setAvatarColor] = useState(user?.avatarColor ?? "#2c3453");
   const [landing, setLanding] = useState<LandingPage>(currentLanding(user?.defaultLandingPage));
@@ -200,6 +200,20 @@ export function ProfilePage() {
             <span className="block text-caption text-muted">Works with any theme below.</span>
           </label>
           <Switch id="dark-mode" checked={dark} onCheckedChange={setDark} aria-label="Dark mode" />
+        </div>
+        <div className="mt-3 flex items-center justify-between gap-3 rounded-card border border-hairline p-3">
+          <label htmlFor="field-drift" className="cursor-pointer">
+            <span className="flex items-center gap-2 text-label font-semibold text-ink">
+              <Waves className="h-4 w-4" />
+              Moving background
+            </span>
+            <span className="block text-caption text-muted">
+              {driftPaused
+                ? "Paused: this device is set to reduce motion."
+                : "The colours behind the page drift, very slowly. On a phone or iPad it uses a little more battery."}
+            </span>
+          </label>
+          <Switch id="field-drift" checked={drift} onCheckedChange={setDrift} aria-label="Moving background" />
         </div>
         <div className="mt-3 grid grid-cols-2 gap-2 sm:grid-cols-4">
           {THEMES.map(themeSwatch)}
