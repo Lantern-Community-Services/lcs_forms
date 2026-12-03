@@ -52,7 +52,7 @@ const STATIC_TIMEOUT = DEV ? 30000 : 5000;
 const STATIC_MAX_AGE = 30 * 24 * 3600 * 1000;
 const API_MAX_ENTRIES = 600;
 
-const PRECACHE = ["/manifest.webmanifest", "/lcs_logo_color.svg", "/lcs_logo_white.svg", "/app-runtime/runtime.js", "/app-runtime/runtime.css"];
+const PRECACHE = ["/manifest.webmanifest", "/lcs_logo_color.svg", "/lcs_logo_white.svg", "/app-runtime/runtime.js", "/app-runtime/runtime.css", "/app-runtime/zxing_reader.wasm"];
 
 /**
  * Lists that rarely change and that screens need instantly: answered from the

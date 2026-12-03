@@ -15,7 +15,7 @@ import { runInSandbox, type SandboxResult } from "./sandbox.js";
 import { DEFAULT_ENTRY_READERS, readManifest, roleAllowed, type Files, type Manifest } from "./project.js";
 import * as time from "./time.js";
 import { appBaseUrl } from "../env.js";
-import { keepAppFiles, attachFiles, filesToAttach } from "./files.js";
+import { keepAppFiles, releaseAppFiles, attachFiles, filesToAttach } from "./files.js";
 import { queueEmail } from "./email.js";
 import { routeFromApp, sendNotification } from "./notify.js";
 import { entryInput, routeQuietly } from "../services/routing.js";
@@ -1108,7 +1108,10 @@ function hostFor(app: LoadedApp, user: CurrentUser | null) {
       }
       case "files.keep":
         // Uploads a draft holds (apps/files.ts keepAppFiles): kept past the day-old sweep, readable by the form's people.
-        return keepAppFiles(app, args?.ids);
+        return keepAppFiles(app, args?.ids, { forever: args?.forever === true });
+      case "files.release":
+        // Photos a form's list stopped using (apps/files.ts releaseAppFiles): kept 180 days from upload, then swept.
+        return releaseAppFiles(app, args?.ids);
       case "calendar.form.list":
       case "calendar.form.create":
       case "calendar.form.update":

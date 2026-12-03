@@ -4,7 +4,7 @@
 //   npm run build:runtime   (also runs before dev and build)
 import { build } from "esbuild";
 import { execFileSync } from "node:child_process";
-import { mkdirSync } from "node:fs";
+import { copyFileSync, mkdirSync } from "node:fs";
 import { dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
@@ -29,4 +29,6 @@ await build({
 });
 
 execFileSync(process.execPath, [resolve(root, "node_modules/tailwindcss/lib/cli.js"), "-c", resolve(root, "tailwind.runtime.config.ts"), "-i", resolve(root, "src/index.css"), "-o", resolve(out, "runtime.css"), "--minify"], { cwd: root, stdio: ["ignore", "ignore", "inherit"] });
+// The barcode reader's WebAssembly (src/apps/BarcodeScanner.tsx loads it from here, and the service worker keeps it).
+copyFileSync(resolve(root, "node_modules/zxing-wasm/dist/reader/zxing_reader.wasm"), resolve(out, "zxing_reader.wasm"));
 console.log(`App runtime built in ${Date.now() - t} ms → public/app-runtime/`);

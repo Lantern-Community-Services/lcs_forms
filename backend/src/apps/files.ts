@@ -16,26 +16,45 @@ import { createFormFile, sweepUnattachedFiles } from "../services/fileStore.js";
  * A form's server code can keep uploads that a draft holds (ctx.files.keep): their label gets the KEPT
  * prefix, the sweep leaves them for KEPT_DAYS, and anyone who can open the form can read them and attach
  * them to an entry (a coworker picking up the site's draft). Only the form decides which files to keep.
+ * keep(refs, { forever: true }) is for a form's own lists (an item list's photos): FOREVER files are never
+ * swept until the form releases them (ctx.files.release), which makes them ordinary kept files again.
  */
 export const KEPT = "keep:";
+export const FOREVER = "keep:forever:";
 export const KEPT_DAYS = 180;
 export const isKept = (f: { fieldId: string }) => f.fieldId.startsWith(KEPT);
 
-/** Keep these uploads of this form (not yet on an entry). Returns how many were newly kept. */
-export async function keepAppFiles(app: LoadedApp, ids: unknown): Promise<number> {
-  const list = (Array.isArray(ids) ? ids : [])
+const fileIdList = (ids: unknown) =>
+  (Array.isArray(ids) ? ids : [])
     .map((x) => (typeof x === "string" ? x : x && typeof x === "object" && typeof (x as { fileId?: unknown }).fileId === "string" ? (x as { fileId: string }).fileId : ""))
     .filter((x) => x && !x.startsWith("local:"))
     .slice(0, 500);
+
+/** The label a file had before it was kept. */
+const baseLabel = (fieldId: string) => (fieldId.startsWith(FOREVER) ? fieldId.slice(FOREVER.length) : fieldId.startsWith(KEPT) ? fieldId.slice(KEPT.length) : fieldId);
+
+/** Keep these uploads of this form (not yet on an entry). Returns how many were newly kept (or newly kept forever). */
+export async function keepAppFiles(app: LoadedApp, ids: unknown, opts: { forever?: boolean } = {}): Promise<number> {
+  const list = fileIdList(ids);
   if (!list.length) return 0;
   const rows = await prisma.formFile.findMany({ where: { id: { in: list }, formId: app.form.id, entryId: null }, select: { id: true, fieldId: true } });
+  const prefix = opts.forever ? FOREVER : KEPT;
   let n = 0;
   for (const r of rows) {
-    if (isKept(r)) continue;
-    await prisma.formFile.update({ where: { id: r.id }, data: { fieldId: (KEPT + r.fieldId).slice(0, 255) } });
+    if (opts.forever ? r.fieldId.startsWith(FOREVER) : isKept(r)) continue;
+    await prisma.formFile.update({ where: { id: r.id }, data: { fieldId: (prefix + baseLabel(r.fieldId)).slice(0, 255) } });
     n++;
   }
   return n;
+}
+
+/** Stop keeping these files forever: they become ordinary kept files, swept 180 days after they were uploaded. */
+export async function releaseAppFiles(app: LoadedApp, ids: unknown): Promise<number> {
+  const list = fileIdList(ids);
+  if (!list.length) return 0;
+  const rows = await prisma.formFile.findMany({ where: { id: { in: list }, formId: app.form.id, entryId: null, fieldId: { startsWith: FOREVER } }, select: { id: true, fieldId: true } });
+  for (const r of rows) await prisma.formFile.update({ where: { id: r.id }, data: { fieldId: (KEPT + baseLabel(r.fieldId)).slice(0, 255) } });
+  return rows.length;
 }
 
 /** The most any one file can be (a big one uploads in parts: services/uploadChunks.ts). */
