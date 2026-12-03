@@ -64,6 +64,7 @@ async function fill(target, text) {
 async function sign(target) {
   const pad = await page.waitFor(`${target} canvas`);
   await page.scribble(pad, { w: Math.min(220, pad.w * 0.55), h: Math.min(40, pad.h * 0.3) });
+  await page.wait(800); // the button that follows is switched on by the signature
 }
 /** Click every visible element in the frame that matches `selector` and whose words are exactly `text` (all the "No" answers on a screen). Returns how many. */
 async function clickAll(selector, text) {
@@ -179,6 +180,8 @@ const flows = {
     await snap("sign");
     await sign('[data-tour="signature"]');
     await page.frameClick('[data-tour="save"]');
+    await page.wait(1500);
+    if (!(await has("Saved"))) await page.frameClick('[data-tour="save"]', { optional: true });
     await until("Saved");
     await snap("saved");
     await open("/apps/incentives/entries");
@@ -229,6 +232,8 @@ const flows = {
     await page.wait(2600);
     await snap("one-signed");
     await page.frameClick('[data-tour="save-encounter"]');
+    await page.wait(1500);
+    if (!(await has("Saved")) && !(await has("Save anyway"))) await page.frameClick('[data-tour="save-encounter"]', { optional: true });
     await page.wait(900);
     if (await has("Already recorded")) {
       await fill("field:e.g. Second room", "Second group");
@@ -245,6 +250,7 @@ const flows = {
     await fill("field:e.g. Halloween party", "Winter open house (design check)");
     await page.frameClick("text:Meeting", { optional: true });
     await page.frameClick("text:Resident event", { optional: true });
+    await pick("kind of event", "resident"); // a phone shows a dropdown instead of the buttons
     await fill("field:What's happening", "Hot cocoa, tours of the building and a short welcome from the team.");
     await snap("the-event");
     await page.frameClick('[data-tour="wizard-next"]');
@@ -440,18 +446,7 @@ const flows = {
     await page.wait(1200);
     await open("/apps/petty-cash/file");
     await snap("reports-due");
-    // This site's Start, not just the first on the page (another size may be filing its own at the same time).
-    const start = await page.frameEval(`(() => {
-      const site = ${q(fund.site)};
-      const btns = [...document.querySelectorAll("button, a")].filter((b) => /^start\b/i.test((b.innerText || "").trim()) && b.getBoundingClientRect().width > 0);
-      const mine = btns.find((b) => { for (let up = b.parentElement, n = 0; up && n < 6; up = up.parentElement, n++) { if ((up.innerText || "").includes(site)) return up.querySelectorAll("button, a").length < 8; } return false; }) ?? (btns.length === 1 ? btns[0] : null);
-      if (!mine) return null;
-      mine.scrollIntoView({ block: "center" });
-      const r = mine.getBoundingClientRect();
-      return { x: r.left + r.width / 2, y: r.top + r.height / 2 };
-    })()`);
-    if (!start) throw new Error("no Start for " + fund.site);
-    { const { box } = await page.appFrame(); await page.clickAt(box.x + start.x, box.y + start.y); }
+    await page.frameClick("text:Start");
     await until("Let's file");
     await snap("welcome");
     await page.frameClick("text:Let's start");

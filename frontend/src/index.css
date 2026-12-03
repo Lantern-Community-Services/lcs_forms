@@ -180,7 +180,7 @@ html[data-device="phone"] {
   --c-surface: 22 28 42;
   --c-sidebar: 20 26 40;
   --c-ink: 236 240 247;
-  --c-muted: 162 172 190;
+  --c-muted: 178 187 204;   /* grey words hold 4.5:1 on the field's brightest pool as well as on a card */
   --c-hairline: 40 48 66;
   --c-divider: 46 55 75;
   --c-rowhover: 30 37 54;
@@ -195,7 +195,7 @@ html[data-device="phone"] {
   /* The same four pools, deeper: strong enough that the field reads as lit navy
      (not flat black) all the way down the page, with the cards clear enough to show it. */
   --field:
-    radial-gradient(1100px 700px at 0% 0%, rgb(var(--field-b) / 0.5), transparent 62%),
+    radial-gradient(1100px 700px at 0% 0%, rgb(var(--field-b) / 0.44), transparent 62%),
     radial-gradient(900px 700px at 100% 10%, rgb(var(--field-a) / 0.24), transparent 62%),
     radial-gradient(1000px 800px at 30% 108%, rgb(var(--field-c) / 0.2), transparent 62%),
     radial-gradient(900px 700px at 92% 92%, rgb(86 100 168 / 0.36), transparent 62%),

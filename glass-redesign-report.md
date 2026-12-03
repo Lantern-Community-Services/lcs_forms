@@ -87,9 +87,196 @@ No shared components and no basic forms were changed. Both edits are layout only
 
 ## What was checked
 
-{{CHECKS}}
+**Every screen, at every size, in both themes.** 121 screens, 812 pictures across the eight sets; 0 with a console error or sideways scroll. Sizes: computer 1280×800, iPad on its side 1180×820, iPad upright 820×1180, phone 390×844. The full list is in the tables below.
 
-<!-- CHECKED -->
+**Click-throughs.** A tool filled in and sent each form through its real page, with typing, taps and a drawn signature. Eight of the nine code forms, a basic form (Laundry Assistance Log), the public page and a shared link all went through to "saved" at all four sizes in light and dark. Petty Cash's guided report did not finish in the final pass (see Known gaps). The status pill was captured in each of its states (plain, opened, offline, viewing as someone, locked) at every size. The click-through pictures come from the build just before the last two small fixes (the Review card's height and the dark-mode grey text); the screens those touch were re-taken afterwards.
+
+**Contrast.** 12,486 pieces of text were measured on the screenshots themselves (glass over a colour field can't be worked out from the stylesheet). 25 fall under WCAG AA, and all 25 are measuring artefacts: white initials on an avatar measured against the card around it, a chip half under a foot bar, a button caught mid-fade. One real problem turned up on the way and is fixed: grey tab labels in dark mode sat at about 4:1 where the field is brightest on a phone.
+
+**Type-check and build.** `tsc --noEmit` passes for the backend and the frontend, and the shared theme copies match (`npm run check:engine`). `next build --webpack` compiles the real worktree. Plain `npm run build` (Turbopack) stops on this Windows computer inside a dependency used for Azure monitoring: `powershell-utils` looks for `powershell.exe` at a path that doesn't resolve. No dependencies were changed in this work and the error is nowhere near the redesign, but I did not confirm that the same thing happens on `main`. The Azure pipeline builds on Linux. Worth one check on your side before a release.
+
+Each ✓ is a picture at `glass-shots/<set>/<screen>.jpg` (and `<screen>__tall.jpg` for the whole of a long page), taken with no console error and no sideways scroll. Sets: `desktop`, `ipad-land`, `ipad-port`, `phone`, each `-light` and `-dark`. A dash means the screen doesn't exist at that size (the editors are computer-only).
+
+### Everyday screens
+
+| Screen (file name) | Address | Computer | iPad wide | iPad tall | Phone |
+|---|---|---|---|---|---|
+| `calendar` | `/calendar` | ✓ light, dark | ✓ light, dark | ✓ light, dark | ✓ light, dark |
+| `calendar-month` | `/calendar?view=month` | ✓ light, dark | ✓ light, dark | ✓ light, dark | ✓ light, dark |
+| `caseload` | `/caseload` | ✓ light, dark | ✓ light, dark | ✓ light, dark | ✓ light, dark |
+| `caseload-tasks` | `/caseload/tasks` | ✓ light, dark | ✓ light, dark | ✓ light, dark | ✓ light, dark |
+| `caseload-unassigned` | `/caseload/unassigned` | ✓ light, dark | ✓ light, dark | ✓ light, dark | ✓ light, dark |
+| `forms` | `/forms` | ✓ light, dark | ✓ light, dark | ✓ light, dark | ✓ light, dark |
+| `help` | `/help` | ✓ light, dark | ✓ light, dark | ✓ light, dark | ✓ light, dark |
+| `help-article` | `/help/getting-around` | ✓ light, dark | ✓ light, dark | ✓ light, dark | ✓ light, dark |
+| `help-role` | `/help/role/admin` | ✓ light, dark | ✓ light, dark | ✓ light, dark | ✓ light, dark |
+| `home` | `/home` | ✓ light, dark | ✓ light, dark | ✓ light, dark | ✓ light, dark |
+| `more` | `/more` | ✓ light, dark | ✓ light, dark | ✓ light, dark | ✓ light, dark |
+| `notifications` | `/notifications` | ✓ light, dark | ✓ light, dark | ✓ light, dark | ✓ light, dark |
+| `profile` | `/profile` | ✓ light, dark | ✓ light, dark | ✓ light, dark | ✓ light, dark |
+| `resident` | `/tenants/cmwp8qtsw001hbh93af4legy9` | ✓ light, dark | ✓ light, dark | ✓ light, dark | ✓ light, dark |
+| `roster` | `/roster` | ✓ light, dark | ✓ light, dark | ✓ light, dark | ✓ light, dark |
+| `roster-activity` | `/roster/activity` | ✓ light, dark | ✓ light, dark | ✓ light, dark | ✓ light, dark |
+| `roster-applicants` | `/roster/applicants` | ✓ light, dark | ✓ light, dark | ✓ light, dark | ✓ light, dark |
+| `roster-attendance` | `/roster/attendance` | ✓ light, dark | ✓ light, dark | ✓ light, dark | ✓ light, dark |
+| `roster-checklist` | `/roster/checklist` | ✓ light, dark | ✓ light, dark | ✓ light, dark | ✓ light, dark |
+| `roster-moves` | `/roster/moves` | ✓ light, dark | ✓ light, dark | ✓ light, dark | ✓ light, dark |
+| `roster-overview` | `/roster/overview` | ✓ light, dark | ✓ light, dark | ✓ light, dark | ✓ light, dark |
+| `roster-review` | `/roster/review` | ✓ light, dark | ✓ light, dark | ✓ light, dark | ✓ light, dark |
+| `roster-units` | `/roster/units` | ✓ light, dark | ✓ light, dark | ✓ light, dark | ✓ light, dark |
+
+### Signing in and the public pages
+
+| Screen (file name) | Address | Computer | iPad wide | iPad tall | Phone |
+|---|---|---|---|---|---|
+| `connect-claude` | `/connect/claude` | ✓ light, dark | ✓ light, dark | ✓ light, dark | ✓ light, dark |
+| `public-form` | `/p/glass-test-public` | ✓ light, dark | ✓ light, dark | ✓ light, dark | ✓ light, dark |
+| `shared-form` | `/s/ds-rTkwqHHW3pGk_7apCzo4V` | ✓ light, dark | ✓ light, dark | ✓ light, dark | ✓ light, dark |
+| `signin` | `/signin` | ✓ light, dark | ✓ light, dark | ✓ light, dark | ✓ light, dark |
+| `welcome` | `/welcome` | ✓ light, dark | ✓ light, dark | ✓ light, dark | ✓ light, dark |
+
+### Basic forms (form builder)
+
+| Screen (file name) | Address | Computer | iPad wide | iPad tall | Phone |
+|---|---|---|---|---|---|
+| `f-content-submission` | `/f/content-submission` | ✓ light, dark | ✓ light, dark | ✓ light, dark | ✓ light, dark |
+| `f-content-submission-entries` | `/f/content-submission/entries` | ✓ light, dark | ✓ light, dark | ✓ light, dark | ✓ light, dark |
+| `f-employee-onboarding` | `/f/employee-onboarding` | ✓ light, dark | ✓ light, dark | ✓ light, dark | ✓ light, dark |
+| `f-employee-onboarding-entries` | `/f/employee-onboarding/entries` | ✓ light, dark | ✓ light, dark | ✓ light, dark | ✓ light, dark |
+| `f-employee-separation` | `/f/employee-separation` | ✓ light, dark | ✓ light, dark | ✓ light, dark | ✓ light, dark |
+| `f-employee-separation-entries` | `/f/employee-separation/entries` | ✓ light, dark | ✓ light, dark | ✓ light, dark | ✓ light, dark |
+| `f-employee-transfer` | `/f/employee-transfer` | ✓ light, dark | ✓ light, dark | ✓ light, dark | ✓ light, dark |
+| `f-employee-transfer-entries` | `/f/employee-transfer/entries` | ✓ light, dark | ✓ light, dark | ✓ light, dark | ✓ light, dark |
+| `f-glass-test-link` | `/f/glass-test-link` | ✓ light, dark | ✓ light, dark | ✓ light, dark | ✓ light, dark |
+| `f-glass-test-link-entries` | `/f/glass-test-link/entries` | ✓ light, dark | ✓ light, dark | ✓ light, dark | ✓ light, dark |
+| `f-glass-test-link-notifications` | `/f/glass-test-link/notifications` | ✓ light, dark | – | – | – |
+| `f-glass-test-link-preview` | `/f/glass-test-link/preview` | ✓ light, dark | – | – | – |
+| `f-glass-test-link-share` | `/f/glass-test-link/share` | ✓ light, dark | ✓ light, dark | ✓ light, dark | ✓ light, dark |
+| `f-glass-test-public` | `/f/glass-test-public` | ✓ light, dark | ✓ light, dark | ✓ light, dark | ✓ light, dark |
+| `f-glass-test-public-entries` | `/f/glass-test-public/entries` | ✓ light, dark | ✓ light, dark | ✓ light, dark | ✓ light, dark |
+| `f-high-acuity-case-conference` | `/f/high-acuity-case-conference` | ✓ light, dark | ✓ light, dark | ✓ light, dark | ✓ light, dark |
+| `f-high-acuity-case-conference-entries` | `/f/high-acuity-case-conference/entries` | ✓ light, dark | ✓ light, dark | ✓ light, dark | ✓ light, dark |
+| `f-laundry-assistance-log` | `/f/laundry-assistance-log` | ✓ light, dark | ✓ light, dark | ✓ light, dark | ✓ light, dark |
+| `f-laundry-assistance-log-entries` | `/f/laundry-assistance-log/entries` | ✓ light, dark | ✓ light, dark | ✓ light, dark | ✓ light, dark |
+| `f-rent-collection` | `/f/rent-collection` | ✓ light, dark | ✓ light, dark | ✓ light, dark | ✓ light, dark |
+| `f-rent-collection-entries` | `/f/rent-collection/entries` | ✓ light, dark | ✓ light, dark | ✓ light, dark | ✓ light, dark |
+| `f-unit-inspection` | `/f/unit-inspection` | ✓ light, dark | ✓ light, dark | ✓ light, dark | ✓ light, dark |
+| `f-unit-inspection-entries` | `/f/unit-inspection/entries` | ✓ light, dark | ✓ light, dark | ✓ light, dark | ✓ light, dark |
+
+### Code forms
+
+| Screen (file name) | Address | Computer | iPad wide | iPad tall | Phone |
+|---|---|---|---|---|---|
+| `app-content-release-sign` | `/apps/content-release/sign` | ✓ light, dark | ✓ light, dark | ✓ light, dark | ✓ light, dark |
+| `app-content-release-status` | `/apps/content-release/status` | ✓ light, dark | ✓ light, dark | ✓ light, dark | ✓ light, dark |
+| `app-encounters-entries` | `/apps/encounters/entries` | ✓ light, dark | ✓ light, dark | ✓ light, dark | ✓ light, dark |
+| `app-encounters-record` | `/apps/encounters/record` | ✓ light, dark | ✓ light, dark | ✓ light, dark | ✓ light, dark |
+| `app-encounters-reports` | `/apps/encounters/reports` | ✓ light, dark | ✓ light, dark | ✓ light, dark | ✓ light, dark |
+| `app-encounters-settings` | `/apps/encounters/settings` | ✓ light, dark | ✓ light, dark | ✓ light, dark | ✓ light, dark |
+| `app-events-meeting` | `/apps/events/meeting` | ✓ light, dark | ✓ light, dark | ✓ light, dark | ✓ light, dark |
+| `app-events-new` | `/apps/events/new` | ✓ light, dark | ✓ light, dark | ✓ light, dark | ✓ light, dark |
+| `app-events-overview` | `/apps/events/overview` | ✓ light, dark | ✓ light, dark | ✓ light, dark | ✓ light, dark |
+| `app-events-settings` | `/apps/events/settings` | ✓ light, dark | ✓ light, dark | ✓ light, dark | ✓ light, dark |
+| `app-hot-foods-entries` | `/apps/hot-foods/entries` | ✓ light, dark | ✓ light, dark | ✓ light, dark | ✓ light, dark |
+| `app-hot-foods-record` | `/apps/hot-foods/record` | ✓ light, dark | ✓ light, dark | ✓ light, dark | ✓ light, dark |
+| `app-hot-foods-reports` | `/apps/hot-foods/reports` | ✓ light, dark | ✓ light, dark | ✓ light, dark | ✓ light, dark |
+| `app-hot-foods-settings` | `/apps/hot-foods/settings` | ✓ light, dark | ✓ light, dark | ✓ light, dark | ✓ light, dark |
+| `app-incentives-entries` | `/apps/incentives/entries` | ✓ light, dark | ✓ light, dark | ✓ light, dark | ✓ light, dark |
+| `app-incentives-record` | `/apps/incentives/record` | ✓ light, dark | ✓ light, dark | ✓ light, dark | ✓ light, dark |
+| `app-incentives-reports` | `/apps/incentives/reports` | ✓ light, dark | ✓ light, dark | ✓ light, dark | ✓ light, dark |
+| `app-inventory-reporting-entries` | `/apps/inventory-reporting/entries` | ✓ light, dark | ✓ light, dark | ✓ light, dark | ✓ light, dark |
+| `app-inventory-reporting-form` | `/apps/inventory-reporting/form` | ✓ light, dark | ✓ light, dark | ✓ light, dark | ✓ light, dark |
+| `app-metrocard-pickup-entries` | `/apps/metrocard-pickup/entries` | ✓ light, dark | ✓ light, dark | ✓ light, dark | ✓ light, dark |
+| `app-metrocard-pickup-form` | `/apps/metrocard-pickup/form` | ✓ light, dark | ✓ light, dark | ✓ light, dark | ✓ light, dark |
+| `app-metrocard-report-entries` | `/apps/metrocard-report/entries` | ✓ light, dark | ✓ light, dark | ✓ light, dark | ✓ light, dark |
+| `app-metrocard-report-form` | `/apps/metrocard-report/form` | ✓ light, dark | ✓ light, dark | ✓ light, dark | ✓ light, dark |
+| `app-pantry-form-entries` | `/apps/pantry-form/entries` | ✓ light, dark | ✓ light, dark | ✓ light, dark | ✓ light, dark |
+| `app-pantry-form-form` | `/apps/pantry-form/form` | ✓ light, dark | ✓ light, dark | ✓ light, dark | ✓ light, dark |
+| `app-petty-cash-dashboard` | `/apps/petty-cash/dashboard` | ✓ light, dark | ✓ light, dark | ✓ light, dark | ✓ light, dark |
+| `app-petty-cash-file` | `/apps/petty-cash/file` | ✓ light, dark | ✓ light, dark | ✓ light, dark | ✓ light, dark |
+| `app-petty-cash-funds` | `/apps/petty-cash/funds` | ✓ light, dark | ✓ light, dark | ✓ light, dark | ✓ light, dark |
+| `app-petty-cash-pickups` | `/apps/petty-cash/pickups` | ✓ light, dark | ✓ light, dark | ✓ light, dark | ✓ light, dark |
+| `app-petty-cash-settings` | `/apps/petty-cash/settings` | ✓ light, dark | ✓ light, dark | ✓ light, dark | ✓ light, dark |
+| `app-petty-cash-sign` | `/apps/petty-cash/sign` | ✓ light, dark | ✓ light, dark | ✓ light, dark | ✓ light, dark |
+| `app-petty-cash-spending` | `/apps/petty-cash/spending` | ✓ light, dark | ✓ light, dark | ✓ light, dark | ✓ light, dark |
+| `app-shelter-incidents-incidents` | `/apps/shelter-incidents/incidents` | ✓ light, dark | ✓ light, dark | ✓ light, dark | ✓ light, dark |
+| `app-shelter-incidents-report` | `/apps/shelter-incidents/report` | ✓ light, dark | ✓ light, dark | ✓ light, dark | ✓ light, dark |
+| `app-shelter-incidents-reports` | `/apps/shelter-incidents/reports` | ✓ light, dark | ✓ light, dark | ✓ light, dark | ✓ light, dark |
+| `app-shelter-incidents-settings` | `/apps/shelter-incidents/settings` | ✓ light, dark | ✓ light, dark | ✓ light, dark | ✓ light, dark |
+| `app-supportive-incidents-incidents` | `/apps/supportive-incidents/incidents` | ✓ light, dark | ✓ light, dark | ✓ light, dark | ✓ light, dark |
+| `app-supportive-incidents-report` | `/apps/supportive-incidents/report` | ✓ light, dark | ✓ light, dark | ✓ light, dark | ✓ light, dark |
+| `app-supportive-incidents-reports` | `/apps/supportive-incidents/reports` | ✓ light, dark | ✓ light, dark | ✓ light, dark | ✓ light, dark |
+| `app-supportive-incidents-settings` | `/apps/supportive-incidents/settings` | ✓ light, dark | ✓ light, dark | ✓ light, dark | ✓ light, dark |
+| `app-wellness-assessments-assessments` | `/apps/wellness-assessments/assessments` | ✓ light, dark | ✓ light, dark | ✓ light, dark | ✓ light, dark |
+| `app-wellness-assessments-new` | `/apps/wellness-assessments/new` | ✓ light, dark | ✓ light, dark | ✓ light, dark | ✓ light, dark |
+| `app-wellness-assessments-reports` | `/apps/wellness-assessments/reports` | ✓ light, dark | ✓ light, dark | ✓ light, dark | ✓ light, dark |
+| `app-wellness-assessments-settings` | `/apps/wellness-assessments/settings` | ✓ light, dark | ✓ light, dark | ✓ light, dark | ✓ light, dark |
+
+### Admin
+
+| Screen (file name) | Address | Computer | iPad wide | iPad tall | Phone |
+|---|---|---|---|---|---|
+| `admin` | `/admin` | ✓ light, dark | – | – | – |
+| `admin-ai` | `/admin/ai` | ✓ light, dark | – | – | – |
+| `admin-api-keys` | `/admin/api-keys` | ✓ light, dark | – | – | – |
+| `admin-app-editor-hot-foods` | `/admin/apps/cmwp8uwaw008gie204dpufaun` | ✓ light, dark | – | – | – |
+| `admin-apps` | `/admin/apps` | ✓ light, dark | – | – | – |
+| `admin-builder` | `/admin/builder` | ✓ light, dark | – | – | – |
+| `admin-builder-editor` | `/admin/builder/cmx6mnbve00yat82zx94re8de` | ✓ light, dark | – | – | – |
+| `admin-devlog` | `/admin/devlog` | ✓ light, dark | – | – | – |
+| `admin-external-forms` | `/admin/external-forms` | ✓ light, dark | – | – | – |
+| `admin-forms` | `/admin/forms` | ✓ light, dark | – | – | – |
+| `admin-groups` | `/admin/groups` | ✓ light, dark | – | – | – |
+| `admin-import` | `/admin/import` | ✓ light, dark | – | – | – |
+| `admin-notifications` | `/admin/notifications` | ✓ light, dark | – | – | – |
+| `admin-notifications-look` | `/admin/notifications/look` | ✓ light, dark | – | – | – |
+| `admin-notifications-sent` | `/admin/notifications/sent` | ✓ light, dark | – | – | – |
+| `admin-notifications-system` | `/admin/notifications/system` | ✓ light, dark | – | – | – |
+| `admin-notifications-templates` | `/admin/notifications/templates` | ✓ light, dark | – | – | – |
+| `admin-notifications-types` | `/admin/notifications/types` | ✓ light, dark | – | – | – |
+| `admin-people` | `/admin/people` | ✓ light, dark | ✓ light, dark | ✓ light, dark | ✓ light, dark |
+| `admin-person-records` | `/admin/people/cmwp8qtnl0002bh9379piy4u0/records` | ✓ light, dark | ✓ light, dark | ✓ light, dark | ✓ light, dark |
+| `admin-routing-form` | `/admin/notifications/forms/cmx6mnbve00yat82zx94re8de` | ✓ light, dark | – | – | – |
+| `admin-settings` | `/admin/settings` | ✓ light, dark | – | – | – |
+| `admin-sign-in` | `/admin/sign-in` | ✓ light, dark | – | – | – |
+| `admin-sites` | `/admin/sites` | ✓ light, dark | – | – | – |
+| `admin-webhooks` | `/admin/webhooks` | ✓ light, dark | – | – | – |
+| `admin-wordpress` | `/admin/wordpress` | ✓ light, dark | – | – | – |
+
+### Click-throughs (the tools fill each form in and send it)
+
+`flow-<form>-<n>-<step>.jpg` in each set's folder is a picture of each step; `x-<state>.jpg` are popups, menus and status states.
+
+**Code forms, filled in and sent through their own pages**
+
+| Flow | Computer light | Computer dark | iPad wide light | iPad wide dark | iPad tall light | iPad tall dark | Phone light | Phone dark |
+|---|---|---|---|---|---|---|---|---|
+| content-release | ✓ 5 steps | ✓ 5 steps | ✓ 5 steps | ✓ 5 steps | ✓ 5 steps | ✓ 5 steps | ✓ 5 steps | ✓ 5 steps |
+| encounters | ✓ 7 steps | ✓ 7 steps | ✓ 7 steps | ✓ 7 steps | ✓ 7 steps | ✓ 7 steps | ✓ 7 steps | ✓ 7 steps |
+| events | ✓ 9 steps | ✓ 9 steps | ✓ 9 steps | ✓ 9 steps | ✓ 9 steps | ✓ 9 steps | ✓ 9 steps | ✓ 9 steps |
+| hot-foods | ✓ 8 steps | ✓ 8 steps | ✓ 8 steps | ✓ 8 steps | ✓ 8 steps | ✓ 8 steps | ✓ 8 steps | ✓ 8 steps |
+| incentives | ✓ 4 steps | ✓ 4 steps | ✓ 4 steps | ✓ 4 steps | ✓ 4 steps | ✓ 4 steps | ✓ 4 steps | ✓ 4 steps |
+| petty-cash | stopped | stopped | stopped | stopped | stopped | stopped | stopped | stopped |
+| shelter-incidents | ✓ 9 steps | ✓ 9 steps | ✓ 9 steps | ✓ 9 steps | ✓ 9 steps | ✓ 9 steps | ✓ 9 steps | ✓ 9 steps |
+| supportive-incidents | ✓ 8 steps | ✓ 8 steps | ✓ 8 steps | ✓ 8 steps | ✓ 8 steps | ✓ 8 steps | ✓ 8 steps | ✓ 8 steps |
+| wellness-assessments | ✓ 6 steps | ✓ 6 steps | ✓ 6 steps | ✓ 6 steps | ✓ 6 steps | ✓ 6 steps | ✓ 6 steps | ✓ 6 steps |
+
+**Site states and a basic form**
+
+| Flow | Computer light | Computer dark | iPad wide light | iPad wide dark | iPad tall light | iPad tall dark | Phone light | Phone dark |
+|---|---|---|---|---|---|---|---|---|
+| customize | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | n/a | n/a |
+| dialogs | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ |
+| focus | ✓ | ✓ | n/a | n/a | n/a | n/a | n/a | n/a |
+| launcher | n/a | n/a | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ |
+| laundry | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ |
+| offline | n/a | n/a | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ |
+| palette | ✓ | ✓ | n/a | n/a | n/a | n/a | n/a | n/a |
+| public | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ |
+| sidebar | ✓ | ✓ | n/a | n/a | n/a | n/a | n/a | n/a |
+| status | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ |
+| toast | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ |
+| tour | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ |
 
 ## Review passes
 
@@ -97,14 +284,14 @@ Six independent reviewers went through the screenshots against the concept pictu
 
 | Pass | Set | Findings | Outcome |
 |---|---|---|---|
-| 1 | Computer, light: everyday screens, Roster, Admin | 5 broken, 17 off-design, 9 polish | fixed, except the items under "Decisions" and "Known gaps" |
-| 2 | Computer, light: every form and click-through | 3 broken, 27 off-design, 12 polish | fixed where the site's stylesheet can reach; per-form items are under "Proposals" |
-| 4 | iPad, light (both ways up) | 3 broken, 12 off-design, 11 polish | fixed |
-| 5 | Phone, light | 4 broken, 13 off-design, 12 polish | fixed |
-| 6 | Dark mode: computer and iPad on its side | 0 broken, 12 off-design, 9 polish | fixed |
-| 7 | Dark mode: phone and iPad upright | 4 broken, 18 off-design, 12 polish | fixed |
+| 1 | Computer, light: everyday screens, Roster, Admin | 5 broken, 21 off-design, 17 polish | fixed, except the items under "Decisions" and "Known gaps" |
+| 2 | Computer, light: every form and click-through | 3 broken, 27 off-design, 13 polish | fixed where the site's stylesheet can reach; per-form items are under "Proposals" |
+| 4 | iPad, light (both ways up) | 3 broken, 13 off-design, 11 polish | fixed, except the items under "Known gaps" and "Proposals" |
+| 5 | Phone, light | 4 broken, 15 off-design, 12 polish | fixed, with the same exceptions |
+| 6 | Dark mode: computer and iPad on its side | 0 broken, 12 off-design, 11 polish | fixed, with the same exceptions |
+| 7 | Dark mode: phone and iPad upright | 4 broken, 20 off-design, 12 polish | fixed, with the same exceptions |
 
-(Pass 3 was the dark-mode pass that was cut short when usage ran out; passes 6 and 7 replaced it.)
+(Pass 3 was the dark-mode pass that was cut short when usage ran out; passes 6 and 7 replaced it.) The fixes that followed passes 4 to 7 were checked by me in the final pictures and in the browser, not by a second round of reviewers.
 
 The problems worth knowing about, all fixed:
 
@@ -117,7 +304,7 @@ The problems worth knowing about, all fixed:
 
 ## Known gaps
 
-- **Click-through tools at phone and iPad sizes.** {{FLOWGAPS}}
+- **Petty Cash's guided report.** The tool's Petty Cash run did not reach the end in the final pass: on a computer and a phone it got eight steps in and stopped at a question whose wording depends on the site's figures; on an iPad it didn't find a report to start. Earlier in the day it ran all 13 steps on a computer, before the last changes. Every Petty Cash screen is in the pictures at all sizes, but its guided report has not been proven end to end on an iPad or a phone. (The other forms first stopped at phone and iPad sizes too. That was the tool pressing Save before the button was ready, and not knowing the phone shows a dropdown for the kind of event; with the tool fixed they all pass.)
 - **Code forms differ from each other inside.** Each was built separately, so step lists, signature boxes, entry lists and choice buttons are not the same design from form to form. The shared stylesheet brings colours, type, corners, bars, tabs and switches into line, but not their layouts. See Proposals 1.
 - **Event Requests on an iPad upright:** the Cancel / Next bar sits about 75px above the foot of its sheet. That is the form's own layout.
 - **A code form with little on its page** (the four forms that link to the old forms site, an empty entries list) shows a tall, mostly empty glass sheet on an iPad.
@@ -155,7 +342,7 @@ Calls I made without asking, each with the reason. Say which you want changed.
 17. **Charts keep their colours** rather than moving to navy / teal / green only. The current set was checked for telling series apart, including for colour-blind readers.
 18. **Blur is used sparingly on phones and iPads:** the dock, popups and a form's foot bar are blurred; cards are clear without blur, so long lists stay smooth on an older iPad.
 19. **Dark mode's signature box is shown inverted** (dark field, pale ink) while the saved picture stays dark ink on white.
-20. **Dark mode was made lighter and clearer after review:** stronger colour pools, clearer cards, a brighter lit edge.
+20. **Dark mode was made lighter and clearer after review:** stronger colour pools, clearer cards, a brighter lit edge, and paler grey text so it holds its contrast on the field.
 21. **Phone screens under Roster and Caseload have no page title above the tabs**, as before. The concept has one; it costs a row.
 22. **Small non-design tidy-ups that came with the layout work:** a site's entity name is hidden in Admin → Sites when it only repeats the site's name; in a narrow month view the event's time is dropped from the cell (it is in the day list and the tooltip); the dev-only "N" badge moved to the bottom right.
 

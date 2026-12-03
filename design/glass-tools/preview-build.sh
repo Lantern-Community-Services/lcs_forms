@@ -4,6 +4,9 @@
 # backend. Screenshots run several times faster against it than against `next dev`.
 #   bash design/glass-tools/preview-build.sh          build and (re)start
 set -e
+# robocopy and taskkill take their switches as //X here; with path conversion switched off they would get
+# them unchanged and fail silently, leaving the copy stale.
+unset MSYS_NO_PATHCONV
 SRC="/c/Users/CollinFalkowski/Desktop/LCS_Forms-styles/frontend"
 DST="$LOCALAPPDATA/glass-build/frontend"
 DSTU="$(cygpath -u "$DST")"
@@ -11,7 +14,7 @@ mkdir -p "$DSTU"
 # Stop the old preview server (whatever listens on 5235).
 PID=$(netstat -ano | grep -E ":5235\s" | grep LISTENING | awk '{print $5}' | head -1)
 [ -n "$PID" ] && taskkill //PID "$PID" //T //F >/dev/null 2>&1 || true
-robocopy "$(cygpath -w "$SRC")" "$DST" //MIR //XD node_modules .next //NFL //NDL //NJH //NJS //NP >/dev/null || true
+robocopy "$(cygpath -w "$SRC")" "$DST" //MIR //XD node_modules .next //NFL //NDL //NJH //NJS //NP >/dev/null || [ $? -lt 8 ]
 [ -e "$DSTU/node_modules" ] || cmd //c mklink //J "$(cygpath -w "$DSTU/node_modules")" "$(cygpath -w "$SRC/node_modules")" >/dev/null
 cd "$DSTU"
 export BACKEND_URL=http://localhost:4233
