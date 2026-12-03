@@ -103,15 +103,22 @@ export function Dock({ device, launcherOpen, onToggleLauncher, onCloseLauncher }
       // floats on top of it: the band goes clear, so there's no edge between the
       // dimmed page and a white strip.
       className={cn(
-        "relative flex flex-none justify-center px-3 pb-safe-bottom pt-2",
+        "relative flex-none px-3 pb-safe-bottom",
+        // An iPad's dock sits in the middle column, so the room either side of it is known: the statuses take the left of it.
+        phone ? "flex justify-center pt-2.5" : "grid grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)] items-center gap-x-2.5 pt-2",
         launcherOpen && "z-50"
       )}
     >
-      {/* The site's statuses ride the dock's top edge at its right end: over the last, faded sliver of the page, not over a control. */}
-      {!launcherOpen && !menuOpen && (
-        <div className="pointer-events-none absolute inset-x-3 -top-[18px] z-[46] flex justify-end [&>*]:pointer-events-auto">
-          <StatusPill placement={phone ? "dock-phone" : "dock-tablet"} />
-        </div>
+      {/* The site's statuses, bottom-left. A phone's dock fills the width, so there a slim pill rides the dock's top
+          edge at its left end: under a form's buttons, over the dock's rim, clear of the icons and their badges. */}
+      {phone ? (
+        !launcherOpen && !menuOpen && (
+          <div className="pointer-events-none absolute inset-x-3 -top-[9px] z-[46] flex justify-start [&>*]:pointer-events-auto">
+            <StatusPill placement="dock-phone" />
+          </div>
+        )
+      ) : (
+        <div className="status-slot relative z-[46]">{!launcherOpen && !menuOpen && <StatusPill placement="dock-tablet" />}</div>
       )}
       {menuOpen && <AccountMenu phone={phone} onClose={() => setMenuOpen(false)} />}
       {phone ? (
@@ -128,7 +135,7 @@ export function Dock({ device, launcherOpen, onToggleLauncher, onCloseLauncher }
           {account}
         </div>
       ) : (
-        <div data-ui="dock-bar chrome" className="glass-chrome relative z-[45] flex items-center gap-1 rounded-sheet p-1.5">
+        <div data-ui="dock-bar chrome" className="glass-chrome relative z-[45] col-start-2 flex items-center gap-1 rounded-sheet p-1.5">
           {home}
           {rosterItem}
           {caseloadItem}

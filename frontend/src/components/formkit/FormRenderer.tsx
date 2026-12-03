@@ -576,7 +576,9 @@ function FieldControl(props: FieldProps & { inputId: string }) {
       const parts = (f.type === "name" ? f.nameParts ?? DEFAULT_NAME_PARTS : f.addressParts ?? DEFAULT_ADDRESS_PARTS) as string[];
       const labels = (f.type === "name" ? NAME_PARTS : ADDRESS_PARTS) as Record<string, string>;
       const o = (value && typeof value === "object" ? value : {}) as Record<string, string>;
-      const span = (p: string) => (f.type === "name" ? (p === "prefix" || p === "suffix" ? "sm:col-span-2" : "sm:col-span-4") : p === "line1" || p === "line2" ? "sm:col-span-12" : p === "city" ? "sm:col-span-5" : p === "state" ? "sm:col-span-3" : "sm:col-span-4");
+      // First and last on their own share the row, so the pair ends where the fields under it do.
+      const pair = f.type === "name" && parts.length <= 2 && parts.every((p) => p !== "prefix" && p !== "suffix");
+      const span = (p: string) => (f.type === "name" ? (pair ? (parts.length === 1 ? "sm:col-span-12" : "sm:col-span-6") : p === "prefix" || p === "suffix" ? "sm:col-span-2" : "sm:col-span-4") : p === "line1" || p === "line2" ? "sm:col-span-12" : p === "city" ? "sm:col-span-5" : p === "state" ? "sm:col-span-3" : "sm:col-span-4");
       return (
         <div className="grid grid-cols-1 gap-2 sm:grid-cols-12">
           {parts.map((p) => (
@@ -631,7 +633,7 @@ function FieldControl(props: FieldProps & { inputId: string }) {
     case "repeater":
       return <Repeater {...props} />;
     case "calculation":
-      return <div className="tabular min-h-[40px] rounded-input border border-dashed border-hairline bg-subtle px-3 py-2 text-body-lg font-bold text-ink">{formatValue(f, value) || "—"}</div>;
+      return <div className="tabular min-h-[40px] rounded-input border border-dashed border-strongline bg-subtle px-3 py-2 text-body-lg font-bold text-ink">{formatValue(f, value) || "—"}</div>;
     case "site":
       return <SiteSelect inputId={inputId} value={text} onChange={onChange} disabled={disabled} slug={props.slug} />;
     case "resident": {
@@ -1028,7 +1030,7 @@ function ResidentPicker({ siteCode, highAcuityOnly, value, onChange, disabled, n
       </div>
     );
   }
-  if (!siteCode) return <p className="rounded-input border border-dashed border-hairline px-3 py-2.5 text-label text-muted">{needsSite}</p>;
+  if (!siteCode) return <p className="rounded-input border border-dashed border-strongline px-3 py-2.5 text-label text-muted">{needsSite}</p>;
   const needle = q.trim().toLowerCase();
   const people = (data?.items ?? []).filter((t) => t.movedIn !== false).filter((t) => !highAcuityOnly || t.highAcuity).filter((t) => !needle || t.displayName.toLowerCase().includes(needle) || `${t.firstName} ${t.lastName}`.toLowerCase().includes(needle) || (t.unit ?? "").toLowerCase().includes(needle) || (t.formerNames ?? []).some((n) => n.toLowerCase().includes(needle)));
   return (

@@ -124,6 +124,8 @@ export interface OfflineStatus {
   tone: "red" | "amber" | "blue" | "green";
   /** A word or two, for the pill. */
   short: string;
+  /** The least it can say where the pill is squeezed (the count on its own). */
+  tiny?: string;
   title: string;
   detail: string | null;
   progress: number | null;
@@ -151,6 +153,7 @@ export function offlineStatus({ conn, box, snap, celebrate, downloading, ready }
       kind: "downloading",
       tone: "blue",
       short: `Saving ${snap.fresh}/${snap.total}`,
+      tiny: `${snap.fresh}/${snap.total}`,
       title: `Saving for offline use · ${snap.fresh} of ${snap.total}`,
       detail: snap.current ? `Now: ${snap.current}. Forms work without a connection once this is done.` : "Forms work without a connection once this is done.",
       progress: snap.total ? Math.round((snap.fresh / snap.total) * 100) : null,

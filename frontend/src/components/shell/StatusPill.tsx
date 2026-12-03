@@ -20,12 +20,16 @@ import { useViewAsStatus } from "./ViewAs";
  * the actions. The two actions that must never be more than one tap away, Stop
  * viewing and Show the dock, sit on the pill itself.
  *
- * Where it sits depends on the device, so it never covers a control:
+ * Where it sits depends on the device, so it never covers a control. It is the
+ * bottom-left corner everywhere there is one:
  * - a computer: at the foot of the sidebar (above your name);
- * - an iPad: in the dock's band, to the right of the dock;
- * - a phone: riding the top edge of the dock, at its right end;
- * - when there is no sidebar or dock (locked to a form, or a form has the whole
- *   screen): floating at the top of the screen.
+ * - an iPad: in the dock's band, left of the dock and level with it, so it is
+ *   over no part of the page. Squeezed (portrait, or many pinned forms) it says
+ *   less; with no room left it rides the dock's top edge like a phone's;
+ * - a phone: a slim pill riding the top edge of the dock at its left end, below
+ *   a form's buttons and above the dock's icons (the right end has the badges);
+ * - when there is no sidebar or dock (locked to a form, a form with the whole
+ *   screen, the keyboard up): floating at the top of the screen.
  */
 
 type OfflineState = ReturnType<typeof useOfflineBarVisible>;
@@ -50,6 +54,8 @@ interface Item {
   icon: ReactNode;
   /** A word or two, on the pill. */
   short: string;
+  /** What's left of it where the pill is squeezed. */
+  tiny?: string;
   /** How far along, 0–100, drawn as a ring instead of the icon. */
   progress?: number | null;
   /** Shown even where the pill keeps quiet (a form that has the whole screen): something is wrong, or there's a way out to offer. */
@@ -98,6 +104,7 @@ function useItems(openSaved: () => void, urgentOnly: boolean): { items: Item[]; 
     tone: off.tone,
     icon: off.kind === "failed" ? <AlertTriangle className="h-4 w-4" /> : off.kind === "offline" ? <CloudOff className="h-4 w-4" /> : off.kind === "uploading" ? <Loader2 className="h-4 w-4 animate-spin motion-reduce:animate-none" /> : off.kind === "downloading" ? <CloudDownload className="h-4 w-4" /> : <CheckCircle2 className="h-4 w-4" />,
     short: off.short,
+    tiny: off.tiny,
     progress: off.progress,
     title: off.title,
     body: off.detail,
@@ -158,9 +165,21 @@ function useItems(openSaved: () => void, urgentOnly: boolean): { items: Item[]; 
 export type StatusPlacement = "sidebar" | "sidebar-collapsed" | "dock-phone" | "dock-tablet" | "float";
 
 /** How many statuses get their words on the pill; the rest show as icons. */
-const WORDS: Record<StatusPlacement, number> = { sidebar: 2, "sidebar-collapsed": 0, "dock-phone": 1, "dock-tablet": 3, float: 2 };
+const WORDS: Record<StatusPlacement, number> = { sidebar: 2, "sidebar-collapsed": 0, "dock-phone": 1, "dock-tablet": 2, float: 2 };
 
-export function StatusPill({ placement, className, urgentOnly = false }: { placement: StatusPlacement; className?: string; /** Only what can't wait (offline, entries refused, acting as someone, locked): for a form that has the whole screen. */ urgentOnly?: boolean }) {
+export function StatusPill({
+  placement,
+  className,
+  urgentOnly = false,
+  reserve = false,
+}: {
+  placement: StatusPlacement;
+  className?: string;
+  /** Only what can't wait (offline, entries refused, acting as someone, locked): for a form that has the whole screen. */
+  urgentOnly?: boolean;
+  /** Tell the page how wide the pill is (--status-float-w), so a phone's title beside it stops short of it instead of running under. */
+  reserve?: boolean;
+}) {
   const [open, setOpen] = useState(false);
   const [pinned, setPinned] = useState(false);
   const [saved, setSaved] = useState(false);
@@ -182,7 +201,7 @@ export function StatusPill({ placement, className, urgentOnly = false }: { place
       const r = pillRef.current?.getBoundingClientRect();
       if (!r) return;
       const width = Math.min(340, window.innerWidth - 16);
-      const left = Math.max(8, Math.min(placement.startsWith("sidebar") ? r.left : r.right - width, window.innerWidth - width - 8));
+      const left = Math.max(8, Math.min(placement === "float" ? r.right - width : r.left, window.innerWidth - width - 8));
       setAt(placement === "float" ? { top: r.bottom + 8, left, width } : { bottom: window.innerHeight - r.top + 8, left, width });
     };
     place();
@@ -212,6 +231,38 @@ export function StatusPill({ placement, className, urgentOnly = false }: { place
   }, [open]);
   useEffect(() => () => window.clearTimeout(hover.current), []);
 
+  // How many statuses get their words. It starts at what the place allows and drops, last first, while any word is
+  // being cut short ("Viewing a… Tes…"): a whole status in words and the rest as icons reads better than two halves.
+  const keys = items.map((i) => i.key).join(",");
+  const [shown, setShown] = useState(WORDS[placement]);
+  useLayoutEffect(() => {
+    setShown(WORDS[placement]);
+    const again = () => setShown(WORDS[placement]);
+    window.addEventListener("resize", again);
+    return () => window.removeEventListener("resize", again);
+  }, [keys, placement]);
+  useLayoutEffect(() => {
+    const el = pillRef.current;
+    if (!el || shown <= 1) return;
+    const cut = [...el.querySelectorAll<HTMLElement>("[data-w]")].some((s) => s.offsetWidth > 0 && s.scrollWidth > s.clientWidth + 1);
+    if (cut) setShown((n) => n - 1);
+  });
+
+  // Floating beside a phone's title, the pill says how much room it takes.
+  useLayoutEffect(() => {
+    const el = pillRef.current;
+    if (!reserve || !el) return;
+    const root = document.documentElement;
+    const set = () => root.style.setProperty("--status-float-w", `${Math.ceil(el.offsetWidth) + 20}px`);
+    set();
+    const watch = new ResizeObserver(set);
+    watch.observe(el);
+    return () => {
+      watch.disconnect();
+      root.style.removeProperty("--status-float-w");
+    };
+  }, [reserve, keys]);
+
   const sheet = ctx && <OfflineSheet state={ctx.offline} open={saved} onOpenChange={setSaved} />;
   if (!items.length) return <>{sheet}{dialogs}</>;
 
@@ -229,7 +280,9 @@ export function StatusPill({ placement, className, urgentOnly = false }: { place
   };
 
   const top = items[0];
-  const words = WORDS[placement];
+  const words = Math.min(shown, WORDS[placement]);
+  // Squeezed, the pill keeps a count (12/39), or the first status's words when nothing on it needs the room more.
+  const hasQuick = items.some((i) => i.quick);
   const spoken = items.map((i) => i.title).join(". ");
 
   return (
@@ -260,7 +313,8 @@ export function StatusPill({ placement, className, urgentOnly = false }: { place
           {(placement === "sidebar-collapsed" ? items.slice(0, 1) : items).map((i, n) => (
             <span key={i.key} className={cn("flex min-w-0 items-center gap-1.5", TONE[i.tone].text)}>
               {i.progress != null ? <Ring value={i.progress} /> : i.icon}
-              {n < words && <span className="truncate text-ink">{i.short}</span>}
+              {n < words && <span data-w={!i.tiny && n === 0 && !hasQuick ? "keep" : "long"} className="truncate text-ink">{i.short}</span>}
+              {i.tiny && n < Math.max(1, words) && <span data-w="tiny" className="text-ink">{i.tiny}</span>}
             </span>
           ))}
           {placement === "sidebar-collapsed" && items.length > 1 && <span className="status-pill-count">{items.length}</span>}

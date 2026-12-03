@@ -267,7 +267,7 @@ export function RoundAction({
     >
       <span
         className={cn(
-          "flex items-center justify-center rounded-full border-2 bg-surface shadow-card transition-transform active:scale-95",
+          "flex items-center justify-center rounded-card border-2 bg-surface shadow-card transition-transform active:scale-95",
           size === "sm" ? "h-[52px] w-[52px]" : "h-16 w-16",
           tone === "red" && "border-status-redDot text-status-redText",
           tone === "green" && "border-status-greenDot text-status-greenText",

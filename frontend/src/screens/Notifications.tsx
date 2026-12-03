@@ -67,7 +67,7 @@ export function NotificationsPage() {
     });
 
   const filters = (
-    <div className="flex gap-1.5">
+    <div className="glass-tabs">
       <Chip active={filter === "all"} onClick={() => setFilterParam(null)}>All</Chip>
       <Chip active={filter === "unread"} onClick={() => setFilterParam("unread")}>Unread{unread ? ` · ${unread}` : ""}</Chip>
       <Chip active={filter === "urgent"} onClick={() => setFilterParam("urgent")}>Urgent{urgent ? ` · ${urgent}` : ""}</Chip>

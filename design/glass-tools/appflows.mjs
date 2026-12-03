@@ -21,7 +21,8 @@ const only = args.only ? args.only.split(",") : null;
 const USER = args.user ?? "cmwp8qtm90000bh933if2q4yb";
 const SITE = args.site ?? "Amber Hall";
 
-const browser = await launch({ port: Number(args.port ?? 9341), profile: resolve(process.env.LOCALAPPDATA ?? root, "glass-shoot-edge-profile-appflows") });
+const port = Number(args.port ?? 9341);
+const browser = await launch({ port, profile: resolve(process.env.LOCALAPPDATA ?? root, "glass-shoot-edge-profile-appflows-" + port) });
 const page = await openPage(browser, { base: BASE });
 await page.setDevice("desktop");
 await page.signIn(USER);
@@ -495,7 +496,7 @@ for (const device of devices) {
         }
       }
     }
-    writeFileSync(resolve(OUT, "appflows.json"), JSON.stringify(log, null, 1));
+    writeFileSync(resolve(OUT, args.log ?? "appflows.json"), JSON.stringify(log, null, 1));
   }
 }
 await browser.close();

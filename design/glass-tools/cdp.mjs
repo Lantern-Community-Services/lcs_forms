@@ -378,7 +378,7 @@ export async function openPage(browser, { base, signedOut = false }) {
         // A screen that scrolls a pane of its own inside <main>.
         for (const el of m.querySelectorAll('[class*="overflow"], [class*="scroll"]')) {
           const s = getComputedStyle(el);
-          if ((s.overflowY === "auto" || s.overflowY === "scroll") && el.scrollHeight - el.clientHeight > more && el.clientHeight > 200) more = el.scrollHeight - el.clientHeight;
+          if ((s.overflowY === "auto" || s.overflowY === "scroll") && s.maxHeight === "none" && el.scrollHeight - el.clientHeight > more && el.clientHeight > 200) more = el.scrollHeight - el.clientHeight;
         }
         return more;
       })()`);

@@ -128,6 +128,19 @@ html.dark [data-ui~="field"] { background-color: rgb(var(--glass-field)); }
   background-color: rgb(var(--glass-sel));
   box-shadow: var(--sh-raised);
 }
+/* Chips used as a view switch (All / Unread / Urgent) sit in the track as plain tabs. */
+html .glass-tabs > [data-ui="chip"] {
+  min-height: 34px;
+  border-color: transparent;
+  background-color: transparent;
+  font-weight: 600;
+  color: rgb(var(--c-muted));
+}
+html[data-device]:not([data-device="desktop"]) .glass-tabs > [data-ui="chip"] { min-height: 40px; }
+html .glass-tabs > [data-ui="chip"][aria-pressed="true"] {
+  background-color: rgb(var(--glass-sel));
+  color: rgb(var(--c-ink));
+}
 /* A filter that spans its row (On roster / Needs check-in / Removed): the tabs share the width. */
 .glass-tabs.glass-tabs-fill { width: 100%; }
 .glass-tabs.glass-tabs-fill > :is(a, button) { flex: 1 1 0; justify-content: center; }
@@ -185,6 +198,53 @@ html [role="tablist"][class*="bg-"] > [role="tab"][aria-selected="true"] {
   background-color: rgb(var(--glass-sel));
   color: rgb(var(--c-ink));
   box-shadow: var(--sh-raised);
+}
+
+/* Inside a code form (its frame), the forms' own view switches drawn the old
+   way get the same track and tile, so no form has to be rebuilt for it:
+   - a row of underlined tabs, or of pill tabs with a navy chosen one (Event
+     Requests' My requests / Upcoming / All / Past);
+   - a boxed switch with a navy chosen tile (Supportive incidents' All / Needs
+     review and Any priority / P1 / P2 / P3).
+   Answers inside a form (AM / PM, yes / no tiles) keep their navy chosen state:
+   that is the concept's, and an answer has to read more strongly than a view. */
+html[data-bp] [role="tablist"]:has(> [role="tab"]:is(.border-b-2, .rounded-pill)) {
+  width: max-content;
+  max-width: 100%;
+  margin-right: 0;
+  margin-left: 0;
+  gap: 2px;
+  padding: 3px;
+  overflow-x: auto;
+  scrollbar-width: none;
+  border-radius: calc(var(--r-input) + 3px);
+  background-color: rgb(var(--glass-hover));
+  box-shadow: inset 0 0 0 1px rgb(var(--glass-edge)), inset 0 0 0 1px rgb(var(--c-ink) / 0.05);
+}
+html[data-bp] [role="tablist"] > [role="tab"]:is(.border-b-2, .rounded-pill) {
+  min-height: 38px;
+  border-color: transparent;
+  border-bottom-width: 0;
+  border-radius: var(--r-input);
+  background-color: transparent;
+  color: rgb(var(--c-muted));
+}
+html[data-bp] [role="tablist"] > [role="tab"]:is(.border-b-2, .rounded-pill)[aria-selected="true"],
+html[data-bp] .p-\[3px\].rounded-input.border.bg-surface > button:is([aria-pressed="true"], [aria-checked="true"]) {
+  background-color: rgb(var(--glass-sel));
+  color: rgb(var(--c-ink));
+  box-shadow: var(--sh-raised);
+}
+html[data-bp] .p-\[3px\].rounded-input.border.bg-surface {
+  border-color: transparent;
+  background-color: rgb(var(--glass-hover));
+  box-shadow: inset 0 0 0 1px rgb(var(--glass-edge)), inset 0 0 0 1px rgb(var(--c-ink) / 0.05);
+}
+/* The count riding a chosen pill tab was drawn for a navy pill. */
+html[data-bp] [role="tablist"] > [role="tab"][aria-selected="true"] > .bg-white\/25,
+html[data-bp] .p-\[3px\].rounded-input.border.bg-surface > button > .bg-white\/20 {
+  background-color: rgb(var(--st-amber-bg));
+  color: rgb(var(--st-amber-text));
 }
 
 /* ── The page meets the dock ──────────────────────────────────────────────────
@@ -409,7 +469,9 @@ html input:is([type="checkbox"], [type="radio"]):not(.sr-only, .hidden, .opacity
 html input[type="checkbox"]:not(.sr-only, .hidden, .opacity-0, [hidden]) { border-radius: 4px; }
 html input[type="radio"]:not(.sr-only, .hidden, .opacity-0, [hidden]) { border-radius: 50%; }
 html.dark input:is([type="checkbox"], [type="radio"]):not(.sr-only, .hidden, .opacity-0, [hidden]) { background-color: rgb(var(--glass-field)); }
-html input:is([type="checkbox"], [type="radio"]):is(:checked, :indeterminate):not(.sr-only, .hidden, .opacity-0, [hidden]) {
+/* Not `:indeterminate` for radios: a radio in a group with nothing chosen yet matches it, and every empty choice would be drawn filled. */
+html input:is([type="checkbox"], [type="radio"]):checked:not(.sr-only, .hidden, .opacity-0, [hidden]),
+html input[type="checkbox"]:indeterminate:not(.sr-only, .hidden, .opacity-0, [hidden]) {
   border-color: rgb(var(--c-brand));
   background-color: rgb(var(--c-brand));
 }
@@ -444,11 +506,18 @@ html[data-device="desktop"] .glass-scrim {
   backdrop-filter: blur(5px);
 }
 
+/* People's colours in dark mode: full-strength discs glare on the dark glass, so
+   they are quieter there, with a faint edge so the navy default still shows. */
+.dark .avatar {
+  filter: saturate(0.72) brightness(0.94);
+  box-shadow: inset 0 0 0 1px rgb(255 255 255 / 0.16);
+}
+
 /* ── The status pill ──────────────────────────────────────────────────────────
    One small pill for the site's standing statuses (test site, saving for
    offline use, offline, viewing as someone, locked to a form): at the foot of
-   the sidebar, on the dock's top edge, or floating at the top when neither is
-   on screen (components/shell/StatusPill.tsx). It floats over the page and
+   the sidebar, beside the dock (iPad) or on its top edge (phone), or floating
+   at the top when neither is on screen (components/shell/StatusPill.tsx). It floats over the page and
    takes no room. Its colour is the most urgent status's. */
 .status-pill {
   position: relative;
@@ -520,6 +589,47 @@ html[data-device="desktop"] .glass-scrim {
   line-height: 1;
 }
 html:is([data-device="phone"], [data-device="tablet"]) .status-pill { min-height: 32px; font-size: var(--fs-caption); }
+/* What a squeezed pill still says (a count on its own) is hidden until it is squeezed. */
+.status-pill [data-w="tiny"] { display: none; }
+
+/* A phone: a slim pill on the dock's top edge. It fits the 26px between a form's
+   bottom buttons and the dock's icons, so it covers neither; the finger's target
+   reaches a little past it, mostly downwards over the dock's empty rim. */
+html[data-device] .status-pill[data-placement="dock-phone"] { min-height: 26px; }
+.status-pill[data-placement="dock-phone"] .status-pill-main { padding: 0 10px; gap: 8px; }
+.status-pill[data-placement="dock-phone"] :is(.status-pill-main, .status-pill-quick)::after { inset: -2px -2px -7px; }
+
+/* Floating at the top of a phone (locked to a form), it keeps to the right-hand
+   part of the title's row; what doesn't fit in words shows as icons. */
+html[data-device="phone"] .status-pill[data-placement="float"] { max-width: 62vw; }
+/* With the way back on it (Show dock, Stop), the icons say the rest: the form's title needs the room. */
+html[data-device="phone"] .status-pill[data-placement="float"]:has(.status-pill-quick) [data-w] { display: none; }
+
+/* An iPad: the room left of the dock (components/shell/Dock.tsx). With room, the
+   pill sits in it, level with the dock and over no part of the page. Squeezed
+   (portrait, or many pinned forms) it says less. With no room left it rides the
+   dock's top edge, like a phone's. */
+.status-slot {
+  container-type: inline-size;
+  display: flex;
+  min-width: 0;
+  align-self: stretch;
+  align-items: center;
+}
+@container (max-width: 250px) {
+  .status-slot .status-pill [data-w="long"] { display: none; }
+  .status-slot .status-pill [data-w="tiny"] { display: inline; }
+}
+@container (max-width: 104px) {
+  html[data-device] .status-slot .status-pill {
+    position: absolute;
+    top: -21px;
+    left: 0;
+    max-width: calc(100vw - 24px);
+    min-height: 28px;
+  }
+  .status-slot .status-pill :is(.status-pill-main, .status-pill-quick)::after { inset: -2px -2px -7px; }
+}
 .status-panel { animation: sheet-pop 160ms cubic-bezier(0.22, 1, 0.36, 1) both; }
 @media (prefers-reduced-motion: reduce) {
   .status-panel { animation: none; }

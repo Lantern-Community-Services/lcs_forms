@@ -31,7 +31,7 @@ await page.signIn(USER);
 console.log("form tutorials quieted:", await page.quietTours());
 
 const log = [];
-const logFile = resolve(OUT, "flows.json");
+const logFile = resolve(OUT, args.log ?? "flows.json");
 const tenants = await page.api("/tenants?status=active");
 const tenant = tenants.items?.find((t) => t.site?.code) ?? tenants.items?.[0];
 
@@ -131,6 +131,55 @@ const flows = {
     seen.push(await ring());
     await shot(p, dir, "x-focus-form");
     return seen.filter((x, i, all) => all.indexOf(x) === i).slice(0, 8).join(" | ");
+  },
+  // ── The status pill: opened, offline, viewing as someone, locked to a form ──
+  async status(p, dir) {
+    const pill = '[data-ui="status-pill"] .status-pill-main';
+    const out = [];
+    const call = (method, body) =>
+      p.eval(`(() => { const m = /(?:^|;\s*)lcs_csrf=([a-f0-9]{64})/.exec(document.cookie); return fetch("/api/auth/view-as", { method: ${JSON.stringify(method)}, headers: { "content-type": "application/json", ...(m ? { "X-CSRF-Token": m[1] } : {}) }${body ? `, body: JSON.stringify(${JSON.stringify(body)})` : ""} }).then((r) => r.status); })()`);
+    await p.route("/roster");
+    if (await p.click(pill, { optional: true })) {
+      await p.wait(500);
+      await shot(p, dir, "x-status-open");
+      await esc(p);
+    } else out.push("no pill");
+    // Offline: the pill turns amber and says so.
+    await p.offline(true);
+    await p.wait(1600);
+    await shot(p, dir, "x-status-offline");
+    if (await p.click(pill, { optional: true })) {
+      await p.wait(500);
+      await shot(p, dir, "x-status-offline-open");
+      await esc(p);
+    }
+    await p.offline(false);
+    await p.wait(1200);
+    // Viewing as someone (an admin's tool): the pill carries Stop.
+    const people = await p.api("/auth/view-as/people?q=a").catch(() => null);
+    const who = Array.isArray(people) ? people[0] : null;
+    if (who) {
+      out.push("view as → " + (await call("POST", { userId: who.id, act: false })));
+      await p.goto("/home", { settle: 900 });
+      await shot(p, dir, "x-status-viewing-as");
+      if (await p.click(pill, { optional: true })) {
+        await p.wait(500);
+        await shot(p, dir, "x-status-viewing-as-open");
+        await esc(p);
+      }
+      out.push("stop → " + (await call("DELETE")));
+      await p.goto("/home", { settle: 900 });
+    } else out.push("no one to view as");
+    // Locked to a form: no sidebar or dock, so the pill floats at the top with the way back on it.
+    await p.goto("/f/laundry-assistance-log", { settle: 900 });
+    if (await p.click('[aria-label^="Hide"]', { optional: true })) {
+      await p.wait(900);
+      await shot(p, dir, "x-status-locked");
+      (await p.click(".status-pill-quick", { optional: true })) || out.push("no Show button on the pill");
+      await p.wait(700);
+      await shot(p, dir, "x-status-unlocked");
+    } else out.push("no Hide link");
+    return out.join("; ") || "ok";
   },
   // ── Popups ───────────────────────────────────────────────────────────────
   async dialogs(p, dir, d) {

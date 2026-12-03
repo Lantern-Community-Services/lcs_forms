@@ -124,7 +124,7 @@ const all = await screens();
 const wanted = all.filter((s) => (!sets || sets.includes(s.set)) && (!only || only.test(s.name)));
 console.log(`${wanted.length} screens × ${devices.length} sizes × ${themes.length} themes`);
 
-const reportFile = resolve(OUT, "report.json");
+const reportFile = resolve(OUT, args.report ?? "report.json"); // --report: one file per run when several run side by side
 const report = existsSync(reportFile) ? JSON.parse(readFileSync(reportFile, "utf8")) : {};
 mkdirSync(OUT, { recursive: true });
 

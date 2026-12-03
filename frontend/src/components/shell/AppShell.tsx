@@ -185,7 +185,7 @@ export function AppShell() {
             style={{ top: "calc(var(--safe-top) + 8px)" }}
             className={cn("pointer-events-none absolute z-40 flex px-3 [&>*]:pointer-events-auto", lock && !appFocus ? "right-0 justify-end" : "inset-x-0 justify-center")}
           >
-            <StatusPill placement="float" urgentOnly={!lock} />
+            <StatusPill placement="float" urgentOnly={!lock} reserve={Boolean(lock) && !appFocus} />
           </div>
         )}
         {/* scrollbar-gutter keeps the scrollbar's space reserved even when the
@@ -326,7 +326,8 @@ export function PageHeader({
   if (inTabs && !subtitle && !actions && !help) return null;
   return (
     <div className={`mb-4 flex flex-wrap justify-between gap-3 md:mb-6 md:gap-4 ${inTabs ? "items-center" : "items-start"}`}>
-      <div className="min-w-0">
+      {/* Under a section's tabs the line of explanation wraps beside the picker instead of pushing it onto a row of its own. */}
+      <div className={inTabs ? "min-w-0 flex-1 basis-[260px]" : "min-w-0"}>
         {!inTabs && (
           <div className="flex items-center gap-1">
             <h1 data-ui="page-title" className="text-title font-heading font-extrabold text-ink md:text-title">{title}</h1>
