@@ -246,7 +246,7 @@ export function AppTiles({ tiles, className }: { tiles: HomeAppTile[]; className
               <Icon className="h-5 w-5" aria-hidden />
             </span>
             <span className="min-w-0 flex-1">
-              <span className="block truncate text-label text-muted">{label}</span>
+              <span className="line-clamp-2 text-label leading-snug text-muted">{label}</span>
               <span className="flex min-w-0 items-baseline gap-1.5">
                 <span className="text-title-sm font-heading font-extrabold leading-tight text-ink">{t.value}</span>
                 {t.hint && <span className="truncate text-label text-muted">{t.hint}</span>}

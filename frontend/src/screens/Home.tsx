@@ -1,13 +1,16 @@
 import { useMemo } from "react";
-import { HomeDashboard } from "@/components/home/dashboard/HomeDashboard";
-import { ActivityPanel, AppTiles } from "@/components/home/panels";
+import { HomeDashboard, useHomeLayout } from "@/components/home/dashboard/HomeDashboard";
+import { isFormCounts, slugOf } from "@/components/home/dashboard/layout";
+import { FormCountsCard } from "@/components/home/dashboard/widgets";
+import { ActivityPanel } from "@/components/home/panels";
 import { NeedsYouToday, StartFormTiles, useStartForms } from "@/components/home/StartForms";
 import { Page } from "@/components/shell/AppShell";
 import { PhoneHeader } from "@/components/shell/PhoneHeader";
 import { SearchInput } from "@/components/ui/input";
 import { useAuth } from "@/lib/auth";
+import { useUnreadNotifications } from "@/lib/notifications";
 import { useHome, useHomeApps } from "@/lib/queries";
-import type { HomeData } from "@/lib/types";
+import type { HomeAppForm, HomeData } from "@/lib/types";
 import { PhoneForms, useCatalogBrowser } from "./Forms";
 
 /**
@@ -25,6 +28,8 @@ export function HomePage() {
   const { user } = useAuth();
   const homeOnly = useHome();
   const homeApps = useHomeApps();
+  // The bell already asks for this (same query), so it costs nothing; the notifications widget steps aside at zero.
+  const unread = useUnreadNotifications().data?.unread;
   // Code forms' attention items join the list; their tiles get a row of their own.
   const home = useMemo(() => {
     if (!homeOnly.data || !homeApps.data?.attention.length) return homeOnly;
@@ -33,6 +38,15 @@ export function HomePage() {
     return { ...homeOnly, data };
   }, [homeOnly, homeApps.data]);
   const appTiles = homeApps.data?.tiles ?? [];
+  const appForms = homeApps.data?.forms ?? EMPTY_FORMS;
+  // The phone has no dashboard to arrange, so it shows the form counts the person's layout has (the one suggested for their work, unless arranged on this device).
+  const { initial } = useHomeLayout({ appForms, appTilesLoading: homeApps.isLoading });
+  const phoneCounts = initial.flatMap((it) => {
+    if (!isFormCounts(it.id)) return [];
+    const form = appForms.find((f) => f.slug === slugOf(it.id as `form:${string}`));
+    const tiles = form ? appTiles.filter((t) => t.form === form.slug) : [];
+    return form && tiles.length ? [{ form, tiles }] : [];
+  });
   const catalog = useCatalogBrowser();
   // Three, plus the "All forms" tile: two rows of two on a phone.
   const startItems = useStartForms(catalog.favoriteForms, home.data?.recentForms, catalog.categories, 3, home.data?.shortcutForms);
@@ -63,7 +77,11 @@ export function HomePage() {
               <h2 className="mb-2 font-heading text-body-lg font-extrabold text-ink">Start a form</h2>
               <StartFormTiles items={startItems} allFormsCount={catalog.totalForms} />
             </section>
-            <AppTiles tiles={appTiles} />
+            {phoneCounts.length > 0 && (
+              <div className="flex flex-col gap-3">
+                {phoneCounts.map(({ form, tiles }) => <FormCountsCard key={form.slug} form={form} tiles={tiles} loading={false} />)}
+              </div>
+            )}
           </>
         )}
         <PhoneForms c={catalog} hidePinned after={<ActivityPanel home={home.data} loading={home.isLoading} failed={home.isError} limit={4} className="mt-1" />} />
@@ -85,6 +103,8 @@ export function HomePage() {
             homeFailed: home.isError,
             appTiles,
             appTilesLoading: homeApps.isLoading,
+            appForms,
+            unread,
             categories: catalog.categories,
             favoriteForms: catalog.favoriteForms,
             totalForms: catalog.totalForms,
@@ -94,6 +114,8 @@ export function HomePage() {
     </div>
   );
 }
+
+const EMPTY_FORMS: HomeAppForm[] = [];
 
 function greetingWord() {
   const h = new Date().getHours();
