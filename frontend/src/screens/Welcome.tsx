@@ -18,7 +18,7 @@ import { errorMessage } from "@/lib/utils";
  */
 
 const BRAND_NAVY =
-  "bg-[#2c3453] hover:bg-[#232945] active:bg-[#1a2038] focus-visible:outline-[#2c3453] dark:bg-[#5c68a0] dark:hover:bg-[#6975ad] dark:active:bg-[#525e96] dark:focus-visible:outline-[#aab6ea]";
+  "bg-[#2c3453] hover:bg-[#232945] active:bg-[#1a2038] focus-visible:outline-[#2c3453] dark:bg-[#3d6a9a] dark:hover:bg-[#4777a8] dark:active:bg-[#365f8b] dark:focus-visible:outline-[#78b8d4]";
 
 interface Onboarding {
   name: string;

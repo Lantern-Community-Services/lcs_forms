@@ -31,7 +31,7 @@ const AVATAR_COLORS = [
 /** Each theme's thumbnail colours, light and dark (the dark ones match index.css). */
 /** Each theme: its button colour and the three colours of its field (index.css sets the real ones). */
 const THEMES: { id: ThemeName; label: string; color: string; darkColor: string; field: [string, string, string] }[] = [
-  { id: "lantern", label: "Lantern", color: "#2c3454", darkColor: "#5c68a0", field: ["#6baac4", "#27728c", "#9cba5c"] },
+  { id: "lantern", label: "Lantern", color: "#2c3454", darkColor: "#3d6a9a", field: ["#6baac4", "#27728c", "#9cba5c"] },
   { id: "ocean", label: "Ocean", color: "#0e627c", darkColor: "#14809e", field: ["#5ec4de", "#0e7490", "#78cec4"] },
   { id: "plum", label: "Plum", color: "#6d2873", darkColor: "#96429e", field: ["#cda0e0", "#9646a0", "#f4b2c4"] },
   { id: "forest", label: "Forest", color: "#166534", darkColor: "#1e8044", field: ["#96cea0", "#167846", "#ced678"] },
@@ -327,12 +327,12 @@ function ThemeSwatch({ label, color, field, dark = false, selected, onSelect }: 
         aria-hidden
         className={`mb-2 flex h-9 items-center gap-1.5 overflow-hidden rounded-input border px-1.5 ${dark ? "border-white/10" : "border-black/5"}`}
         style={{
-          backgroundColor: dark ? "#0a0e16" : "#edf2f6",
-          backgroundImage: `radial-gradient(70% 120% at 0% 0%, ${field[dark ? 1 : 0]}${dark ? "66" : "8c"}, transparent 70%), radial-gradient(60% 110% at 100% 10%, ${field[dark ? 0 : 1]}${dark ? "33" : "4d"}, transparent 70%), radial-gradient(70% 120% at 40% 120%, ${field[2]}${dark ? "33" : "66"}, transparent 70%)`,
+          backgroundColor: dark ? "#0c0d0f" : "#edf2f6",
+          backgroundImage: `radial-gradient(70% 120% at 0% 0%, ${field[dark ? 1 : 0]}${dark ? "2e" : "8c"}, transparent 70%), radial-gradient(60% 110% at 100% 10%, ${field[dark ? 0 : 1]}${dark ? "12" : "4d"}, transparent 70%), radial-gradient(70% 120% at 40% 120%, ${field[2]}${dark ? "00" : "66"}, transparent 70%)`,
         }}
       >
-        <span className={`h-6 w-4 rounded-[3px] border ${dark ? "border-white/10 bg-white/10" : "border-white/80 bg-white/60"}`} />
-        <span className={`h-6 flex-1 rounded-[3px] border ${dark ? "border-white/10 bg-white/5" : "border-white/80 bg-white/70"}`} />
+        <span className={`h-6 w-4 rounded-[3px] border ${dark ? "border-white/10 bg-[#151619]" : "border-white/80 bg-white/60"}`} />
+        <span className={`h-6 flex-1 rounded-[3px] border ${dark ? "border-white/10 bg-[#18191c]" : "border-white/80 bg-white/70"}`} />
         <span className="h-3 w-6 rounded-[3px]" style={{ backgroundColor: color }} />
       </span>
       <span className="block text-label font-semibold text-ink">{label}</span>

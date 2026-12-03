@@ -99,10 +99,14 @@ html[data-field="drift"]:not([data-bp]) body::after {
   box-shadow: var(--sh-chrome);
 }
 
+/* In dark, the sidebar and the dock read in bright words and icons: their
+   grey bits (Search, Collapse, section labels, your role) come up close to white. */
+html.dark [data-ui~="chrome"] { --c-muted: 200 204 212; }
+
 /* Dialogs, sheets, the launcher, the command menu. */
 .glass-sheet {
   border: 1px solid rgb(var(--glass-edge));
-  background-color: rgb(var(--c-surface) / var(--glass-sheet));
+  background-color: rgb(var(--c-raised) / var(--glass-sheet));
   -webkit-backdrop-filter: blur(30px) saturate(160%);
   backdrop-filter: blur(30px) saturate(160%);
   box-shadow: var(--sh-modal);
@@ -121,12 +125,12 @@ html[data-field="drift"]:not([data-bp]) body::after {
    gets the same surfaces nearly solid. */
 @supports not ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) {
   .glass-chrome { background-color: rgb(var(--c-sidebar) / 0.94); }
-  .glass-sheet { background-color: rgb(var(--c-surface) / 0.98); }
+  .glass-sheet { background-color: rgb(var(--c-raised) / 0.98); }
 }
 @media (prefers-reduced-transparency: reduce) {
   .glass-chrome, .glass-sheet { -webkit-backdrop-filter: none; backdrop-filter: none; }
   .glass-chrome { background-color: rgb(var(--c-sidebar) / 0.96); }
-  .glass-sheet { background-color: rgb(var(--c-surface)); }
+  .glass-sheet { background-color: rgb(var(--c-raised)); }
   html .rounded-card.bg-surface { background-color: rgb(var(--c-surface)); }
 }
 
@@ -143,6 +147,9 @@ html .rounded-card.border-hairline:not(.absolute):not(.fixed) {
 html .glass-sheet .rounded-card.border-hairline {
   border-color: rgb(var(--c-hairline));
 }
+/* In dark, what floats (a menu, a picker's list, a chart's tooltip) is a step
+   lighter than the card under it: on near-black, height shows as lightness. */
+html.dark .bg-surface:is(.shadow-panel, .shadow-modal) { background-color: rgb(var(--c-raised)); }
 
 /* ── Buttons ──────────────────────────────────────────────────────────────────
    .ui-button (components/ui/button.tsx) and the hand-made ones by their classes. */
