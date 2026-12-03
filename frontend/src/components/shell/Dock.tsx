@@ -178,7 +178,7 @@ const itemClass = (active: boolean, phone: boolean) =>
   cn(
     "relative flex min-h-[54px] flex-col items-center justify-center gap-[3px] px-1 font-semibold transition-[background-color,color,box-shadow]",
     phone ? "rounded-[10px] text-micro" : "w-[78px] rounded-[10px] text-caption",
-    active ? "glass-sel text-accent dark:text-white" : "text-ink/70 hover:bg-[rgb(var(--glass-hover))] hover:text-ink"
+    active ? "glass-sel text-accent dark:text-white" : "text-ink/70 hover:bg-[rgb(var(--glass-hover))] hover:text-ink dark:text-ink"
   );
 
 function Badge({ count }: { count: number }) {

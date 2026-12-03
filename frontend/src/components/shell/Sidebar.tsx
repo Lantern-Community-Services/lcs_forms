@@ -72,8 +72,8 @@ const itemClass = (active: boolean, collapsed = false) =>
   cn(
     "group/item flex h-10 w-full shrink-0 items-center overflow-hidden rounded-input text-body font-semibold transition-[background-color,color,box-shadow]",
     collapsed
-      ? active ? "text-accent dark:text-white" : "text-ink/75 hover:text-ink"
-      : active ? "glass-sel text-accent dark:text-white" : "text-ink/75 hover:bg-[rgb(var(--glass-hover))] hover:text-ink"
+      ? active ? "text-accent dark:text-white" : "text-ink/75 hover:text-ink dark:text-ink"
+      : active ? "glass-sel text-accent dark:text-white" : "text-ink/75 hover:bg-[rgb(var(--glass-hover))] hover:text-ink dark:text-ink"
   );
 
 const iconBox = (active: boolean, collapsed: boolean) =>

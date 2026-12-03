@@ -138,9 +138,17 @@ export function PrefsProvider({ children }: { children: ReactNode }) {
     // darkened over halfway to black instead.
     root.style.setProperty("--c-accent", dark ? blend(color, [255, 255, 255], 0.45) : light ? blend(color, [0, 0, 0], 0.45) : color.join(" "));
     // The glass (sidebar, dock) takes a breath of the colour; the field behind everything takes the colour itself.
-    root.style.setProperty("--c-sidebar", dark ? blend(color, [20, 26, 40], 0.14) : blend(color, [255, 255, 255], 0.06));
-    root.style.setProperty("--c-navsel", dark ? blend(color, [22, 28, 42], 0.34) : blend(color, [255, 255, 255], 0.17));
-    root.style.setProperty("--c-rowhover", dark ? blend(color, [22, 28, 42], 0.12) : blend(color, [255, 255, 255], 0.05));
+    // Dark stays a neutral graphite (index.css .dark): the sidebar and hovered rows keep their grey, and only a
+    // selected row takes a tint of the colour.
+    if (dark) {
+      root.style.removeProperty("--c-sidebar");
+      root.style.removeProperty("--c-rowhover");
+      root.style.setProperty("--c-navsel", blend(color, [24, 25, 28], 0.16));
+    } else {
+      root.style.setProperty("--c-sidebar", blend(color, [255, 255, 255], 0.06));
+      root.style.setProperty("--c-navsel", blend(color, [255, 255, 255], 0.17));
+      root.style.setProperty("--c-rowhover", blend(color, [255, 255, 255], 0.05));
+    }
     root.style.setProperty("--field-a", blend(picked, [255, 255, 255], 0.6));
     root.style.setProperty("--field-b", picked.join(" "));
     root.style.setProperty("--field-c", blend(picked, [107, 170, 196], 0.5));
@@ -153,11 +161,12 @@ export function PrefsProvider({ children }: { children: ReactNode }) {
   // effects above so it reads the colours they've just applied.
   useEffect(() => {
     // The top of the colour field: the page colour with the field's first pool over it (index.css --field).
+    // In dark the glow is so faint that the page colour itself is the match.
     const style = getComputedStyle(document.documentElement);
     const page = style.getPropertyValue("--c-appbg").trim().split(/\s+/).map(Number);
     const pool = style.getPropertyValue(dark ? "--field-b" : "--field-a").trim().split(/\s+/).map(Number);
     if (page.length !== 3 || pool.length !== 3 || [...page, ...pool].some(Number.isNaN)) return;
-    const channels = blend(pool as [number, number, number], page as [number, number, number], dark ? 0.34 : 0.45);
+    const channels = blend(pool as [number, number, number], page as [number, number, number], dark ? 0.06 : 0.45);
     let meta = document.querySelector<HTMLMetaElement>('meta[name="theme-color"]');
     if (!meta) {
       meta = document.createElement("meta");
