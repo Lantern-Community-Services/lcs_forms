@@ -15,6 +15,7 @@ import { entryDeviceKind, forcedDevice } from "@/lib/device";
 import { mobileBrowser, printPdf } from "@/lib/exportPipeline";
 import { discard, enqueue, localFile, onQueueChange, queueStatus, retryFailed, saveLocalFile } from "./queue";
 import { CameraCapture, shrinkImage, type CameraRequest } from "./CameraCapture";
+import { BarcodeScanner, type BarcodeRequest, type BarcodeScan } from "./BarcodeScanner";
 import { ExportEntriesDialog, readPreset, type ExportPreset } from "./ExportEntries";
 import { FONTS_URL } from "@/lib/fonts";
 import { attachFrame, frameLoaded, fromFrame, startTutorialFromFrame, tourActive, type FrameCommand, type FrameReport } from "@/lib/tour/frameBridge";
@@ -36,7 +37,7 @@ import { attachFrame, frameLoaded, fromFrame, startTutorialFromFrame, tourActive
 
 /** What a page opened through a share link may ask for. Everything else is refused. */
 const GUEST_CALLS = new Set([
-  "app.navigate", "app.setParams", "app.toast", "app.focus", "roster.sites", "entries.create", "files.upload", "files.read", "files.preview", "device.takePhoto", "device.location",
+  "app.navigate", "app.setParams", "app.toast", "app.focus", "roster.sites", "entries.create", "files.upload", "files.read", "files.preview", "device.takePhoto", "device.scanBarcode", "device.location",
   "local.get", "local.set", "local.remove", "actions.call", "queue.status", "tutorial.active",
 ]);
 
@@ -179,6 +180,9 @@ export function AppFrame({
   // device.takePhoto(): the camera dialog, and who's waiting on it.
   const [camera, setCamera] = useState<CameraRequest | null>(null);
   const cameraDone = useRef<((f: File | null) => void) | null>(null);
+  // device.scanBarcode() / scanBarcodes(): the scanner, and who's waiting on it.
+  const [scanner, setScanner] = useState<BarcodeRequest | null>(null);
+  const scannerDone = useRef<((scans: BarcodeScan[] | null) => void) | null>(null);
   // app.exportEntries(): the entries export dialog, starting from what the page passed.
   const [exportPreset, setExportPreset] = useState<ExportPreset | null>(null);
   // app.openLink(): the link to offer as a button when the browser blocked the new tab.
@@ -436,6 +440,31 @@ export function AppFrame({
           };
           setCamera({ title: opts?.title ? String(opts.title).slice(0, 80) : undefined, facing: opts?.facing === "user" ? "user" : "environment" });
         }),
+      "device.scanBarcode": (opts: { title?: string; hint?: string; multiple?: boolean; known?: Record<string, unknown>; doneLabel?: string }) =>
+        new Promise((resolve) => {
+          // One at a time: a second request cancels the first.
+          scannerDone.current?.(null);
+          const multiple = Boolean(opts?.multiple);
+          scannerDone.current = (scans) => {
+            scannerDone.current = null;
+            setScanner(null);
+            if (multiple) return resolve(scans ?? []);
+            const first = scans?.[0];
+            resolve(first ? { code: first.code, format: first.format } : null);
+          };
+          // Names for codes the form already knows (to show what was scanned): strings only, a sane amount.
+          const known: Record<string, string> = {};
+          for (const [code, name] of Object.entries(opts?.known && typeof opts.known === "object" ? opts.known : {}).slice(0, 20000)) {
+            if (typeof name === "string") known[String(code).slice(0, 80)] = name.slice(0, 120);
+          }
+          setScanner({
+            title: opts?.title ? String(opts.title).slice(0, 80) : undefined,
+            hint: opts?.hint ? String(opts.hint).slice(0, 160) : undefined,
+            doneLabel: opts?.doneLabel ? String(opts.doneLabel).slice(0, 30) : undefined,
+            multiple,
+            known,
+          });
+        }),
       "entries.restore": async (id: string) => runtimeApi.restore(slug, draft, id),
       "collections.list": async (name: string) => runtimeApi.collection(slug, draft, name),
       "collections.get": async (name: string, id: string) => runtimeApi.doc(slug, draft, name, id),
@@ -444,6 +473,18 @@ export function AppFrame({
       "ai.readReceipt": async (body: { fileId: string; codes?: { code: string; label: string }[]; from?: string; to?: string }) => {
         if (!latest.current.runtime.ai?.receipts) throw new Error("Receipt reading isn't set up on this site yet.");
         return runtimeApi.readReceipt(slug, draft, { fileId: String(body?.fileId ?? ""), codes: body?.codes, from: body?.from, to: body?.to });
+      },
+      "ai.readInvoice": async (body: { fileIds?: unknown; sites?: { code: string; name: string; address?: string }[]; categories?: string[] }) => {
+        if (!latest.current.runtime.ai?.receipts) throw new Error("Reading with Claude isn't set up on this site yet.");
+        const fileIds = (Array.isArray(body?.fileIds) ? body.fileIds : []).map(String).filter(Boolean).slice(0, 8);
+        if (fileIds.some((id) => id.startsWith("local:"))) throw new Error("That file is still on this device. Read it once it has uploaded.");
+        return runtimeApi.readInvoice(slug, draft, { fileIds, sites: body?.sites, categories: body?.categories });
+      },
+      "ai.identifyProduct": async (body: { fileId?: string; choices?: { id: string; name: string; detail?: string }[] }) => {
+        if (!latest.current.runtime.ai?.receipts) throw new Error("Reading with Claude isn't set up on this site yet.");
+        const fileId = String(body?.fileId ?? "");
+        if (fileId.startsWith("local:")) throw new Error("That photo is still on this device. Try again once it has uploaded.");
+        return runtimeApi.identifyProduct(slug, draft, { fileId, choices: Array.isArray(body?.choices) ? body.choices : [] });
       },
       "actions.call": async (name: string, args: unknown) => {
         // form.json offline.actions: ones that only read. Their last answer is
@@ -572,6 +613,7 @@ export function AppFrame({
   return (
     <>
     <CameraCapture request={camera} onDone={(f) => cameraDone.current?.(f)} />
+    <BarcodeScanner request={scanner} onDone={(scans) => scannerDone.current?.(scans)} />
     {!shareToken && (
       <ExportEntriesDialog
         slug={slug}
