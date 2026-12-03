@@ -63,7 +63,8 @@ function FormLinkWrap({ url, className, children }: { url: string; className?: s
 }
 
 /**
- * "Start a form": big tiles for the forms above, then a tile for the full list.
+ * "Start a form": compact tiles (the form's icon, then its name beside it) for
+ * the forms above, then a tile for the full list.
  * With nothing pinned or used yet, it says how to get them here.
  */
 export function StartFormTiles({ items, allFormsCount, columns = "grid-cols-2", className }: {
@@ -80,33 +81,32 @@ export function StartFormTiles({ items, allFormsCount, columns = "grid-cols-2", 
           <FormLinkWrap
             key={it.key}
             url={it.url}
-            className="enter-up flex min-h-[96px] min-w-0 flex-col justify-between gap-3 rounded-card border border-hairline bg-surface p-3.5 shadow-card hover:border-strongline"
+            className="enter-up flex min-h-[64px] min-w-0 items-center gap-3 rounded-panel border border-hairline bg-surface/70 p-2.5 transition-colors hover:bg-surface"
           >
-            <span className="flex items-start justify-between gap-2">
-              <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-[10px] bg-navsel text-accent dark:text-white">
-                <Icon className="h-5 w-5" aria-hidden />
-              </span>
-              {!isInternalForm(it.url) && <ExternalLink className="h-3.5 w-3.5 shrink-0 text-muted" aria-label="opens in a new tab" />}
+            <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-[10px] bg-navsel text-accent dark:text-white">
+              <Icon className="h-5 w-5" aria-hidden />
             </span>
-            <span className="min-w-0">
-              <span className="line-clamp-2 block text-body-lg font-bold leading-snug text-ink">{it.title}</span>
+            <span className="min-w-0 flex-1">
+              <span className="line-clamp-2 block text-body font-semibold leading-snug text-ink">{it.title}</span>
               <span className="block truncate text-caption text-muted">{it.meta}</span>
             </span>
+            {!isInternalForm(it.url) && <ExternalLink className="h-3.5 w-3.5 shrink-0 text-muted" aria-label="opens in a new tab" />}
           </FormLinkWrap>
         );
       })}
       {items.length ? (
         <Link
           to="/forms"
-          className="enter-up flex min-h-[96px] min-w-0 flex-col justify-between gap-3 rounded-card border border-dashed border-strongline p-3.5 hover:bg-rowhover"
+          className="enter-up flex min-h-[64px] min-w-0 items-center gap-3 rounded-panel border border-hairline bg-surface/40 p-2.5 transition-colors hover:bg-surface"
         >
-          <span className="flex h-10 w-10 items-center justify-center rounded-[10px] bg-subtle text-accent dark:text-white">
+          <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-[10px] bg-subtle text-accent dark:text-white">
             <LayoutGrid className="h-5 w-5" aria-hidden />
           </span>
-          <span className="min-w-0">
-            <span className="block text-body-lg font-bold leading-snug text-ink">All {allFormsCount} forms</span>
+          <span className="min-w-0 flex-1">
+            <span className="block text-body font-semibold leading-snug text-ink">All {allFormsCount} forms</span>
             <span className="block truncate text-caption text-muted">By category</span>
           </span>
+          <ChevronRight className="h-4 w-4 shrink-0 text-muted" aria-hidden />
         </Link>
       ) : (
         // Nothing pinned, used or suggested yet: one full-width card that says how forms get here.

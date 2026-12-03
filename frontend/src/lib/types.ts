@@ -367,18 +367,30 @@ export interface HomeActivityItem {
 /** A stat tile a code form puts on the Forms home. */
 export interface HomeAppTile {
   id: string;
+  /** The form's slug (each form's counts are a widget of their own on the home dashboard). */
+  form: string;
   icon: string | null;
   formTitle: string;
   label: string;
   value: string;
   hint: string | null;
+  /** The button on the form's counts card ("Report an incident"); the first tile's that has one. Else "Open". */
+  action?: string | null;
   href: string;
 }
 
 /** Cards from code forms (GET /home/apps), loaded beside the rest of the home screen. */
 export interface HomeAppCards {
+  /** Every code form whose home cards this person gets, even with nothing to count right now. */
+  forms: HomeAppForm[];
   attention: HomeAttentionItem[];
   tiles: HomeAppTile[];
+}
+
+export interface HomeAppForm {
+  slug: string;
+  title: string;
+  icon: string | null;
 }
 
 /** A form the person submitted lately (the "Recently used" widget). */
@@ -405,6 +417,8 @@ export interface HomeData {
     submissionsWeek: number;
     /** Null when the person has no roster access. */
     residents: number | null;
+    /** Residents due a check-in and how many sites they're at; null for someone who doesn't review the roster. */
+    checkins?: { people: number; sites: number } | null;
     sites: string[] | null;
   };
 }

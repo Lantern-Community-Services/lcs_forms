@@ -12,21 +12,21 @@ export const DialogContent = forwardRef<
   React.ComponentPropsWithoutRef<typeof DialogPrimitive.Content> & { hideClose?: boolean }
 >(({ className, children, hideClose, ...props }, ref) => (
   <DialogPrimitive.Portal>
-    <DialogPrimitive.Overlay className="fixed inset-0 z-50 bg-[rgba(35,42,58,0.5)] data-[state=open]:animate-in data-[state=open]:fade-in-0" />
+    <DialogPrimitive.Overlay className="glass-scrim sheet-overlay fixed inset-0 z-50" />
     <DialogPrimitive.Content
       ref={ref}
       className={cn(
-        "fixed left-1/2 top-1/2 z-50 w-[min(560px,calc(100vw-2rem))] -translate-x-1/2 -translate-y-1/2",
+        "sheet-panel fixed left-1/2 top-1/2 z-50 w-[min(560px,calc(100vw-2rem))] -translate-x-1/2 -translate-y-1/2",
         // Never taller than the screen: the body scrolls, the header and footer stay put.
         "flex max-h-[calc(100dvh-2rem)] flex-col",
-        "rounded-card bg-surface p-0 shadow-modal focus:outline-none",
+        "glass-sheet rounded-sheet p-0 focus:outline-none",
         className
       )}
       {...props}
     >
       {children}
       {!hideClose && (
-        <DialogPrimitive.Close className="absolute right-4 top-4 rounded-input p-1 text-muted hover:bg-rowhover focus-visible:outline focus-visible:outline-2 focus-visible:outline-navy">
+        <DialogPrimitive.Close aria-label="Close" className="absolute right-3 top-3 grid h-9 w-9 place-items-center rounded-input bg-ink/[0.05] text-muted hover:bg-ink/10 hover:text-ink focus-visible:outline focus-visible:outline-2 focus-visible:outline-navy touch:h-11 touch:w-11">
           <X className="h-4 w-4" />
         </DialogPrimitive.Close>
       )}
@@ -37,7 +37,7 @@ DialogContent.displayName = "DialogContent";
 
 export function DialogHeader({ title, subtitle }: { title: string; subtitle?: string }) {
   return (
-    <div className="shrink-0 border-b border-hairline px-6 py-4">
+    <div className="shrink-0 border-b border-hairline px-5 py-4 pr-12 md:px-6 md:pr-12">
       <DialogPrimitive.Title className="text-title-sm font-heading font-extrabold text-ink">{title}</DialogPrimitive.Title>
       {subtitle && <DialogPrimitive.Description className="mt-0.5 text-label text-muted">{subtitle}</DialogPrimitive.Description>}
     </div>
@@ -45,9 +45,9 @@ export function DialogHeader({ title, subtitle }: { title: string; subtitle?: st
 }
 
 export function DialogBody({ children, className }: { children: React.ReactNode; className?: string }) {
-  return <div className={cn("min-h-0 flex-1 overflow-y-auto px-6 py-5", className)}>{children}</div>;
+  return <div className={cn("min-h-0 flex-1 overflow-y-auto scroll-thin px-5 py-5 md:px-6", className)}>{children}</div>;
 }
 
 export function DialogFooter({ children }: { children: React.ReactNode }) {
-  return <div className="flex shrink-0 items-center justify-end gap-2 border-t border-hairline px-6 py-4">{children}</div>;
+  return <div className="flex shrink-0 items-center justify-end gap-2 border-t border-hairline px-5 py-3.5 md:px-6">{children}</div>;
 }

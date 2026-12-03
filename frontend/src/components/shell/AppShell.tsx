@@ -14,17 +14,18 @@ import { startFillQueue, syncFills } from "@/lib/fillQueue";
 import { startRosterSync } from "@/lib/rosterStore";
 import { onApiUpdated, onReconnect } from "@/lib/offline";
 import { startSnapshot } from "@/lib/snapshot";
-import { OfflineBar, useOfflineBarVisible } from "./OfflineBar";
+import { useOfflineBarVisible } from "./OfflineBar";
 import { useCascade } from "@/lib/cascade";
 import { useNewNotificationToast } from "@/lib/notifications";
 import { SiteTourStarter } from "@/lib/tour/SiteTourStarter";
 import { inLock } from "@/lib/formLock";
-import { LockedBar, useLocked } from "./FormLock";
-import { TestSiteBar, useTestSite } from "./TestSiteBar";
-import { ViewAsBar } from "./ViewAs";
+import { useLocked } from "./FormLock";
+import { useTestSite } from "./TestSiteBar";
+import { StatusPill, StatusProvider } from "./StatusPill";
 import { cn } from "@/lib/utils";
 import { PageHelp } from "@/components/PageHelp";
 import { HomeScreenPrompt } from "./HomeScreenPrompt";
+import { CommandPalette } from "./CommandPalette";
 
 /**
  * Full-page shell.
@@ -93,10 +94,8 @@ export function AppShell() {
   const offlineBar = useOfflineBarVisible();
   // Locked to one form for a resident (lib/formLock.ts): no way to anywhere else.
   const lock = useLocked();
-  // Made-up residents only (backend env.ts testSite): a strip above every screen says so.
+  // Made-up residents only (backend env.ts testSite): the status pill says so on every screen.
   const testSite = useTestSite();
-  // Someone viewing the site as another person (View as): a strip says so, with the way back.
-  const viewingAs = Boolean(user?.viewAs);
   // A toast when a notification arrives while the app is open — not over a resident's form.
   useNewNotificationToast(!lock);
 
@@ -154,7 +153,11 @@ export function AppShell() {
 
   if (lock && !inLock(lock, pathname)) return <Navigate to={lock.base} replace />;
 
+  // No sidebar and no dock on screen (locked to a form, a form with the whole screen, the keyboard up).
+  const floatingStatus = !nav || (touch && Boolean(keyboard));
+
   return (
+    <StatusProvider value={{ offline: offlineBar, lock, testSite }}>
     <div
       style={keyboard ? { top: keyboard.top, height: keyboard.height, bottom: "auto" } : undefined}
       data-keyboard={keyboard ? "" : undefined}
@@ -168,20 +171,27 @@ export function AppShell() {
         const el = e.currentTarget;
         if (el.scrollTop || el.scrollLeft) el.scrollTo(0, 0);
       }}
-      className={cn("fixed inset-0 flex flex-col overflow-hidden overscroll-none bg-appbg", !touch && "md:flex-row")}
+      data-ui="shell"
+      className={cn("fixed inset-0 flex flex-col overflow-hidden overscroll-none", !touch && "md:flex-row")}
     >
       {!touch && nav && <Sidebar />}
       <div className="relative flex min-h-0 min-w-0 flex-1 flex-col">
-        {lock && <LockedBar lock={lock} />}
-        <ViewAsBar top={!lock} />
-        <TestSiteBar top={!lock && !viewingAs} />
-        {/* Floats over the top of the screen; it takes no room. */}
-        <OfflineBar state={offlineBar} />
+        {/* The statuses (test site, offline, viewing as, locked) are one pill at the foot of the sidebar or on the
+            dock. With neither on screen it floats at the top instead, and takes no room there either: beside where
+            the form's own links were when the device is locked, in the middle when a form has the whole screen
+            (where only what can't wait is shown, so a resident signing isn't told about test sites). */}
+        {floatingStatus && (
+          <div
+            style={{ top: "calc(var(--safe-top) + 8px)" }}
+            className={cn("pointer-events-none absolute z-40 flex px-3 [&>*]:pointer-events-auto", lock && !appFocus ? "right-0 justify-end" : "inset-x-0 justify-center")}
+          >
+            <StatusPill placement="float" urgentOnly={!lock} reserve={Boolean(lock) && !appFocus} />
+          </div>
+        )}
         {/* scrollbar-gutter keeps the scrollbar's space reserved even when the
             page is short, so content doesn't jump sideways when a list grows or
             shrinks past the fold (collapsing roster sites, filtering). */}
-        {/* Locked, or on a test site, a bar above already clears the status bar, so screens' own headers needn't. */}
-        <main ref={mainRef} style={lock || testSite || viewingAs ? ({ "--safe-top": "0px" } as React.CSSProperties) : undefined} className="min-h-0 flex-1 overflow-y-auto scroll-thin bg-surface [scrollbar-gutter:stable]">
+        <main ref={mainRef} data-ui="main" className="min-h-0 flex-1 overflow-y-auto scroll-thin [scrollbar-gutter:stable]">
           <Outlet />
         </main>
         {/* Installed to the home screen there's no reload button: pull down from the top instead. */}
@@ -194,7 +204,10 @@ export function AppShell() {
       <HomeScreenPrompt enabled={nav} />
       {touch && nav && <Launcher device={device} open={launcher} onClose={closeLauncher} />}
       {touch && nav && !keyboard && <Dock device={device} launcherOpen={launcher} onToggleLauncher={() => setLauncher((o) => !o)} onCloseLauncher={closeLauncher} />}
+      {/* Search and jump: Ctrl K, or the sidebar's search box. */}
+      {nav && <CommandPalette />}
     </div>
+    </StatusProvider>
   );
 }
 
@@ -259,7 +272,9 @@ function useKeyboardArea(enabled: boolean) {
  * side spends a seventh of the screen on margin.
  */
 export function Page({ children, className }: { children: React.ReactNode; className?: string }) {
-  return <div className={`mx-auto max-w-[1240px] px-4 py-4 md:px-7 md:py-7 ${className ?? ""}`}>{children}</div>;
+  // Under a section's tabs (Roster, Caseload) every screen shares the title's left edge, however narrow it is.
+  const inTabs = useInSectionTabs();
+  return <div className={`${inTabs ? "mr-auto" : "mx-auto"} max-w-[1240px] px-4 py-4 md:px-7 md:py-7 ${className ?? ""}`}>{children}</div>;
 }
 
 /**
@@ -311,10 +326,11 @@ export function PageHeader({
   if (inTabs && !subtitle && !actions && !help) return null;
   return (
     <div className={`mb-4 flex flex-wrap justify-between gap-3 md:mb-6 md:gap-4 ${inTabs ? "items-center" : "items-start"}`}>
-      <div className="min-w-0">
+      {/* Under a section's tabs the line of explanation wraps beside the picker instead of pushing it onto a row of its own. */}
+      <div className={inTabs ? "min-w-0 flex-1 basis-[260px]" : "min-w-0"}>
         {!inTabs && (
           <div className="flex items-center gap-1">
-            <h1 className="text-title font-heading font-extrabold text-ink md:text-title">{title}</h1>
+            <h1 data-ui="page-title" className="text-title font-heading font-extrabold text-ink md:text-title">{title}</h1>
             {help && <PageHelp article={help.article}>{help.text}</PageHelp>}
           </div>
         )}

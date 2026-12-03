@@ -1,7 +1,7 @@
 import { useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { useQueryClient } from "@tanstack/react-query";
-import { Compass, LogOut, Moon, RotateCcw, SquarePlus, Sun } from "lucide-react";
+import { Compass, LogOut, Moon, RotateCcw, SquarePlus, Sun, Waves } from "lucide-react";
 import { resetTours } from "@/lib/tour/progress";
 import { MobileBackLink, Page, PageHeader } from "@/components/shell/AppShell";
 import { SnapshotSummary } from "@/components/shell/OfflineBar";
@@ -29,11 +29,12 @@ const AVATAR_COLORS = [
 ];
 
 /** Each theme's thumbnail colours, light and dark (the dark ones match index.css). */
-const THEMES: { id: ThemeName; label: string; color: string; sidebar: string; darkColor: string; darkSidebar: string }[] = [
-  { id: "lantern", label: "Lantern", color: "#2c3453", sidebar: "#fbfcfd", darkColor: "#bccfff", darkSidebar: "#050505" },
-  { id: "ocean", label: "Ocean", color: "#0e7490", sidebar: "#eff9fc", darkColor: "#7dc8de", darkSidebar: "#061418" },
-  { id: "plum", label: "Plum", color: "#6d2873", sidebar: "#fbf7fc", darkColor: "#d6aadc", darkSidebar: "#120813" },
-  { id: "forest", label: "Forest", color: "#166534", sidebar: "#f5faf6", darkColor: "#86cd9c", darkSidebar: "#07120b" },
+/** Each theme: its button colour and the three colours of its field (index.css sets the real ones). */
+const THEMES: { id: ThemeName; label: string; color: string; darkColor: string; field: [string, string, string] }[] = [
+  { id: "lantern", label: "Lantern", color: "#2c3454", darkColor: "#5c68a0", field: ["#6baac4", "#27728c", "#9cba5c"] },
+  { id: "ocean", label: "Ocean", color: "#0e627c", darkColor: "#14809e", field: ["#5ec4de", "#0e7490", "#78cec4"] },
+  { id: "plum", label: "Plum", color: "#6d2873", darkColor: "#96429e", field: ["#cda0e0", "#9646a0", "#f4b2c4"] },
+  { id: "forest", label: "Forest", color: "#166534", darkColor: "#1e8044", field: ["#96cea0", "#167846", "#ced678"] },
 ];
 
 /** A landing page saved before the roster screens became tabs, in today's terms. */
@@ -44,7 +45,7 @@ function currentLanding(saved: string | undefined): LandingPage {
 
 export function ProfilePage() {
   const { user, logout, refresh, can } = useAuth();
-  const { dark, setDark, theme, setTheme, customThemeColor, setCustomThemeColor } = usePrefs();
+  const { dark, setDark, theme, setTheme, customThemeColor, setCustomThemeColor, drift, setDrift, driftPaused } = usePrefs();
   const toast = useToast();
   const [avatarColor, setAvatarColor] = useState(user?.avatarColor ?? "#2c3453");
   const [landing, setLanding] = useState<LandingPage>(currentLanding(user?.defaultLandingPage));
@@ -107,7 +108,7 @@ export function ProfilePage() {
       key={option.id}
       label={option.label}
       color={dark ? option.darkColor : option.color}
-      sidebar={dark ? option.darkSidebar : option.sidebar}
+      field={option.field}
       dark={dark}
       selected={theme === option.id}
       onSelect={() => setTheme(option.id)}
@@ -200,6 +201,20 @@ export function ProfilePage() {
           </label>
           <Switch id="dark-mode" checked={dark} onCheckedChange={setDark} aria-label="Dark mode" />
         </div>
+        <div className="mt-3 flex items-center justify-between gap-3 rounded-card border border-hairline p-3">
+          <label htmlFor="field-drift" className="cursor-pointer">
+            <span className="flex items-center gap-2 text-label font-semibold text-ink">
+              <Waves className="h-4 w-4" />
+              Moving background
+            </span>
+            <span className="block text-caption text-muted">
+              {driftPaused
+                ? "Paused: this device is set to reduce motion."
+                : "The colours behind the page drift, very slowly. On a phone or iPad it uses a little more battery."}
+            </span>
+          </label>
+          <Switch id="field-drift" checked={drift} onCheckedChange={setDrift} aria-label="Moving background" />
+        </div>
         <div className="mt-3 grid grid-cols-2 gap-2 sm:grid-cols-4">
           {THEMES.map(themeSwatch)}
         </div>
@@ -290,12 +305,13 @@ export function ProfilePage() {
   );
 }
 
-/** One theme to pick: a thumbnail of its sidebar, accent and page, and its name. */
-function ThemeSwatch({ label, color, sidebar, dark = false, selected, onSelect }: {
+/** One theme to pick: a thumbnail of its colour field with a strip of glass and a button on it, and its name. */
+function ThemeSwatch({ label, color, field, dark = false, selected, onSelect }: {
   label: string;
   color: string;
-  sidebar: string;
-  /** Drawn on a dark page with a light hairline, instead of a white page. */
+  /** The field's three colours: top left, top right, bottom. */
+  field: [string, string, string];
+  /** Drawn on the dark page instead of the light one. */
   dark?: boolean;
   selected: boolean;
   onSelect: () => void;
@@ -307,9 +323,17 @@ function ThemeSwatch({ label, color, sidebar, dark = false, selected, onSelect }
       className={`rounded-card border p-2.5 text-left transition hover:border-strongline ${selected ? "border-accent ring-1 ring-accent" : "border-hairline"}`}
       aria-pressed={selected}
     >
-      <span className={`mb-2 flex h-7 overflow-hidden rounded-input border ${dark ? "border-white/10" : "border-black/5"}`} style={{ backgroundColor: sidebar }}>
-        <span className="w-2/5" style={{ backgroundColor: color }} />
-        <span className={`flex-1 ${dark ? "bg-[#0f0f0f]" : "bg-white"}`} />
+      <span
+        aria-hidden
+        className={`mb-2 flex h-9 items-center gap-1.5 overflow-hidden rounded-input border px-1.5 ${dark ? "border-white/10" : "border-black/5"}`}
+        style={{
+          backgroundColor: dark ? "#0a0e16" : "#edf2f6",
+          backgroundImage: `radial-gradient(70% 120% at 0% 0%, ${field[dark ? 1 : 0]}${dark ? "66" : "8c"}, transparent 70%), radial-gradient(60% 110% at 100% 10%, ${field[dark ? 0 : 1]}${dark ? "33" : "4d"}, transparent 70%), radial-gradient(70% 120% at 40% 120%, ${field[2]}${dark ? "33" : "66"}, transparent 70%)`,
+        }}
+      >
+        <span className={`h-6 w-4 rounded-[3px] border ${dark ? "border-white/10 bg-white/10" : "border-white/80 bg-white/60"}`} />
+        <span className={`h-6 flex-1 rounded-[3px] border ${dark ? "border-white/10 bg-white/5" : "border-white/80 bg-white/70"}`} />
+        <span className="h-3 w-6 rounded-[3px]" style={{ backgroundColor: color }} />
       </span>
       <span className="block text-label font-semibold text-ink">{label}</span>
     </button>

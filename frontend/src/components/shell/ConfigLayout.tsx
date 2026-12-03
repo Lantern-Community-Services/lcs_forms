@@ -75,7 +75,7 @@ export function ConfigLayout() {
 
   return (
     <div className="flex h-full min-h-0 flex-col md:flex-row">
-      <nav className="w-full shrink-0 border-b border-hairline bg-surface px-3 pb-2 pt-safe-top md:h-full md:w-[222px] md:overflow-y-auto md:scroll-thin md:flex md:flex-col md:border-b-0 md:border-r md:py-5">
+      <nav data-ui="admin-nav" className="w-full shrink-0 px-3 pb-2 pt-safe-top md:my-3 md:ml-3 md:w-[214px] md:overflow-y-auto md:scroll-thin md:flex md:flex-col md:rounded-sheet md:border md:border-[rgb(var(--glass-edge))] md:bg-surface/55 md:px-2.5 md:py-4 md:shadow-card">
         {/* Phone: the page's name above its chips. A computer already says Admin in the main sidebar. */}
         <p className="mb-2 px-2 font-heading text-body-lg font-extrabold text-ink md:hidden">{isSiteSettingsOnly(can) ? "Site settings" : "Admin"}</p>
         <div className="chiprow -mx-1 flex gap-1.5 px-1 md:mx-0 md:block md:overflow-visible md:px-0">
@@ -84,15 +84,15 @@ export function ConfigLayout() {
             if (!items.length) return null;
             return (
               <div key={g.group} className="flex gap-1.5 md:mb-4 md:block">
-                <p className="mb-1 hidden px-2 text-micro font-bold uppercase tracking-[0.04em] text-muted md:block">{g.group}</p>
+                <p className="mb-1 hidden px-2 text-caption font-semibold text-muted md:block">{g.group}</p>
                 {items.map((it) => (
                   <NavLink
                     key={it.to}
                     to={it.to}
                     className={({ isActive }) =>
                       cn(
-                        "flex min-h-[38px] shrink-0 items-center gap-2 rounded-pill border border-hairline px-3 text-left text-label transition-colors md:w-full md:min-h-0 md:rounded-input md:border-0 md:px-2 md:py-[7px] md:text-label",
-                        isActive ? "border-navy bg-navsel font-bold text-accent dark:text-white" : "font-medium text-ink hover:bg-navsel/60"
+                        "flex min-h-[38px] shrink-0 items-center gap-2 rounded-pill border px-3 text-left text-label transition-[background-color,color,box-shadow] md:w-full md:min-h-0 md:rounded-input md:border-0 md:px-2 md:py-[7px] md:text-label touch:min-h-11",
+                        isActive ? "border-navy bg-navsel font-bold text-accent dark:text-white" : "border-hairline bg-surface/70 font-medium text-ink hover:bg-[rgb(var(--glass-hover))] md:bg-transparent"
                       )
                     }
                   >

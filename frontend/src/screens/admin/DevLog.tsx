@@ -178,7 +178,7 @@ export function AdminDevLog() {
         }
       />
 
-      <div className="chiprow -mx-1 mb-5 flex gap-1.5 px-1">
+      <div className="glass-tabs mb-5">
         {RANGES.map((r) => (
           <Chip key={r.key} active={range === r.key} onClick={() => setRange(r.key)}>{r.label}</Chip>
         ))}
@@ -194,7 +194,7 @@ export function AdminDevLog() {
           <Totals data={data} />
           <SeriesCharts data={data} />
           <RoutesTable routes={data.routes} />
-          <div className="grid gap-6 lg:grid-cols-2">
+          <div className="grid gap-6 2xl:grid-cols-2">
             <BrowsersTable browsers={data.browsers} />
             <ServersTable instances={data.instances} live={data.live} />
           </div>
@@ -309,7 +309,7 @@ function SeriesCharts({ data }: { data: Summary }) {
           <Card key={c.title} className="p-4">
             <div className="mb-2 flex items-baseline justify-between gap-3">
               <div className="min-w-0">
-                <p className="text-body font-bold text-ink">{c.title}</p>
+                <p className="font-heading text-body font-bold text-ink">{c.title}</p>
                 <p className="text-caption text-muted">{c.note}</p>
               </div>
               <p className="shrink-0 text-caption text-muted tabular">peak <span className="font-semibold text-ink">{peak == null ? "—" : c.fmt(peak)}</span></p>
@@ -460,7 +460,7 @@ function RoutesTable({ routes }: { routes: Summary["routes"] }) {
   return (
     <Card className="overflow-hidden">
       <div className="border-b border-hairline px-4 py-3">
-        <p className="text-body font-bold text-ink">Routes</p>
+        <p className="font-heading text-body font-bold text-ink">Routes</p>
         <p className="text-caption text-muted">Every API route the site answered. Total time is where the server spends its effort: start there.</p>
       </div>
       {routes.length === 0 ? (
@@ -513,7 +513,7 @@ function BrowsersTable({ browsers }: { browsers: Summary["browsers"] }) {
   return (
     <Card className="overflow-hidden">
       <div className="border-b border-hairline px-4 py-3">
-        <p className="text-body font-bold text-ink">Page loads, by device</p>
+        <p className="font-heading text-body font-bold text-ink">Page loads, by device</p>
         <p className="text-caption text-muted">
           75th percentile: three loads in four were at least this fast. First answer, first paint, the page's main content shown, fully loaded, and script downloaded.
           {browsers.capped && ` The latest ${num(browsers.sampled)} loads.`}
@@ -559,7 +559,7 @@ function ServersTable({ instances, live }: { instances: Summary["instances"]; li
   return (
     <Card className="overflow-hidden">
       <div className="border-b border-hairline px-4 py-3">
-        <p className="text-body font-bold text-ink">Servers</p>
+        <p className="font-heading text-body font-bold text-ink">Servers</p>
         <p className="text-caption text-muted">Each copy of the API that ran in this range. A new one, or uptime starting over, is a restart or a deploy.</p>
       </div>
       {instances.length === 0 ? (
@@ -620,10 +620,10 @@ function EventLog({ range, counts }: { range: RangeKey; counts: Record<string, n
   return (
     <Card className="overflow-hidden">
       <div className="border-b border-hairline px-4 py-3">
-        <p className="text-body font-bold text-ink">Events</p>
+        <p className="font-heading text-body font-bold text-ink">Events</p>
         <p className="text-caption text-muted">Server errors and warnings, slow requests and queries, server starts, and what browsers report. Newest first.</p>
         <div className="mt-3 flex flex-col gap-2 md:flex-row md:items-center">
-          <div className="chiprow -mx-1 flex min-w-0 flex-1 gap-1.5 px-1">
+          <div className="chiprow -mx-1 flex min-w-0 flex-1 gap-1.5 px-1 md:flex-wrap">
             {FILTERS.map((f) => (
               <Chip key={f.key} active={filter === f.key} onClick={() => setFilter(f.key)}>
                 {f.label} <span className="tabular text-muted">{num(countOf(f))}</span>

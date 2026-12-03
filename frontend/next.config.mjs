@@ -14,6 +14,8 @@ const WEB_VERSION = sha ? `${version} (${sha})` : version;
 
 const nextConfig = {
   reactStrictMode: true,
+  // `next dev` only: its "N" badge sits bottom-right, off the corner where the sidebar's status pill and your name are.
+  devIndicators: { position: "bottom-right" },
   env: { NEXT_PUBLIC_WEB_VERSION: WEB_VERSION },
   // `next dev` refuses /_next/* requests from any host but localhost, which leaves a page
   // opened from another device (an iPad on the same Wi-Fi) unhydrated. Allow private LAN IPs.

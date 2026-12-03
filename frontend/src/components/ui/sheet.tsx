@@ -23,12 +23,12 @@ export const SheetContent = forwardRef<
   React.ComponentPropsWithoutRef<typeof DialogPrimitive.Content>
 >(({ className, children, ...props }, ref) => (
   <DialogPrimitive.Portal>
-    <DialogPrimitive.Overlay className="sheet-overlay fixed inset-0 z-50 bg-[rgba(35,42,58,0.5)]" />
+    <DialogPrimitive.Overlay className="glass-scrim sheet-overlay fixed inset-0 z-50" />
     <DialogPrimitive.Content
       ref={ref}
       className={cn(
         "sheet-panel fixed left-1/2 top-1/2 z-50 flex w-[min(560px,calc(100vw-2rem))] -translate-x-1/2 -translate-y-1/2 flex-col",
-        "max-h-[min(88vh,calc(100dvh-2rem))] rounded-card bg-surface shadow-modal focus:outline-none",
+        "glass-sheet max-h-[min(88vh,calc(100dvh-2rem))] rounded-sheet focus:outline-none",
         className
       )}
       {...props}
@@ -47,7 +47,7 @@ export function SheetHeader({ title, action }: { title: string; action?: React.R
       {action ?? (
         <DialogPrimitive.Close
           aria-label="Close"
-          className="grid h-10 w-10 shrink-0 place-items-center rounded-full text-muted hover:bg-rowhover focus-visible:outline focus-visible:outline-2 focus-visible:outline-navy"
+          className="grid h-9 w-9 shrink-0 place-items-center rounded-input bg-ink/[0.05] text-muted hover:bg-ink/10 hover:text-ink focus-visible:outline focus-visible:outline-2 focus-visible:outline-navy touch:h-11 touch:w-11"
         >
           <X className="h-4 w-4" />
         </DialogPrimitive.Close>

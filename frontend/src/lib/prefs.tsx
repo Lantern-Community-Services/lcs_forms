@@ -17,6 +17,11 @@ interface Prefs {
   setCustomThemeColor: (color: string) => void;
   collapsed: boolean;
   toggleCollapsed: () => void;
+  /** The colour field behind the page drifts slowly (glass.css). On by default on a computer, off on a phone or iPad. */
+  drift: boolean;
+  setDrift: (drift: boolean) => void;
+  /** The device asks for reduced motion: the field stays still whatever `drift` says. */
+  driftPaused: boolean;
 }
 
 const PrefsContext = createContext<Prefs | null>(null);
@@ -80,6 +85,14 @@ export function PrefsProvider({ children }: { children: ReactNode }) {
   const [theme, setTheme] = useState<ThemeName>(readTheme);
   const [customThemeColor, setCustomThemeColor] = useState(readColor);
   const [collapsed, setCollapsed] = useState(() => readBool("ln.collapsed", false));
+  // null = nobody has chosen on this device: follow the kind of device.
+  const [driftChoice, setDriftChoice] = useState<boolean | null>(() => {
+    const v = readStorage("ln.drift");
+    return v === null ? null : v === "1";
+  });
+  const [kind, setKind] = useState(currentDeviceKind);
+  const [calm, setCalm] = useState(() => window.matchMedia?.("(prefers-reduced-motion: reduce)").matches ?? false);
+  const drift = driftChoice ?? kind === "desktop";
 
   useEffect(() => {
     document.documentElement.classList.toggle("dark", dark);
@@ -92,6 +105,7 @@ export function PrefsProvider({ children }: { children: ReactNode }) {
   useLayoutEffect(() => {
     const update = () => {
       document.documentElement.dataset.device = currentDeviceKind();
+      setKind(currentDeviceKind());
     };
     update();
     const queries = ["(max-width: 767px)", "(min-width: 768px) and (pointer: coarse)"].map((q) => window.matchMedia?.(q));
@@ -106,7 +120,7 @@ export function PrefsProvider({ children }: { children: ReactNode }) {
     writeStorage("ln.theme", theme);
 
     if (theme !== "custom") {
-      ["--c-brand", "--c-brand-600", "--c-brand-700", "--c-on-brand", "--c-accent", "--c-sidebar", "--c-navsel", "--c-rowhover"].forEach((key) => root.style.removeProperty(key));
+      ["--c-brand", "--c-brand-600", "--c-brand-700", "--c-on-brand", "--c-accent", "--c-sidebar", "--c-navsel", "--c-rowhover", "--field-a", "--field-b", "--field-c", "--field-d"].forEach((key) => root.style.removeProperty(key));
       return;
     }
 
@@ -123,9 +137,14 @@ export function PrefsProvider({ children }: { children: ReactNode }) {
     // In light mode a light colour would vanish as link text on white, so it is
     // darkened over halfway to black instead.
     root.style.setProperty("--c-accent", dark ? blend(color, [255, 255, 255], 0.45) : light ? blend(color, [0, 0, 0], 0.45) : color.join(" "));
-    root.style.setProperty("--c-sidebar", dark ? blend(color, [5, 5, 5], 0.12) : blend(color, [255, 255, 255], 0.08));
-    root.style.setProperty("--c-navsel", dark ? blend(color, [15, 15, 15], 0.32) : blend(color, [255, 255, 255], 0.19));
-    root.style.setProperty("--c-rowhover", dark ? blend(color, [15, 15, 15], 0.12) : blend(color, [255, 255, 255], 0.06));
+    // The glass (sidebar, dock) takes a breath of the colour; the field behind everything takes the colour itself.
+    root.style.setProperty("--c-sidebar", dark ? blend(color, [20, 26, 40], 0.14) : blend(color, [255, 255, 255], 0.06));
+    root.style.setProperty("--c-navsel", dark ? blend(color, [22, 28, 42], 0.34) : blend(color, [255, 255, 255], 0.17));
+    root.style.setProperty("--c-rowhover", dark ? blend(color, [22, 28, 42], 0.12) : blend(color, [255, 255, 255], 0.05));
+    root.style.setProperty("--field-a", blend(picked, [255, 255, 255], 0.6));
+    root.style.setProperty("--field-b", picked.join(" "));
+    root.style.setProperty("--field-c", blend(picked, [107, 170, 196], 0.5));
+    root.style.setProperty("--field-d", blend(picked, [0, 0, 0], 0.6));
     writeStorage("ln.theme.custom", customThemeColor);
   }, [theme, customThemeColor, dark]);
 
@@ -133,8 +152,12 @@ export function PrefsProvider({ children }: { children: ReactNode }) {
   // Android its address bar from <meta name="theme-color">. Declared after the
   // effects above so it reads the colours they've just applied.
   useEffect(() => {
-    const channels = getComputedStyle(document.documentElement).getPropertyValue("--c-sidebar").trim();
-    if (!channels) return;
+    // The top of the colour field: the page colour with the field's first pool over it (index.css --field).
+    const style = getComputedStyle(document.documentElement);
+    const page = style.getPropertyValue("--c-appbg").trim().split(/\s+/).map(Number);
+    const pool = style.getPropertyValue(dark ? "--field-b" : "--field-a").trim().split(/\s+/).map(Number);
+    if (page.length !== 3 || pool.length !== 3 || [...page, ...pool].some(Number.isNaN)) return;
+    const channels = blend(pool as [number, number, number], page as [number, number, number], dark ? 0.34 : 0.45);
     let meta = document.querySelector<HTMLMetaElement>('meta[name="theme-color"]');
     if (!meta) {
       meta = document.createElement("meta");
@@ -150,8 +173,25 @@ export function PrefsProvider({ children }: { children: ReactNode }) {
     writeStorage("ln.collapsed", collapsed ? "1" : "0");
   }, [collapsed]);
 
+  // The drifting field: only where it is wanted, and never against "reduce motion".
+  useEffect(() => {
+    const q = window.matchMedia?.("(prefers-reduced-motion: reduce)");
+    const on = () => setCalm(q.matches);
+    q?.addEventListener?.("change", on);
+    return () => q?.removeEventListener?.("change", on);
+  }, []);
+  useEffect(() => {
+    const root = document.documentElement;
+    if (drift && !calm) root.dataset.field = "drift";
+    else delete root.dataset.field;
+  }, [drift, calm]);
+  const setDrift = (on: boolean) => {
+    setDriftChoice(on);
+    writeStorage("ln.drift", on ? "1" : "0");
+  };
+
   return (
-    <PrefsContext.Provider value={{ dark, setDark, theme, setTheme, customThemeColor, setCustomThemeColor, collapsed, toggleCollapsed: () => setCollapsed((c) => !c) }}>
+    <PrefsContext.Provider value={{ dark, setDark, theme, setTheme, customThemeColor, setCustomThemeColor, collapsed, toggleCollapsed: () => setCollapsed((c) => !c), drift, setDrift, driftPaused: calm }}>
       {children}
     </PrefsContext.Provider>
   );

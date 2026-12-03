@@ -278,7 +278,7 @@ export function AdminPeople() {
         }
       />
       <div className="mb-3 flex flex-wrap items-center gap-2">
-        <div className="chiprow flex gap-2">
+        <div className="glass-tabs">
           {TABS.map((t) => (
             <Chip key={t.key} active={tab === t.key} onClick={() => setTab(t.key)}>
               {t.label}

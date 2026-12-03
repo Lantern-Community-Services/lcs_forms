@@ -15,7 +15,7 @@ import { headerLinkClass } from "@/components/shell/FormTabs";
 import { BUILT_FORM_HEADER_WIDTH, BuiltFormHeader } from "./FormHeader";
 import { LockFormButton, useLocked } from "@/components/shell/FormLock";
 import { useToast } from "@/components/ui/toast";
-import { FormRenderer, AnswerList, type SubmitExtra } from "@/components/formkit/FormRenderer";
+import { FormRenderer, AnswerList, hasStepList, type SubmitExtra } from "@/components/formkit/FormRenderer";
 import { DraftChooser, readLocalDraft, useDraftPick } from "@/components/formkit/serverDrafts";
 import { FillShareContext, fillApi, submitErrors, useFillForm } from "@/lib/builder";
 import { ApiError, api } from "@/lib/api";
@@ -198,6 +198,10 @@ export function FillPage({ publicView = false, slug: slugProp, shareToken }: { p
       <CircleHelp className="h-3.5 w-3.5" /> <span className={publicView ? undefined : "hidden sm:inline"}>Show me how</span>
     </button>
   );
+  // The form itself is on screen (not the confirmation, a closed notice or the list of saved drafts): it lays out its own sheet.
+  const filling = !done && !data.closed && drafts.state.phase !== "checking" && drafts.state.phase !== "choose";
+  // A form with a step list beside it gets a wider sheet.
+  const wide = filling && hasStepList(doc);
   const content = (
     <>
       {publicView && helpButton && <div className="mb-3 flex justify-end">{helpButton}</div>}
@@ -210,12 +214,14 @@ export function FillPage({ publicView = false, slug: slugProp, shareToken }: { p
         <p className="mb-3 rounded-input border border-status-amberDot/40 bg-status-amberBg px-3 py-2 text-label text-ink">Couldn't fill in the resident. Pick them below.</p>
       )}
 
-      <Card className="p-5 md:p-8">
-        <div data-tour="form-title">
-          <h1 className={cn("font-heading text-title font-extrabold leading-tight text-ink md:text-display", !publicView && "md:hidden")}>{doc.title}</h1>
-          {doc.description && !done && <div className="prose-form mt-2 text-body text-muted" dangerouslySetInnerHTML={{ __html: doc.description }} />}
+      {/* The sheet: its heading, then the form (a step list beside it when it has steps), its buttons along the foot. */}
+      <Card className="glass-form-sheet">
+        {/* In the app the page's own header names the form, so the sheet's heading is just its description. */}
+        <div data-tour="form-title" className={cn("glass-form-head", !publicView && !(doc.description && !done) && "hidden")}>
+          <h1 className={cn("font-heading text-title font-extrabold leading-tight text-ink", !publicView && "sr-only md:hidden")}>{doc.title}</h1>
+          {doc.description && !done && <div className={cn("prose-form text-body text-muted", publicView && "mt-2")} dangerouslySetInnerHTML={{ __html: doc.description }} />}
         </div>
-        <div className="mt-6">
+        <div className={cn(!filling && "glass-form-pad")}>
           {done ? (
             <Confirmation data={data} values={done.values} entryId={done.id} queued={done.queued} onAnother={another} slug={slug} locked={locked} back={back} />
           ) : data.closed ? (
@@ -234,9 +240,10 @@ export function FillPage({ publicView = false, slug: slugProp, shareToken }: { p
             />
           ) : (
             <FillShareContext.Provider value={shareToken ?? null}>
-              {data.share && <p className="mb-4 text-label text-muted">Shared with you by {data.share.sharedBy} at Lantern Community Services.</p>}
+              {data.share && <p className="glass-form-note border-b border-hairline text-label text-muted">Shared with you by {data.share.sharedBy} at Lantern Community Services.</p>}
               <FormRenderer
                 key={round}
+                sheet
                 doc={doc}
                 slug={slug}
                 user={data.user}
@@ -259,12 +266,12 @@ export function FillPage({ publicView = false, slug: slugProp, shareToken }: { p
   );
 
   // In the app the form sits under its tabs (Form, Entries, Notifications), like a code form.
-  if (publicView) return <PublicShell>{content}</PublicShell>;
+  if (publicView) return <PublicShell wide={wide}>{content}</PublicShell>;
   return (
     <>
       <BuiltFormHeader slug={slug} actions={<>{helpButton}{!locked && <LockFormButton base={`/f/${slug}`} title={doc.title} />}</>} />
       {/* The form keeps a readable width, centered under the title and tabs (as a code form's narrower page is). */}
-      <Page className={BUILT_FORM_HEADER_WIDTH}><div className="mx-auto w-full max-w-[820px]">{content}</div></Page>
+      <Page className={BUILT_FORM_HEADER_WIDTH}><div className={cn("w-full", wide ? "max-w-[1020px]" : "max-w-[820px]")}>{content}</div></Page>
     </>
   );
 }
@@ -295,7 +302,7 @@ function Confirmation({ data, values, entryId, queued, onAnother, slug, locked, 
       )}
       {conf?.showSummary && (
         <div className="mt-5">
-          <p className="mb-1 text-micro font-bold uppercase tracking-[0.04em] text-muted">Your answers</p>
+          <p className="kicker mb-1">Your answers</p>
           <AnswerList doc={data.doc} values={values} />
         </div>
       )}
@@ -309,14 +316,14 @@ function Confirmation({ data, values, entryId, queued, onAnother, slug, locked, 
 }
 
 function InAppShell({ children }: { children: React.ReactNode }) {
-  return <Page className={BUILT_FORM_HEADER_WIDTH}><div className="mx-auto w-full max-w-[820px]">{children}</div></Page>;
+  return <Page className={BUILT_FORM_HEADER_WIDTH}><div className="w-full max-w-[820px]">{children}</div></Page>;
 }
 
 /** Public forms: no sidebar, no sign-in — just the Lantern logo and the form. */
-export function PublicShell({ children }: { children: React.ReactNode }) {
+export function PublicShell({ children, wide = false }: { children: React.ReactNode; /** Room for a step list beside the form. */ wide?: boolean }) {
   return (
-    <div className="app-height overflow-y-auto bg-appbg">
-      <div className="mx-auto max-w-[780px] px-4 py-6 md:py-10">
+    <div className="app-height overflow-y-auto scroll-thin">
+      <div className={cn("mx-auto px-4 py-6 md:py-10", wide ? "max-w-[1020px]" : "max-w-[780px]")}>
         <div className="mb-5 flex h-10 justify-center [&_svg]:h-10 [&_svg]:w-auto"><ThemedLogo /></div>
         {children}
         <p className="mt-6 text-center text-micro text-muted">Lantern Community Services</p>

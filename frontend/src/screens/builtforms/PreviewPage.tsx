@@ -8,6 +8,7 @@ import { LoadingState } from "@/components/ui/misc";
 import { FormRenderer } from "@/components/formkit/FormRenderer";
 import { api } from "@/lib/api";
 import { useAuth } from "@/lib/auth";
+import { cn } from "@/lib/utils";
 import type { BuiltFormDetail } from "@/lib/builder";
 import { cleanValues, validateValues, type FormDoc, type Values } from "@/lib/formEngine";
 
@@ -76,12 +77,12 @@ export function BuiltFormPreviewPage() {
           <RotateCcw className="h-3.5 w-3.5" /> Start over
         </button>
       </div>
-      <Card className="p-5 md:p-8">
-        <div data-tour="form-title">
-          <h1 className="font-heading text-title font-extrabold leading-tight text-ink md:text-display">{doc.title}</h1>
+      <Card className="glass-form-sheet">
+        <div data-tour="form-title" className="glass-form-head">
+          <h1 className="font-heading text-title font-extrabold leading-tight text-ink">{doc.title}</h1>
           {doc.description && <div className="prose-form mt-2 text-body text-muted" dangerouslySetInnerHTML={{ __html: doc.description }} />}
         </div>
-        <div className="mt-6">
+        <div className={cn(done && "glass-form-pad")}>
           {done ? (
             <div className="rounded-card border border-status-greenDot/40 bg-status-greenBg p-4 text-body text-ink">
               This is where the confirmation shows. In Preview nothing was saved.
@@ -90,6 +91,7 @@ export function BuiltFormPreviewPage() {
           ) : (
             <FormRenderer
               key={round}
+              sheet
               doc={doc}
               mode="preview"
               user={user ? { name: user.name, email: user.email } : null}

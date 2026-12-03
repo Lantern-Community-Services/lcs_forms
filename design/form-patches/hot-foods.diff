@@ -1,0 +1,11 @@
+--- /c/Users/COLLIN~1/AppData/Local/Temp/claude/1cfbdfed21979722/c885a4fc-f522-441a-b655-e68bf4a2c785/scratchpad/db/forms/hot-foods/pages/record.tsx	2026-12-02 15:46:26.923836100 -0500
++++ glass-db-changes/hot-foods/pages/record.tsx	2026-12-02 16:36:54.148852500 -0500
+@@ -376,7 +376,7 @@
+       </div>
+ 
+       <div className="mx-auto flex min-h-0 w-full max-w-[1240px] flex-1 flex-col lg:flex-row">
+-        <aside className="flex-none border-b border-hairline bg-sidebar px-4 py-1.5 scroll-thin md:px-7 md:py-3 lg:w-[272px] lg:overflow-y-auto lg:border-b-0 lg:border-r lg:px-5 lg:py-4 desktop:!bg-transparent desktop:!pl-0 desktop:!pr-6 desktop:!py-6">
++        <aside className="flex-none border-b border-hairline bg-sidebar px-4 py-1.5 scroll-thin md:px-7 md:py-3 lg:w-[272px] lg:overflow-y-auto lg:border-b-0 lg:border-r lg:px-5 lg:py-4 desktop:!bg-transparent desktop:!pl-7 desktop:!pr-6 desktop:!py-6">
+           <div className="mb-3 hidden space-y-2 border-b border-hairline pb-3 lg:block">
+             <SiteControl sites={sites} site={site} nearby={nearby} finding={finding} onChange={changeSite} />
+             {!practice && <SyncStatus q={q} saved={saved} />}

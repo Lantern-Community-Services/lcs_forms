@@ -216,7 +216,7 @@ export function CalendarPage() {
     </div>
   );
   const viewSwitch = (
-    <div role="tablist" aria-label="View" data-tour="calendar-views" className="flex shrink-0 rounded-input bg-navsel/60 p-0.5">
+    <div role="tablist" aria-label="View" data-tour="calendar-views" className="glass-tabs shrink-0">
       {(Object.keys(VIEWS) as CalendarView[])
         .filter((v) => !(phone && v === "week"))
         .map((v) => (
@@ -227,8 +227,8 @@ export function CalendarPage() {
             aria-selected={view === v}
             onClick={() => go({ view: v })}
             className={cn(
-              "min-h-[34px] rounded-[5px] px-3 text-label font-semibold transition-colors md:min-h-[30px] touch:min-h-11",
-              view === v ? "bg-surface text-ink shadow-sm dark:bg-strongline" : "text-muted hover:text-ink"
+              "min-h-[34px] px-2.5 text-label font-semibold md:min-h-[30px] md:px-3 touch:min-h-[40px]",
+              view === v ? "text-accent dark:text-white" : "text-muted hover:text-ink"
             )}
           >
             {VIEWS[v]}
@@ -289,7 +289,7 @@ export function CalendarPage() {
   return (
     <div data-fit-screen className="flex h-full min-h-0 flex-col">
       {phone ? (
-        <div data-tour="calendar-header" className="flex-none border-b border-hairline bg-sidebar px-4 pb-2.5 pt-safe-top">
+        <div data-tour="calendar-header" className="flex-none px-4 pb-2.5 pt-safe-top">
           <div className="flex items-center gap-2">
             <h1 className="text-title font-heading font-extrabold text-ink">Calendar</h1>
             <PageHelp article="calendar">Events for every site and for yours. Admins, and anyone they let edit the calendar, add them.</PageHelp>
@@ -315,7 +315,7 @@ export function CalendarPage() {
           </div>
         </div>
       ) : (
-        <div data-tour="calendar-header" className="flex-none border-b border-hairline px-4 pb-3 pt-safe-top md:px-7 md:pt-6">
+        <div data-tour="calendar-header" className="flex-none px-4 pb-3 pt-safe-top md:px-7 md:pt-6">
           <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
             <h1 className="text-title font-heading font-extrabold text-ink">Calendar</h1>
             <PageHelp article="calendar">Events for every site and for yours. Admins, and anyone they let edit the calendar, add them.</PageHelp>
@@ -352,7 +352,7 @@ export function CalendarPage() {
       )}
 
       {offerOutlook && (
-        <div className="flex flex-none flex-wrap items-center gap-x-3 gap-y-2 border-b border-hairline bg-status-blueBg px-4 py-2.5 text-label text-status-blueText md:px-7">
+        <div className="mx-3 mb-2 flex flex-none flex-wrap items-center gap-x-3 gap-y-2 rounded-panel bg-status-blueBg px-3.5 py-2 text-label text-status-blueText md:mx-7">
           <Mail className="h-4 w-4 shrink-0" aria-hidden />
           <span className="min-w-0 flex-1">Want these events in your Outlook calendar too?</span>
           <Button size="sm" variant="secondary" onClick={() => setShowOutlook(true)}>Set up</Button>
@@ -360,7 +360,8 @@ export function CalendarPage() {
         </div>
       )}
 
-      <div className="relative min-h-0 flex-1">{content}</div>
+      {/* The calendar itself: one glass card that fills the rest of the screen. */}
+      <div className="relative mx-2 mb-2 min-h-0 flex-1 overflow-hidden rounded-card border border-hairline bg-surface shadow-card md:mx-7 md:mb-5">{content}</div>
 
       <EventDetail occ={open} today={today} colors={colors} onClose={() => setOpen(null)} onEdit={onEdit} onDelete={onDelete} />
       <ScopeDialog

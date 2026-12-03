@@ -303,12 +303,14 @@ function AppEditor({ initial }: { initial: Project }) {
           </div>
           {/* Bottom panel */}
           <div className="flex-none border-t border-hairline bg-surface">
-            <div className="flex items-center gap-1 overflow-x-auto px-2 pr-3 [scrollbar-width:none]">
-              {([["problems", `Problems${allProblems.length ? ` (${allProblems.length})` : ""}`, AlertTriangle], ["console", `Console${consoleLines.length ? ` (${consoleLines.length})` : ""}`, Terminal], ["versions", "Versions", History], ["settings", "Settings", Pencil], ["reference", "SDK reference", BookOpen]] as const).map(([k, label, Icon]) => (
-                <button key={k} onClick={() => { setPanel(k); setPanelOpen(true); }} className={cn("inline-flex shrink-0 items-center gap-1 whitespace-nowrap border-b-2 px-2 py-1.5 text-caption font-semibold", panel === k && panelOpen ? "border-navy text-ink" : "border-transparent text-muted hover:text-ink")}>
-                  <Icon className="h-3.5 w-3.5" /> {label}
-                </button>
-              ))}
+            <div className="flex items-center gap-1 overflow-x-auto px-2 py-1 pr-3 [scrollbar-width:none]">
+              <div role="tablist" aria-label="Panels" className="glass-tabs flex-none">
+                {([["problems", `Problems${allProblems.length ? ` (${allProblems.length})` : ""}`, AlertTriangle], ["console", `Console${consoleLines.length ? ` (${consoleLines.length})` : ""}`, Terminal], ["versions", "Versions", History], ["settings", "Settings", Pencil], ["reference", "SDK reference", BookOpen]] as const).map(([k, label, Icon]) => (
+                  <button key={k} role="tab" aria-selected={panel === k && panelOpen} onClick={() => { setPanel(k); setPanelOpen(true); }} className={cn("inline-flex min-h-[26px] shrink-0 items-center gap-1 whitespace-nowrap px-2 text-caption font-semibold", panel === k && panelOpen ? "text-ink" : "text-muted hover:text-ink")}>
+                    <Icon className="h-3.5 w-3.5" /> {label}
+                  </button>
+                ))}
+              </div>
               <div className="flex-1" />
               {panel === "console" && panelOpen && <button onClick={() => setConsole([])} className="shrink-0 px-1.5 py-1 text-caption font-semibold text-muted hover:text-ink">Clear</button>}
               <button onClick={() => setPanelOpen((o) => !o)} className="shrink-0 rounded p-1.5 text-muted hover:text-ink" aria-label="Toggle panel"><ChevronDown className={cn("h-4 w-4 transition-transform", !panelOpen && "rotate-180")} /></button>

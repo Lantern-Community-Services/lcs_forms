@@ -60,7 +60,7 @@ export function AdminGroups() {
                       <UsersRound className="h-[18px] w-[18px]" />
                     </span>
                     <span className="min-w-0 flex-1">
-                      <span className="block text-body-lg font-bold text-ink">{g.name}</span>
+                      <span className="block font-heading text-body-lg font-bold text-ink">{g.name}</span>
                       <span className="block text-label text-muted">
                         {g.members.length} {g.members.length === 1 ? "person" : "people"}
                         {g.members.some((m) => m.via === "added") && ` · ${g.members.filter((m) => m.via === "added").length} added by hand`}
@@ -89,7 +89,7 @@ function PositionList({ titles, className }: { titles: JobTitle[]; className?: s
       <p className="mb-1 text-caption font-semibold text-muted">{titles.length === 1 ? "1 position" : `${titles.length} positions`}</p>
       <ul className="flex flex-wrap gap-1">
         {titles.map((t) => (
-          <li key={t.title} className="rounded-pill bg-subtle px-2 py-0.5 text-caption text-ink">
+          <li key={t.title} className="max-w-full rounded-input bg-subtle px-2 py-0.5 text-caption text-ink [overflow-wrap:anywhere]">
             {t.title}
             {t.people > 0 && <span className="ml-1 text-muted">· {t.people}</span>}
           </li>

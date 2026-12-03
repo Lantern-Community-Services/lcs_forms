@@ -28,3 +28,7 @@ forms/*/lcs-sdk.d.ts
 # Local HTTPS for iPad testing (frontend/scripts/dev-https.mjs): includes the dev
 # certificate authority's private key.
 .dev-https/
+
+# Local design screenshots (design/glass-tools/shoot.mjs) and database-form patches
+glass-shots/
+glass-db-changes/

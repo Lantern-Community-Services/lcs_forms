@@ -30,19 +30,31 @@ can be built exactly; anything else has to be invented, so flag it.
   color blindness in light and dark (slotColor(0-7)); never pick chart colors by hand.
 - Icons: lucide-react (any icon, 1.5–2px stroke, 16–20px in UI, 24px+ for touch-first actions).
 
+## The look: Glass
+A soft field of the brand colours (navy, sky, teal, green) sits behind every screen, and a code form's
+page is clear over it. Don't paint the page: no bg-surface or bg-white on a page's outer wrapper. Put
+content in cards (rounded-card border border-hairline bg-surface shadow-card): the site draws those part
+clear with a lit top edge. A bar along the foot of a screen (border-t border-hairline bg-surface) and a
+side panel (bg-sidebar) are drawn clear as well. Popups and full-screen overlays stay solid.
+
 ## Tokens (Tailwind names)
-Surfaces: bg-appbg (app background), bg-surface (screens, cards), bg-sidebar (side panels, toolbars),
-bg-subtle / bg-subtle2 (quiet fills), bg-navsel (selected row), bg-rowhover.
-Text: text-ink (primary), text-muted (secondary), text-accent (links; navy in light, light in dark).
+Surfaces: bg-surface (cards, fields, bars), bg-sidebar (side panels), bg-appbg (a grey well inside a card),
+bg-subtle / bg-subtle2 (quiet fills), bg-navsel (selected row or chip), bg-rowhover.
+Text: text-ink (primary), text-muted (secondary), text-accent (links; deep teal in light, sky in dark).
 Lines: border-hairline (default), border-strongline (emphasis), divide-hairline.
 Brand: bg-navy (primary actions; follows the person's chosen theme color), text-white on it.
 Status (bg / text / dot for each): status-amber*, status-blue*, status-green*, status-red*, status-violet*,
 status-neutral* — e.g. bg-status-greenBg text-status-greenText. Amber = needs attention, green = done,
 red = refused / destructive, blue = info, violet = rules / logic.
-Radii: rounded-card (10px), rounded-panel (9px), rounded-input (6px), rounded-pill.
-Shadows: shadow-card, shadow-panel, shadow-modal.
-Type: Archivo everywhere. font-heading font-extrabold for titles (23–32px), 13–16px body,
-text-micro (11px) for small caps labels (uppercase tracking-wide font-bold text-muted).
+Radii: rounded-card (14px, 12px on a phone) for containers, rounded-panel (12px) for menus and tiles,
+rounded-input (8px) for buttons and fields, rounded-sheet (16px) for dialogs. Nothing rounder than 16px;
+rounded-pill is for chips, counts and status badges only, never buttons or cards.
+Shadows: shadow-card, shadow-panel, shadow-modal (each carries the lit top edge).
+Type: the brand fonts. Titles are Montserrat at 600: font-heading font-extrabold (the weight class
+resolves to 600 in a heading), 20–32px. Text is Source Sans 3, 13–16px; font-bold is 700 there.
+Small labels are sentence case (text-caption font-semibold text-muted), not all caps.
+A filter with a few choices is a segmented control: a role="tablist" track with role="tab" buttons
+(aria-selected); the site styles the track and the selected tile.
 Every token has a dark-mode value; design both, never hard-code hex.
 
 ## Layout rules

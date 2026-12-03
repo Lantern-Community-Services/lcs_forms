@@ -290,7 +290,7 @@ export function ReviewPage() {
               </div>
 
               {(canAct || canRemove) && (
-                <div className="mt-5 flex items-end justify-center gap-6">
+                <div className="mt-5 flex items-end justify-center gap-6 touch:mt-3">
                   {/* Labels on one line: the smaller Skip circle sits lower, not its label higher. */}
                   <RoundAction label="Remove" tone="red" disabled={!canRemove || Boolean(pose)} onClick={() => askRemove(top)}>
                     <X className="h-7 w-7" strokeWidth={2.6} />

@@ -537,7 +537,7 @@ export function TourOverlay({ tour, index, onIndex, onEnd }: {
           aria-describedby={step.body ? "tour-step-body" : undefined}
           tabIndex={-1}
           className={cn(
-            "tour-card fixed z-[210] rounded-[18px] border border-hairline bg-surface p-4 shadow-panel outline-none md:p-5",
+            "tour-card glass-sheet fixed z-[210] rounded-sheet p-4 outline-none md:p-5",
             phone && "inset-x-3",
             shaking && "tour-card-nudge"
           )}

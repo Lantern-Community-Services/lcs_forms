@@ -1,75 +1,71 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
-import { ArrowLeft, ArrowRight, GripVertical, LayoutDashboard, PencilLine, Plus, Trash2, X } from "lucide-react";
+import { ArrowDown, ArrowLeft, ArrowLeftRight, ArrowRight, ArrowUp, ChevronDown, GripVertical, LayoutDashboard, Move, PencilLine, Plus, Trash2, X } from "lucide-react";
+import { Tag } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { useToast } from "@/components/ui/toast";
 import { useAuth } from "@/lib/auth";
-import { useMediaQuery } from "@/lib/useMediaQuery";
 import { cn } from "@/lib/utils";
 import {
-  SIZE_LABEL,
-  SIZE_SPAN,
+  COVERED_BY,
+  ZONE_LABEL,
   clean,
+  defaultZone,
+  expandFormStats,
+  inZone,
+  isCount,
+  isFormCounts,
   loadLayout,
-  moveTo,
-  defaultLayout,
+  nudge,
+  place,
   presets,
   sameLayout,
   saveLayout,
+  suggestedPreset,
+  swapColumn,
+  workFor,
   type LayoutItem,
   type Preset,
   type WidgetId,
   type WidgetSize,
+  type Zone,
 } from "./layout";
-import { WIDGETS, WIDGET_BY_ID, type WidgetCtx, type WidgetDef } from "./widgets";
+import { WIDGETS, formCountsWidget, type WidgetCtx, type WidgetDef } from "./widgets";
 
 /**
  * Home's dashboard on tablet and desktop, which each person can arrange for
- * themselves. It starts on a simple, focused default (layout.ts
- * defaultLayout: what needs them, what's coming up, recent activity,
- * notifications), so nobody has to set it up before using it. The forms are
- * on their own page (/forms). Customize opens the editor with the widget
- * panel beside it, where layouts are picked and widgets
- * are added (or a layout picked), dragged to new places, resized (S / M / L /
- * Full) and removed. Nothing changes until Save; Cancel throws the draft away.
+ * themselves. It starts on a simple, focused default (layout.ts), so nobody
+ * has to set it up before using it.
  *
- * Ported from the invoices site's dashboard (lcs_invoices screens/Dashboard).
- * Moving widgets works like rearranging apps on an iPhone: in the editor they
- * jiggle, the one picked up lifts and follows the pointer or finger, the rest
- * slide out of its way, and it settles into its new place when let go. On a
- * touchscreen a widget is picked up by pressing and holding (so a swipe still
- * scrolls the page), or straight away by its handle.
+ * The page has three places (layout.ts): a row of counts across the top, whose
+ * tiles grow to fill the row; a wide column; and a narrow column beside it.
+ * Each column is a stack, so widgets of different heights never leave holes,
+ * and nothing is sized by hand. On a narrow page (an iPad upright) the columns
+ * become one.
  *
- * The phone keeps its fixed home screen (screens/Home): there's no room to
- * arrange anything, and the forms have to be reachable without scrolling.
+ * Customize opens the editor with the widget panel beside it. Widgets are
+ * dragged to new places (between the columns too), or moved with the arrows on
+ * each one; the column button sends a list to the other column. Nothing
+ * changes until Save; Cancel throws the draft away. Dragging works like
+ * rearranging apps on an iPhone: in the editor widgets jiggle, the one picked
+ * up lifts and follows the pointer or finger, and the rest slide out of its
+ * way. On a touchscreen a widget is picked up by pressing and holding (so a
+ * swipe still scrolls the page), or straight away by its handle.
+ *
+ * The phone keeps its fixed home screen (screens/Home).
  */
 export function HomeDashboard({ heading, ctx }: { heading: React.ReactNode; ctx: WidgetCtx }) {
-  const { user, can } = useAuth();
   const toast = useToast();
-  const desktop = useMediaQuery("(min-width: 1280px)");
-  const userId = user?.id ?? "anon";
-  const rosterAccess = can("roster.view");
-
-  const available = useMemo(() => WIDGETS.filter((w) => !w.allowed || w.allowed(can)), [can]);
-  const allowedSizes = useMemo(() => {
-    const ids = new Map(available.map((w) => [w.id, w.sizes]));
-    return (id: WidgetId) => ids.get(id) ?? null;
-  }, [available]);
-  const presetList = useMemo(
-    () => presets(desktop, rosterAccess).map((p) => ({ ...p, items: clean(p.items, allowedSizes) })),
-    [desktop, rosterAccess, allowedSizes]
-  );
-
-  // Nothing saved on this device yet: the focused default.
-  const fallback = useMemo(() => clean(defaultLayout(desktop, rosterAccess), allowedSizes), [desktop, rosterAccess, allowedSizes]);
-  const [saved, setSaved] = useState<LayoutItem[]>(() => loadLayout(userId, allowedSizes) ?? fallback);
-  useEffect(() => setSaved(loadLayout(userId, allowedSizes) ?? fallback), [userId, allowedSizes, fallback]);
+  const { userId, defs, available, presetList, suggested, initial } = useHomeLayout(ctx);
+  const [saved, setSaved] = useState<LayoutItem[]>(initial);
+  useEffect(() => setSaved(initial), [initial]);
 
   const [draft, setDraft] = useState<LayoutItem[] | null>(null);
   const [paletteOpen, setPaletteOpen] = useState(false);
   const editing = draft !== null;
   const items = draft ?? saved;
 
-  const { gridRef, slotRef, cardRef, cardProps, dragging, animated } = useDragSort(items, editing, (next) => setDraft(next));
+  const { boxRef, wide } = useRoomForTwoColumns();
+  const { gridRef, slotRef, cardRef, zoneRef, cardProps, dragging, animated } = useDragSort(items, editing, (next) => setDraft(next));
 
   const start = (from: LayoutItem[] = saved) => {
     setDraft(from);
@@ -101,38 +97,128 @@ export function HomeDashboard({ heading, ctx }: { heading: React.ReactNode; ctx:
   }, [editing, paletteOpen]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const update = (fn: (items: LayoutItem[]) => LayoutItem[]) => draft && animated(fn(draft));
-  const add = (w: WidgetDef) => update((d) => (d.some((x) => x.id === w.id) ? d : [...d, { id: w.id, size: w.sizes[0] }]));
+  const add = (w: WidgetDef) => update((d) => (d.some((x) => x.id === w.id) ? d : [...d, { id: w.id, zone: defaultZone(w.id) }]));
   const remove = (id: WidgetId) => update((d) => d.filter((x) => x.id !== id));
-  const resize = (id: WidgetId, size: WidgetSize) => update((d) => d.map((x) => (x.id === id ? { ...x, size } : x)));
-  const nudge = (id: WidgetId, by: -1 | 1) => update((d) => moveTo(d, id, d.findIndex((x) => x.id === id) + by));
 
   const placed = new Set(items.map((x) => x.id));
-  const visible = items.filter((it) => {
-    const def = WIDGET_BY_ID.get(it.id);
-    return def && (editing || !def.isEmpty?.(ctx));
-  });
+  // A count whose list is on the page says the same thing twice ("Needs your attention 5" over the list of 5): it steps aside.
+  const coveredBy = (id: WidgetId) => {
+    const by = COVERED_BY[id];
+    return by && placed.has(by) ? defs.get(by) : undefined;
+  };
+  // What shows in each place: outside the editor, a widget with nothing to show right now (or covered by its list) leaves no gap.
+  const shown = (zone: Zone) =>
+    inZone(items, zone).filter((it) => {
+      const def = defs.get(it.id);
+      return def && (editing || (!def.isEmpty?.(ctx) && !coveredBy(it.id)));
+    });
+  const top = shown("top");
+  const main = shown("main");
+  const side = shown("side");
+  // A lone count doesn't stretch across the whole row (one number 1,100px wide read as a banner).
+  const lone = top.length === 1 && countSpan(defs.get(top[0].id)!, ctx) === 1;
   const unchanged = draft !== null && sameLayout(draft, saved);
   // Emptied in the editor: offer the layouts to start again from.
-  const blank = editing && visible.length === 0;
+  const blank = editing && top.length + main.length + side.length === 0;
+  // Two columns when there's room, and (outside the editor) both have something in them.
+  const twoCols = wide && (editing || (main.length > 0 && side.length > 0));
+
+  /** The width a widget draws at, from where it sits. */
+  const sizeFor = (def: WidgetDef, zone: Zone): WidgetSize => {
+    const want: WidgetSize = zone === "side" ? (twoCols ? "small" : "medium") : twoCols ? "large" : "full";
+    if (def.sizes.includes(want)) return want;
+    return (["medium", "large", "small", "full"] as WidgetSize[]).find((s) => def.sizes.includes(s)) ?? def.sizes[0];
+  };
+
+  const slot = (it: LayoutItem, i: number, list: LayoutItem[], className?: string, span = 1) => {
+    const def = defs.get(it.id)!;
+    const lifted = dragging === it.id;
+    const covered = editing ? coveredBy(it.id) : undefined;
+    return (
+      <div
+        key={it.id}
+        ref={slotRef(it.id)}
+        data-widget={it.id}
+        className={cn("dashboard-widget relative min-w-0 rounded-card", className)}
+        // A form's counts card with two or three counts takes that many counts' room in the row.
+        style={span > 1 ? { flexGrow: span, flexBasis: `${span * 220}px` } : undefined}
+      >
+        {/* Where it will land: a soft, filled shape left behind while it's carried (the card's own area, not its controls strip). */}
+        {lifted && <div aria-hidden className="absolute inset-x-0 bottom-0 top-[38px] rounded-card bg-navsel/40 ring-1 ring-inset ring-accent/25 touch:top-[46px]" />}
+        <div
+          ref={cardRef(it.id)}
+          {...cardProps(it.id)}
+          className={cn(
+            "relative h-full",
+            // In the editor each widget gets a strip on top for its controls, so they never cover its heading.
+            editing && "cursor-grab select-none pt-[38px] [-webkit-touch-callout:none] touch:pt-[46px]",
+            lifted && "z-30 cursor-grabbing"
+          )}
+        >
+          {editing && (
+            <CardControls
+              def={def}
+              zone={it.zone}
+              first={i === 0}
+              last={i === list.length - 1}
+              onNudge={(by) => update((d) => nudge(d, it.id, by))}
+              onSwap={() => update((d) => swapColumn(d, it.id))}
+              onRemove={() => remove(it.id)}
+            />
+          )}
+          <div
+            className={cn("relative h-full rounded-card transition-shadow duration-200", editing && !lifted && "dashboard-jiggle", lifted && "shadow-[0_22px_48px_rgba(35,42,58,0.28)]")}
+            style={editing ? ({ "--jiggle": JIGGLE[it.zone], animationDelay: `${-((i * 97) % 260)}ms` } as React.CSSProperties) : undefined}
+          >
+            <div
+              // In the editor the widget is a picture of itself: nothing inside it takes a tap.
+              inert={editing || undefined}
+              className={cn("h-full", editing && "pointer-events-none rounded-card ring-1 ring-strongline", lifted && "ring-2 ring-accent", covered && "opacity-50")}
+            >
+              {def.render(ctx, sizeFor(def, it.zone))}
+            </div>
+            {covered && (
+              <p className="pointer-events-none absolute inset-x-2 bottom-2 rounded-[6px] bg-surface/95 px-2 py-1 text-caption font-semibold leading-snug text-ink shadow-card">
+                Hidden while {covered.title} is on the page
+              </p>
+            )}
+          </div>
+        </div>
+      </div>
+    );
+  };
+
+  const column = (zone: "main" | "side", list: LayoutItem[]) => {
+    if (!editing && list.length === 0) return null;
+    return (
+      <div key={zone} ref={zoneRef(zone)} data-zone={zone} className="flex min-w-0 flex-col gap-4 xl:gap-5">
+        {editing && !twoCols && <p className="-mb-1 text-caption font-semibold text-muted">{ZONE_LABEL[zone]}</p>}
+        {list.map((it, i) => slot(it, i, list))}
+        {editing && list.length === 0 && (
+          <div className="rounded-card bg-subtle/70 px-4 py-8 text-center text-label text-muted ring-1 ring-inset ring-hairline">
+            Drag a list here, or add one from the panel.
+          </div>
+        )}
+      </div>
+    );
+  };
 
   return (
-    <div>
+    <div ref={boxRef}>
       <div className="enter-up mb-5 flex flex-wrap items-center justify-between gap-4 xl:mb-6">
         <div className="min-w-0">{heading}</div>
         <div className="flex flex-wrap items-center gap-2">
           {editing ? (
-            <>
-              {/* With the panel open these are in its footer instead (it covers this corner). */}
-              {!paletteOpen && (
-                <>
-                  <Button variant="secondary" onClick={() => setPaletteOpen(true)}>
-                    <Plus className="h-4 w-4" /> Widgets and layouts
-                  </Button>
-                  <Button variant="secondary" onClick={cancel}>Cancel</Button>
-                  <Button onClick={save} disabled={unchanged}>Save</Button>
-                </>
-              )}
-            </>
+            // With the panel open these are in its footer instead (it covers this corner).
+            !paletteOpen && (
+              <>
+                <Button variant="secondary" onClick={() => setPaletteOpen(true)}>
+                  <Plus className="h-4 w-4" /> Widgets and layouts
+                </Button>
+                <Button variant="secondary" onClick={cancel}>Cancel</Button>
+                <Button onClick={save} disabled={unchanged}>Save</Button>
+              </>
+            )
           ) : (
             <Button variant="secondary" size="sm" onClick={() => start()} data-tour="home-edit">
               <PencilLine className="h-4 w-4" /> Customize
@@ -142,8 +228,9 @@ export function HomeDashboard({ heading, ctx }: { heading: React.ReactNode; ctx:
       </div>
 
       {editing && !blank && (
-        <p className="enter-up mb-3 rounded-input border border-dashed border-strongline bg-subtle px-4 py-2.5 text-label text-muted" role="status">
-          Drag a widget to move it (on an iPad, press and hold it first). Pick S, M, L or Full for its width. Saved on this device only.
+        <p className="enter-up mb-4 flex items-start gap-2 text-label text-muted" role="status">
+          <Move className="mt-0.5 h-4 w-4 shrink-0" aria-hidden />
+          <span>Drag a widget to move it (on an iPad, press and hold it first), or use the arrows on it. Counts sit in the top row; lists go in the wide or the narrow column. Saved on this device only.</span>
         </p>
       )}
 
@@ -151,66 +238,27 @@ export function HomeDashboard({ heading, ctx }: { heading: React.ReactNode; ctx:
         <EmptyDashboard
           editing={editing}
           presetList={presetList}
+          suggestedId={suggested.id}
           onPreset={(p) => (editing ? animated(p.items) : start(p.items))}
           onBuild={() => (editing ? setPaletteOpen(true) : start())}
         />
       )}
-      {visible.length > 0 && (
-        // Each widget is as tall as its content: stretched to the tallest in its row, a short
-        // list (one upcoming event) left a box of empty space under it.
-        <div ref={gridRef} className="relative mb-7 grid grid-cols-6 items-start gap-3.5 xl:grid-cols-12 xl:gap-5">
-          {visible.map((it, i) => {
-            const def = WIDGET_BY_ID.get(it.id)!;
-            const lifted = dragging === it.id;
-            return (
-              <div
-                key={it.id}
-                ref={slotRef(it.id)}
-                data-widget={it.id}
-                className={cn(
-                  "dashboard-widget relative min-w-0 rounded-card",
-                  SIZE_SPAN[it.size],
-                  def.compact && "self-start",
-                  // Where it will land: an outline left behind while it's carried.
-                  lifted && "bg-navsel/30 outline-dashed outline-2 -outline-offset-2 outline-accent/45"
-                )}
-              >
-                <div
-                  ref={cardRef(it.id)}
-                  {...cardProps(it.id)}
-                  className={cn(
-                    "h-full",
-                    editing && "cursor-grab select-none [-webkit-touch-callout:none]",
-                    lifted && "relative z-30 cursor-grabbing"
-                  )}
-                >
-                  <div
-                    className={cn("flex h-full flex-col gap-1.5 rounded-card transition-shadow duration-200", editing && !lifted && "dashboard-jiggle", lifted && "shadow-[0_22px_48px_rgba(35,42,58,0.28)]")}
-                    style={editing ? ({ "--jiggle": JIGGLE[it.size], animationDelay: `${-((i * 97) % 260)}ms` } as React.CSSProperties) : undefined}
-                  >
-                    {editing && (
-                      <EditBar
-                        def={def}
-                        size={it.size}
-                        first={i === 0}
-                        last={i === visible.length - 1}
-                        onResize={(s) => resize(it.id, s)}
-                        onNudge={(by) => nudge(it.id, by)}
-                        onRemove={() => remove(it.id)}
-                      />
-                    )}
-                    <div
-                      // In the editor the widget is a picture of itself: nothing inside it takes a tap.
-                      inert={editing || undefined}
-                      className={cn("min-h-0 flex-1", editing && "pointer-events-none rounded-card ring-1 ring-strongline", lifted && "ring-2 ring-accent")}
-                    >
-                      {def.render(ctx, it.size)}
-                    </div>
-                  </div>
-                </div>
-              </div>
-            );
-          })}
+
+      {!blank && (
+        // Slots are positioned against this box, which the drag measures from (its zones aren't positioned).
+        <div ref={gridRef} className="relative mb-7">
+          {top.length > 0 && (
+            <div ref={zoneRef("top")} data-zone="top" className="mb-4 flex flex-wrap gap-3.5 xl:mb-5 xl:gap-4">
+              {/* Each count grows to fill its row, so a row never ends in a hole; form stats take a row of their own. */}
+              {top.map((it, i) => slot(it, i, top, cn("min-w-[180px] flex-1 basis-[220px]", lone && "max-w-[420px]"), countSpan(defs.get(it.id)!, ctx)))}
+            </div>
+          )}
+          {(main.length > 0 || side.length > 0 || editing) && (
+            <div className={cn(twoCols ? "grid grid-cols-[minmax(0,1.75fr)_minmax(0,1fr)] items-start gap-4 xl:gap-5" : "flex flex-col gap-4 xl:gap-5")}>
+              {column("main", main)}
+              {column("side", side)}
+            </div>
+          )}
         </div>
       )}
 
@@ -220,11 +268,14 @@ export function HomeDashboard({ heading, ctx }: { heading: React.ReactNode; ctx:
           placed={placed}
           ctx={ctx}
           presetList={presetList}
+          suggestedId={suggested.id}
           current={items}
           unchanged={unchanged}
           onAdd={add}
           onApply={(p) => animated(p.items)}
           onClear={() => animated([])}
+          onReset={() => animated(suggested.items)}
+          atSuggested={sameLayout(items, suggested.items)}
           onSave={save}
           onCancel={cancel}
           onClose={() => setPaletteOpen(false)}
@@ -234,8 +285,60 @@ export function HomeDashboard({ heading, ctx }: { heading: React.ReactNode; ctx:
   );
 }
 
-/** How far each width rocks while jiggling: wide widgets less, so their edges don't swing. */
-const JIGGLE: Record<WidgetSize, string> = { small: "0.45deg", medium: "0.3deg", large: "0.2deg", full: "0.12deg" };
+/** How far each place rocks while jiggling: wide widgets less, so their edges don't swing. */
+const JIGGLE: Record<Zone, string> = { top: "0.45deg", side: "0.28deg", main: "0.16deg" };
+
+/** How many counts' room a widget takes in the counts row (a form's card with three counts takes three). */
+const countSpan = (def: WidgetDef, ctx: WidgetCtx) => Math.min(3, def.span?.(ctx) ?? 1);
+
+/**
+ * Which widgets the person can have, the layouts on offer, the one suggested
+ * for their work, and the layout to start from: what they saved on this
+ * device, or else the suggested one. Home's phone layout uses it too, for the
+ * counts it shows.
+ *
+ * A form's counts widget can't be checked until the forms have loaded (the
+ * server says whose counts each person gets), so until then a saved one is
+ * kept as it is; a retired "form_stats" becomes each form's own once they're in.
+ */
+export function useHomeLayout(ctx: Pick<WidgetCtx, "appForms" | "appTilesLoading">) {
+  const { user, can } = useAuth();
+  const userId = user?.id ?? "anon";
+  const formsKnown = !ctx.appTilesLoading;
+  const all = useMemo(() => [...WIDGETS, ...ctx.appForms.map(formCountsWidget)], [ctx.appForms]);
+  const defs = useMemo(() => new Map<WidgetId, WidgetDef>(all.map((w) => [w.id, w])), [all]);
+  const available = useMemo(() => all.filter((w) => !w.hidden && (!w.allowed || w.allowed(can))), [all, can]);
+  const allowed = useMemo(() => {
+    const ids = new Set<WidgetId>(available.map((w) => w.id));
+    return (id: WidgetId) => ids.has(id) || id === "form_stats" || (isFormCounts(id) && !formsKnown);
+  }, [available, formsKnown]);
+  const slugs = useMemo(() => (formsKnown ? ctx.appForms.map((f) => f.slug) : null), [ctx.appForms, formsKnown]);
+  const presetList = useMemo(() => presets(slugs ?? []).map((p) => ({ ...p, items: clean(p.items, allowed) })), [slugs, allowed]);
+  const work = workFor(user, (p) => can(p));
+  const suggested = suggestedPreset(presetList, work);
+  const initial = useMemo(() => expandFormStats(loadLayout(userId, allowed) ?? suggested.items, slugs), [userId, allowed, suggested, slugs]);
+  return { userId, defs, available, presetList, suggested, initial };
+}
+
+/**
+ * Two columns need about 860px for the page itself (the wide column keeps its
+ * lists readable and the narrow one fits a calendar row). Measured from the
+ * dashboard's own box, so a collapsed or open sidebar is taken into account.
+ */
+function useRoomForTwoColumns() {
+  const boxRef = useRef<HTMLDivElement>(null);
+  const [wide, setWide] = useState(true);
+  useLayoutEffect(() => {
+    const el = boxRef.current;
+    if (!el) return;
+    const read = () => setWide(el.clientWidth >= 860);
+    read();
+    const ro = new ResizeObserver(read);
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, []);
+  return { boxRef, wide };
+}
 
 // ── Moving widgets ───────────────────────────────────────────────────────
 
@@ -256,26 +359,41 @@ interface Drag {
   liftedAt: number;
   hold: number | null;
   raf: number;
-  /** The widget it last swapped with: not again until the pointer has left it. */
-  lastTarget: WidgetId | null;
+  /** Where it last moved to: not again until the pointer has left it. */
+  lastTarget: string | null;
   lastSwapAt: number;
 }
 
 const reducedMotion = () => window.matchMedia?.("(prefers-reduced-motion: reduce)").matches ?? false;
 const easeOut = (t: number) => 1 - (1 - t) ** 3;
 
+/** An element's box against `root`, by layout offsets: glides in progress (transforms) don't move it. */
+function boxIn(el: HTMLElement, root: HTMLElement) {
+  let x = 0;
+  let y = 0;
+  let n: HTMLElement | null = el;
+  while (n && n !== root) {
+    x += n.offsetLeft;
+    y += n.offsetTop;
+    n = n.offsetParent as HTMLElement | null;
+  }
+  return { left: x, top: y, right: x + el.offsetWidth, bottom: y + el.offsetHeight };
+}
+
 /**
- * Pick up, carry and drop. Each widget has a slot (its place in the grid) and
+ * Pick up, carry and drop. Each widget has a slot (its place on the page) and
  * a card inside it (what's carried). While carried, the card is moved every
- * frame to sit under the pointer, wherever its slot is; when the pointer is
- * over another widget, the carried one takes that widget's place and the
- * others glide to their new slots (FLIP). Let go and the card settles into
- * its slot with a small spring.
+ * frame to sit under the pointer, wherever its slot is; over another widget
+ * that may go in the same place (counts with counts, lists with lists), the
+ * carried one takes its place, and below the last list in a column it goes to
+ * the end of that column. The others glide to their new slots (FLIP). Let go
+ * and the card settles into its slot with a small spring.
  */
 function useDragSort(items: LayoutItem[], editing: boolean, onChange: (next: LayoutItem[]) => void) {
   const gridRef = useRef<HTMLDivElement>(null);
   const slots = useRef(new Map<WidgetId, HTMLElement>());
   const cards = useRef(new Map<WidgetId, HTMLElement>());
+  const zones = useRef(new Map<Zone, HTMLElement>());
   const rects = useRef(new Map<WidgetId, DOMRect>());
   const drag = useRef<Drag | null>(null);
   const [dragging, setDragging] = useState<WidgetId | null>(null);
@@ -284,7 +402,7 @@ function useDragSort(items: LayoutItem[], editing: boolean, onChange: (next: Lay
   const change = useRef(onChange);
   change.current = onChange;
 
-  const keep = (map: Map<WidgetId, HTMLElement>, id: WidgetId) => (el: HTMLElement | null) => {
+  const keep = <K,>(map: Map<K, HTMLElement>, id: K) => (el: HTMLElement | null) => {
     if (el) map.set(id, el);
     else map.delete(id);
   };
@@ -295,7 +413,7 @@ function useDragSort(items: LayoutItem[], editing: boolean, onChange: (next: Lay
   };
 
   // FLIP, second half: after the change, each slot glides from where it was.
-  const order = items.map((x) => `${x.id}:${x.size}`).join(",");
+  const order = items.map((x) => `${x.id}:${x.zone}`).join(",");
   useLayoutEffect(() => {
     const before = rects.current;
     rects.current = new Map();
@@ -319,6 +437,42 @@ function useDragSort(items: LayoutItem[], editing: boolean, onChange: (next: Lay
     change.current(next);
   };
 
+  /** Where the pointer would put the carried widget, or null for nowhere new. */
+  const target = (d: Drag, px: number, py: number, grid: HTMLElement): { key: string; next: LayoutItem[] } | null => {
+    const list = latest.current;
+    const me = list.find((x) => x.id === d.id);
+    if (!me) return null;
+    const counts = isCount(d.id);
+    // Over another widget that can share its place.
+    for (const [id, el] of slots.current) {
+      if (id === d.id) continue;
+      const other = list.find((x) => x.id === id);
+      if (!other || (other.zone === "top") !== counts) continue;
+      const b = boxIn(el, grid);
+      if (px < b.left || px > b.right || py < b.top || py > b.bottom) continue;
+      const same = inZone(list, other.zone);
+      const from = same.findIndex((x) => x.id === d.id);
+      const to = same.findIndex((x) => x.id === id);
+      // Moving later within its own place: after the widget it's over; otherwise before it.
+      const before = from >= 0 && from < to ? (same[to + 1]?.id ?? null) : id;
+      return { key: id, next: place(list, d.id, other.zone, before) };
+    }
+    // Below the last list in a column (or in an empty one): to the end of that column.
+    if (!counts) {
+      for (const zone of ["main", "side"] as const) {
+        const col = zones.current.get(zone);
+        if (!col) continue;
+        const b = boxIn(col, grid);
+        if (px < b.left || px > b.right || py < b.top) continue;
+        const inCol = inZone(list, zone).filter((x) => x.id !== d.id);
+        const lastEl = inCol.length ? slots.current.get(inCol[inCol.length - 1].id) : null;
+        const floor = lastEl ? boxIn(lastEl, grid).bottom : b.top;
+        if (py > floor) return { key: `end:${zone}`, next: place(list, d.id, zone, null) };
+      }
+    }
+    return null;
+  };
+
   const frame = () => {
     const d = drag.current;
     if (!d?.active) return;
@@ -335,33 +489,14 @@ function useDragSort(items: LayoutItem[], editing: boolean, onChange: (next: Lay
     const lift = reducedMotion() ? 1 : easeOut(Math.min(1, (now - d.liftedAt) / 160));
     card.style.transform = `translate3d(${d.x - d.grabX - s.left}px, ${d.y - d.grabY - s.top}px, 0) scale(${1 + 0.035 * lift})`;
 
-    // Over another widget: take its place. Layout boxes (offsets) ignore the glides in progress.
     const g = grid.getBoundingClientRect();
-    const px = d.x - g.left;
-    const py = d.y - g.top;
-    let over: WidgetId | null = null;
-    for (const [id, el] of slots.current) {
-      if (id === d.id) continue;
-      if (px >= el.offsetLeft && px <= el.offsetLeft + el.offsetWidth && py >= el.offsetTop && py <= el.offsetTop + el.offsetHeight) {
-        over = id;
-        break;
-      }
-    }
-    if (over !== d.lastTarget) {
-      if (d.lastTarget && over === null) d.lastTarget = null;
-      if (over && now - d.lastSwapAt > 90) {
-        const list = latest.current;
-        const from = list.findIndex((x) => x.id === d.id);
-        const to = list.findIndex((x) => x.id === over);
-        const without = list.filter((x) => x.id !== d.id);
-        const k = without.findIndex((x) => x.id === over);
-        const next = moveTo(list, d.id, from < to ? k + 1 : k);
-        if (next !== list) {
-          d.lastTarget = over;
-          d.lastSwapAt = now;
-          animated(next);
-        }
-      }
+    const t = target(d, d.x - g.left, d.y - g.top, grid);
+    if (!t) {
+      d.lastTarget = null;
+    } else if (t.key !== d.lastTarget && now - d.lastSwapAt > 90 && t.next !== latest.current) {
+      d.lastTarget = t.key;
+      d.lastSwapAt = now;
+      animated(t.next);
     }
     d.raf = requestAnimationFrame(frame);
   };
@@ -442,7 +577,7 @@ function useDragSort(items: LayoutItem[], editing: boolean, onChange: (next: Lay
             if (drag.current || (e.pointerType === "mouse" && e.button !== 0)) return;
             const t = e.target as HTMLElement;
             const handle = Boolean(t.closest("[data-drag-handle]"));
-            // The toolbar's own buttons (width, move, remove) are for tapping.
+            // The controls' own buttons (move, column, remove) are for tapping.
             if (!handle && t.closest("button")) return;
             const r = e.currentTarget.getBoundingClientRect();
             const touch = e.pointerType === "touch";
@@ -474,7 +609,15 @@ function useDragSort(items: LayoutItem[], editing: boolean, onChange: (next: Lay
         }
       : {};
 
-  return { gridRef, slotRef: (id: WidgetId) => keep(slots.current, id), cardRef: (id: WidgetId) => keep(cards.current, id), cardProps, dragging, animated };
+  return {
+    gridRef,
+    slotRef: (id: WidgetId) => keep(slots.current, id),
+    cardRef: (id: WidgetId) => keep(cards.current, id),
+    zoneRef: (zone: Zone) => keep(zones.current, zone),
+    cardProps,
+    dragging,
+    animated,
+  };
 }
 
 /** Near the top or bottom of the scrolling pane, scroll it (faster closer to the edge) so a widget can be carried past the screen. */
@@ -491,109 +634,156 @@ function autoScroll(from: HTMLElement, y: number) {
 
 // ── Editor pieces ────────────────────────────────────────────────────────
 
-function EditBar({ def, size, first, last, onResize, onNudge, onRemove }: {
+/**
+ * A widget's controls in the editor: a small glass pill in its top corner
+ * (the widget's own heading says which it is). Counts move left and right
+ * along their row; lists move up and down their column, and the column button
+ * sends one to the other column.
+ */
+function CardControls({ def, zone, first, last, onNudge, onSwap, onRemove }: {
   def: WidgetDef;
-  size: WidgetSize;
+  zone: Zone;
   first: boolean;
   last: boolean;
-  onResize: (s: WidgetSize) => void;
   onNudge: (by: -1 | 1) => void;
+  onSwap: () => void;
   onRemove: () => void;
 }) {
-  const iconBtn = "flex h-8 w-8 items-center justify-center rounded-[6px] text-muted hover:bg-subtle hover:text-ink disabled:opacity-35 disabled:hover:bg-transparent";
+  const btn = "flex h-8 w-8 items-center justify-center rounded-[7px] text-muted hover:bg-subtle hover:text-ink disabled:opacity-35 disabled:hover:bg-transparent touch:h-10 touch:w-10";
+  const row = zone === "top";
+  const other = zone === "main" ? "narrow" : "wide";
   return (
-    <div className="flex flex-none items-center gap-1 rounded-input border border-hairline bg-surface p-1 shadow-card">
+    <div
+      role="group"
+      aria-label={`${def.title}: move or remove`}
+      // In the strip above the card (the card's slot is padded for it), right-aligned like a tab.
+      className="absolute right-2 top-0 z-10 flex items-center gap-0.5 rounded-[10px] border border-hairline bg-surface/95 p-0.5 shadow-panel backdrop-blur-md"
+    >
       <button
         type="button"
         data-drag-handle
         aria-label={`Drag ${def.title} to move it`}
         title="Drag to move"
-        className="flex h-8 w-8 shrink-0 cursor-grab touch-none items-center justify-center rounded-[6px] text-muted hover:bg-subtle hover:text-ink active:cursor-grabbing"
+        className={cn(btn, "cursor-grab touch-none active:cursor-grabbing")}
       >
         <GripVertical className="h-4 w-4" />
       </button>
-      <span className="min-w-0 flex-1 truncate px-1 text-label font-bold text-ink">{def.title}</span>
-      {def.sizes.length > 1 && (
-        <div className="flex shrink-0 rounded-[7px] bg-subtle p-[2px]" role="group" aria-label={`${def.title} width`}>
-          {def.sizes
-            .slice()
-            .sort((a, b) => ORDER[a] - ORDER[b])
-            .map((s) => (
-              <button
-                key={s}
-                type="button"
-                onClick={() => onResize(s)}
-                aria-pressed={size === s}
-                title={SIZE_LABEL[s].long}
-                className={cn(
-                  "h-7 min-w-[28px] rounded-[5px] px-1.5 text-caption",
-                  size === s ? "bg-surface font-bold text-ink shadow-card" : "font-semibold text-muted hover:text-ink"
-                )}
-              >
-                {SIZE_LABEL[s].short}
-              </button>
-            ))}
-        </div>
+      <button type="button" className={btn} disabled={first} onClick={() => onNudge(-1)} aria-label={row ? `Move ${def.title} left` : `Move ${def.title} up`} title={row ? "Move left" : "Move up"}>
+        {row ? <ArrowLeft className="h-4 w-4" /> : <ArrowUp className="h-4 w-4" />}
+      </button>
+      <button type="button" className={btn} disabled={last} onClick={() => onNudge(1)} aria-label={row ? `Move ${def.title} right` : `Move ${def.title} down`} title={row ? "Move right" : "Move down"}>
+        {row ? <ArrowRight className="h-4 w-4" /> : <ArrowDown className="h-4 w-4" />}
+      </button>
+      {!row && (
+        <button type="button" className={btn} onClick={onSwap} aria-label={`Move ${def.title} to the ${other} column`} title={`To the ${other} column`}>
+          <ArrowLeftRight className="h-4 w-4" />
+        </button>
       )}
-      <button type="button" className={iconBtn} disabled={first} onClick={() => onNudge(-1)} aria-label={`Move ${def.title} earlier`} title="Move earlier">
-        <ArrowLeft className="h-4 w-4" />
-      </button>
-      <button type="button" className={iconBtn} disabled={last} onClick={() => onNudge(1)} aria-label={`Move ${def.title} later`} title="Move later">
-        <ArrowRight className="h-4 w-4" />
-      </button>
-      <button type="button" className={cn(iconBtn, "hover:bg-status-redBg hover:text-status-redText")} onClick={onRemove} aria-label={`Remove ${def.title}`} title="Remove">
+      <button type="button" className={cn(btn, "hover:bg-status-redBg hover:text-status-redText")} onClick={onRemove} aria-label={`Remove ${def.title}`} title="Remove">
         <Trash2 className="h-4 w-4" />
       </button>
     </div>
   );
 }
 
-const ORDER: Record<WidgetSize, number> = { small: 0, medium: 1, large: 2, full: 3 };
-
-/** The four layouts as cards to pick from: on an emptied dashboard (big) and in the widget panel. */
-function PresetCards({ presetList, current, onPick, big = false }: { presetList: Preset[]; current?: LayoutItem[]; onPick: (p: Preset) => void; big?: boolean }) {
-  return (
-    <div className={cn("grid gap-2", big ? "grid-cols-2 xl:grid-cols-4 xl:gap-3" : "grid-cols-2")}>
-      {presetList.map((p) => {
-        const on = Boolean(current?.length) && sameLayout(p.items, current!);
-        return (
-          <button
-            key={p.id}
-            type="button"
-            onClick={() => onPick(p)}
-            aria-pressed={current ? on : undefined}
-            className={cn(
-              "flex flex-col gap-2 rounded-input border text-left transition-colors",
-              big ? "bg-surface p-3.5 shadow-card" : "p-2.5",
-              on ? "border-accent bg-navsel/50" : "border-hairline hover:border-strongline hover:bg-rowhover"
-            )}
-          >
-            <PresetSketch items={p.items} big={big} />
+/**
+ * The layouts as cards to pick from: on an emptied dashboard (a grid) and in
+ * the widget panel (a list). The one suggested for the person's work comes
+ * first and says so; in the panel the other eight wait behind "More layouts"
+ * (open when one of them is on now), so the widgets are a short scroll away.
+ */
+function PresetCards({ presetList, suggestedId, current, onPick, big = false }: {
+  presetList: Preset[];
+  suggestedId: Preset["id"];
+  current?: LayoutItem[];
+  onPick: (p: Preset) => void;
+  big?: boolean;
+}) {
+  const suggested = presetList.find((p) => p.id === suggestedId);
+  const rest = presetList.filter((p) => p !== suggested);
+  const [more, setMore] = useState(() => Boolean(current?.length) && rest.some((p) => sameLayout(p.items, current!)));
+  const card = (p: Preset) => {
+    const on = Boolean(current?.length) && sameLayout(p.items, current!);
+    const mine = p === suggested;
+    return (
+      <button
+        key={p.id}
+        type="button"
+        onClick={() => onPick(p)}
+        aria-pressed={current ? on : undefined}
+        className={cn(
+          "flex rounded-input border text-left transition-colors",
+          big ? "flex-col gap-2 bg-surface p-3.5 shadow-card" : "items-start gap-3 p-2.5",
+          on ? "border-accent bg-navsel/50" : "border-hairline hover:border-strongline hover:bg-rowhover"
+        )}
+      >
+        <span className={cn(!big && "w-[76px] shrink-0 pt-0.5")}>
+          <PresetSketch items={p.items} big={big} />
+        </span>
+        <span className="flex min-w-0 flex-col gap-0.5">
+          <span className="flex flex-wrap items-center gap-x-2 gap-y-1">
             <span className={cn("font-bold text-ink", big ? "text-body-lg" : "text-label")}>{p.title}</span>
-            <span className={cn("leading-snug text-muted", big ? "text-label" : "text-caption")}>{p.description}</span>
+            {mine && big && <Tag className="text-caption">Suggested for you</Tag>}
+            {on && !big && <span className="text-caption font-semibold text-accent dark:text-white">On now</span>}
+          </span>
+          <span className="text-caption font-semibold text-muted">{p.who}</span>
+          <span className={cn("leading-snug text-muted", big ? "text-label" : "text-caption")}>{p.description}</span>
+        </span>
+      </button>
+    );
+  };
+  if (big) {
+    return <div className="grid grid-cols-2 gap-2 lg:grid-cols-3 xl:gap-3">{[...(suggested ? [suggested] : []), ...rest].map(card)}</div>;
+  }
+  return (
+    <>
+      {suggested && (
+        <>
+          <h4 className="mb-2 text-caption font-semibold text-muted">Suggested for you</h4>
+          <div className="mb-2 flex flex-col">{card(suggested)}</div>
+          <button
+            type="button"
+            onClick={() => setMore(!more)}
+            aria-expanded={more}
+            className="-mx-1 flex min-h-[36px] items-center gap-1 rounded-[6px] px-1 text-label font-semibold text-accent hover:underline dark:text-white touch:min-h-11"
+          >
+            <ChevronDown className={cn("h-4 w-4 transition-transform", more && "rotate-180")} aria-hidden />
+            {more ? "Fewer layouts" : `More layouts (${rest.length})`}
           </button>
-        );
-      })}
-    </div>
+        </>
+      )}
+      {(!suggested || more) && (
+        <div className={cn("flex flex-col gap-2", suggested && "mt-2")}>
+          {!suggested && <h4 className="text-caption font-semibold text-muted">Layouts</h4>}
+          {rest.map(card)}
+        </div>
+      )}
+    </>
   );
 }
 
-function EmptyDashboard({ editing, presetList, onPreset, onBuild }: { editing: boolean; presetList: Preset[]; onPreset: (p: Preset) => void; onBuild: () => void }) {
+function EmptyDashboard({ editing, presetList, suggestedId, onPreset, onBuild }: {
+  editing: boolean;
+  presetList: Preset[];
+  suggestedId: Preset["id"];
+  onPreset: (p: Preset) => void;
+  onBuild: () => void;
+}) {
   return (
-    <section className="enter-up mb-7 rounded-card border border-dashed border-strongline bg-subtle/60 px-5 py-6 xl:px-7 xl:py-7">
+    <section className="enter-up mb-7 rounded-card border border-hairline bg-surface/70 px-5 py-6 shadow-card xl:px-7 xl:py-7">
       <div className="mb-4 flex flex-wrap items-center gap-3">
         <span className="flex h-10 w-10 items-center justify-center rounded-[10px] bg-navsel text-accent dark:text-white">
           <LayoutDashboard className="h-5 w-5" />
         </span>
         <div className="min-w-0 flex-1">
-          <h2 className="text-[16px] font-heading font-extrabold text-ink">Your dashboard is empty</h2>
-          <p className="text-label text-muted">Start from a layout, or build your own from the widget list. You can change it any time.</p>
+          <h2 className="text-[16px] font-heading font-extrabold text-ink">{editing ? "Your dashboard is empty" : "Nothing on your dashboard"}</h2>
+          <p className="text-label text-muted">Start from a layout made for your kind of work, or build your own from the widget list. You can change it any time.</p>
         </div>
         <Button variant="secondary" onClick={onBuild}>
           <Plus className="h-4 w-4" /> Build my own
         </Button>
       </div>
-      <PresetCards presetList={presetList} onPick={onPreset} big />
+      <PresetCards presetList={presetList} suggestedId={suggestedId} onPick={onPreset} big />
     </section>
   );
 }
@@ -605,16 +795,21 @@ function EmptyDashboard({ editing, presetList, onPreset, onBuild }: { editing: b
  * you arrange is what you'll see after saving. On a phone or iPad it stops
  * at the top of the dock, so its Save button isn't hidden behind the bar.
  */
-function WidgetPalette({ available, placed, ctx, presetList, current, unchanged, onAdd, onApply, onClear, onSave, onCancel, onClose }: {
+function WidgetPalette({ available, placed, ctx, presetList, suggestedId, current, unchanged, atSuggested, onAdd, onApply, onClear, onReset, onSave, onCancel, onClose }: {
   available: WidgetDef[];
   placed: Set<WidgetId>;
   ctx: WidgetCtx;
   presetList: Preset[];
+  suggestedId: Preset["id"];
   current: LayoutItem[];
   unchanged: boolean;
+  /** The page is the layout suggested for the person's work already (Reset has nothing to do). */
+  atSuggested: boolean;
   onAdd: (w: WidgetDef) => void;
   onApply: (p: Preset) => void;
   onClear: () => void;
+  /** Back to the layout suggested for the person's work. */
+  onReset: () => void;
   onSave: () => void;
   /** Leaves the editor, throwing the changes away. */
   onCancel: () => void;
@@ -622,15 +817,44 @@ function WidgetPalette({ available, placed, ctx, presetList, current, unchanged,
   onClose: () => void;
 }) {
   const toAdd = available.filter((w) => !placed.has(w.id));
+  const counts = toAdd.filter((w) => isCount(w.id) && !isFormCounts(w.id));
+  const forms = toAdd.filter((w) => isFormCounts(w.id));
+  const lists = toAdd.filter((w) => !isCount(w.id));
   const dock = useDockHeight();
+  const group = (title: string, list: WidgetDef[]) =>
+    list.length > 0 && (
+      <>
+        <h4 className="mb-2 mt-1 text-caption font-semibold text-muted">{title}</h4>
+        <ul className="mb-4 flex flex-col gap-3">
+          {list.map((w) => (
+            <li key={w.id} className="overflow-hidden rounded-card border border-hairline">
+              <div className="relative h-[118px] overflow-hidden bg-appbg" aria-hidden>
+                {/* The real widget at half size, so what's added is what was shown. */}
+                <div inert className="pointer-events-none absolute left-3 top-3 w-[calc(200%-48px)] origin-top-left scale-50">
+                  {w.render(ctx, w.sizes[0])}
+                </div>
+              </div>
+              <div className="flex items-center gap-3 border-t border-hairline px-3 py-2.5">
+                <w.icon className="h-[18px] w-[18px] shrink-0 text-muted" aria-hidden />
+                <span className="min-w-0 flex-1">
+                  <span className="block text-body font-bold text-ink">{w.title}</span>
+                  <span className="block text-caption leading-snug text-muted">{w.description}</span>
+                </span>
+                <Button size="sm" variant="secondary" onClick={() => onAdd(w)} aria-label={`Add ${w.title}`}>
+                  <Plus className="h-3.5 w-3.5" /> Add
+                </Button>
+              </div>
+            </li>
+          ))}
+        </ul>
+      </>
+    );
   return (
     <aside
       aria-label="Widgets"
-      style={{ bottom: dock }}
-      className={cn(
-        "dashboard-palette fixed right-0 top-0 z-40 flex w-[380px] max-w-[calc(100vw-1rem)] flex-col border-l border-hairline bg-surface shadow-modal",
-        dock > 0 && "rounded-bl-card border-b"
-      )}
+      // A floating glass panel with a gap all round, like the sidebar; clear of the dock on a tablet.
+      style={{ bottom: dock + 12 }}
+      className="dashboard-palette glass-sheet fixed right-3 top-3 z-40 flex w-[380px] max-w-[calc(100vw-1.5rem)] flex-col overflow-hidden rounded-sheet"
     >
       <div className="flex items-center gap-2 border-b border-hairline px-4 py-3 pt-safe-top">
         <div className="min-w-0 flex-1">
@@ -642,43 +866,29 @@ function WidgetPalette({ available, placed, ctx, presetList, current, unchanged,
         </button>
       </div>
       <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain px-4 py-4 scroll-thin">
-        <h3 className="mb-2 text-micro font-bold uppercase tracking-[0.08em] text-muted">Start from a layout</h3>
+        <h3 className="mb-2 text-label font-bold text-ink">Start from a layout</h3>
         <div data-tour="home-presets" className="mb-5">
-          <PresetCards presetList={presetList} current={current} onPick={onApply} />
+          <PresetCards presetList={presetList} suggestedId={suggestedId} current={current} onPick={onApply} />
         </div>
 
-        <h3 className="mb-2 text-micro font-bold uppercase tracking-[0.08em] text-muted">Add widgets</h3>
+        <h3 className="mb-2 text-label font-bold text-ink">Add widgets</h3>
         {toAdd.length === 0 ? (
           <p className="rounded-input bg-subtle px-3 py-4 text-center text-label text-muted">Every widget is on your dashboard.</p>
         ) : (
-          <ul className="flex flex-col gap-3">
-            {toAdd.map((w) => (
-              <li key={w.id} className="overflow-hidden rounded-card border border-hairline">
-                <div className="relative h-[118px] overflow-hidden bg-appbg" aria-hidden>
-                  {/* The real widget at half size, so what's added is what was shown. */}
-                  <div inert className="pointer-events-none absolute left-3 top-3 w-[calc(200%-48px)] origin-top-left scale-50">
-                    {w.render(ctx, w.sizes[0])}
-                  </div>
-                </div>
-                <div className="flex items-center gap-3 border-t border-hairline px-3 py-2.5">
-                  <w.icon className="h-[18px] w-[18px] shrink-0 text-muted" aria-hidden />
-                  <span className="min-w-0 flex-1">
-                    <span className="block text-body font-bold text-ink">{w.title}</span>
-                    <span className="block text-caption leading-snug text-muted">{w.description}</span>
-                  </span>
-                  <Button size="sm" variant="secondary" onClick={() => onAdd(w)} aria-label={`Add ${w.title}`}>
-                    <Plus className="h-3.5 w-3.5" /> Add
-                  </Button>
-                </div>
-              </li>
-            ))}
-          </ul>
+          <>
+            {group("Lists (go in a column)", lists)}
+            {group("Counts (go in the top row)", counts)}
+            {group("Counts from your forms (top row; each shows when there's something to count)", forms)}
+          </>
         )}
       </div>
       {/* Above the dock, the dock has already cleared the home indicator. */}
       <div className={cn("flex items-center gap-2 border-t border-hairline px-4 py-3", dock === 0 && "pb-safe-bottom")}>
         <Button variant="ghost" size="sm" className="text-status-redText" onClick={onClear} disabled={current.length === 0}>
           Clear all
+        </Button>
+        <Button variant="ghost" size="sm" onClick={onReset} disabled={atSuggested} title="Back to the layout suggested for your work">
+          Reset
         </Button>
         <span className="flex-1" />
         {/* Cancel and Save live here: the panel covers the page's own buttons. */}
@@ -691,14 +901,22 @@ function WidgetPalette({ available, placed, ctx, presetList, current, unchanged,
   );
 }
 
-/** A layout as little bars, a 12-column row at a time, for picking by shape. */
+/** A layout as a little picture: the counts row, then the wide and narrow columns. */
 function PresetSketch({ items, big }: { items: LayoutItem[]; big: boolean }) {
-  const span: Record<WidgetSize, number> = { small: 4, medium: 6, large: 8, full: 12 };
+  const top = inZone(items, "top");
+  const bar = cn("block rounded-[2px] bg-strongline", big ? "h-[8px]" : "h-[6px]");
+  const list = cn("block rounded-[2px] bg-strongline/80", big ? "h-[12px]" : "h-[9px]");
   return (
-    <span className={cn("grid grid-cols-12 content-start gap-[3px] overflow-hidden", big ? "h-[58px]" : "h-[46px]")} aria-hidden>
-      {items.map((it) => (
-        <span key={it.id} className={cn("rounded-[2px] bg-strongline", big ? "h-[11px]" : "h-[9px]")} style={{ gridColumn: `span ${span[it.size]} / span ${span[it.size]}` }} />
-      ))}
+    <span className={cn("flex flex-col gap-[3px] overflow-hidden", big ? "h-[58px]" : "h-[46px]")} aria-hidden>
+      {top.length > 0 && (
+        <span className="flex gap-[3px]">
+          {top.map((it) => <span key={it.id} className={cn(bar, "flex-1")} />)}
+        </span>
+      )}
+      <span className="grid min-h-0 flex-1 grid-cols-[1.75fr_1fr] gap-[3px]">
+        <span className="flex flex-col gap-[3px]">{inZone(items, "main").map((it) => <span key={it.id} className={list} />)}</span>
+        <span className="flex flex-col gap-[3px]">{inZone(items, "side").map((it) => <span key={it.id} className={list} />)}</span>
+      </span>
     </span>
   );
 }
