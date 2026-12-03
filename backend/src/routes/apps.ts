@@ -21,6 +21,7 @@ import {
 import { readAppFile, uploadAppFile } from "../apps/files.js";
 import { fileBytes } from "../services/fileStore.js";
 import { allowReading, readReceipt, ReceiptError, receiptReaderReady } from "../services/receiptReader.js";
+import { identifyProduct, readInvoice } from "../services/invoiceReader.js";
 import { fillMetaFields } from "../forms/fillMeta.js";
 import { noteActionFailure } from "../services/devlog.js";
 import {
@@ -359,6 +360,68 @@ appsRouter.post(
       if (e instanceof ReceiptError) return res.status(e.status).json({ error: e.message });
       console.error("[receipt] failed", e);
       res.status(502).json({ error: "The receipt couldn't be read just now. Try again, or fill the row in by hand." });
+    }
+  })
+);
+
+/**
+ * Read an invoice or packing slip with Claude (ai.readInvoice): one PDF, or photos of one invoice's pages
+ * (up to 8, in order). Gives the header (supplier, number, date, ship-to and the matching site from the
+ * page's list) and every product line, with the server's own arithmetic checks.
+ */
+appsRouter.post(
+  "/:slug/ai/invoice",
+  asyncHandler(async (req, res) => {
+    const body = z
+      .object({
+        fileIds: z.array(z.string().min(1).max(60)).min(1).max(8),
+        sites: z.array(z.object({ code: z.string().max(80), name: z.string().max(120), address: z.string().max(200).optional() })).max(100).optional(),
+        categories: z.array(z.string().max(60)).max(60).optional(),
+      })
+      .parse(req.body);
+    if (!receiptReaderReady()) return res.status(503).json({ error: "Reading with Claude isn't set up on this site yet." });
+    const app = await appFor(req);
+    requireOpen(app, req.user!);
+    if (!allowReading(req.user!.userId)) return res.status(429).json({ error: "That's a lot of readings in an hour. Wait a little, then try again." });
+    const files = await Promise.all(body.fileIds.map((id) => readAppFile(app, req.user!, id, (entryId) => getEntry(app, req.user!, entryId))));
+    try {
+      const reading = await readInvoice(
+        await Promise.all(files.map(async (f) => ({ bytes: await fileBytes(f), mime: f.mime, name: f.name }))),
+        { sites: body.sites, categories: body.categories }
+      );
+      res.json(reading);
+    } catch (e) {
+      if (e instanceof ReceiptError) return res.status(e.status).json({ error: e.message });
+      console.error("[invoice] failed", e);
+      res.status(502).json({ error: "The invoice couldn't be read just now. Try again, or enter the delivery by hand." });
+    }
+  })
+);
+
+/**
+ * Say what a product photo shows and which of the page's items it could be (ai.identifyProduct), for an
+ * item whose barcode the form doesn't know yet. choices: the form's item list (id, name, detail).
+ */
+appsRouter.post(
+  "/:slug/ai/product",
+  asyncHandler(async (req, res) => {
+    const body = z
+      .object({
+        fileId: z.string().min(1).max(60),
+        choices: z.array(z.object({ id: z.string().max(80), name: z.string().max(200), detail: z.string().max(200).optional() })).max(3000),
+      })
+      .parse(req.body);
+    if (!receiptReaderReady()) return res.status(503).json({ error: "Reading with Claude isn't set up on this site yet." });
+    const app = await appFor(req);
+    requireOpen(app, req.user!);
+    if (!allowReading(req.user!.userId)) return res.status(429).json({ error: "That's a lot of readings in an hour. Wait a little, then try again." });
+    const file = await readAppFile(app, req.user!, body.fileId, (entryId) => getEntry(app, req.user!, entryId));
+    try {
+      res.json(await identifyProduct({ bytes: await fileBytes(file), mime: file.mime, name: file.name }, body.choices));
+    } catch (e) {
+      if (e instanceof ReceiptError) return res.status(e.status).json({ error: e.message });
+      console.error("[product] failed", e);
+      res.status(502).json({ error: "The photo couldn't be read just now. Pick the item by hand." });
     }
   })
 );

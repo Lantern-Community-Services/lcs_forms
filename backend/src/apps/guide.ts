@@ -73,10 +73,18 @@ Admins pass every role check.
   frame can't embed a PDF, so the app renders it). files.preview(ref, { page }) gives the image if you need your own UI.
 - Drafts with uploads: an upload not saved on an entry is deleted after a day and only its uploader can see it. If a
   draft (a collection doc) holds files, call ctx.files.keep(refs) in the server action that saves it: kept files last
-  180 days and anyone who can open the form can see and file them.
+  180 days and anyone who can open the form can see and file them. A list's own photos (an item list's) are kept with
+  ctx.files.keep(refs, { forever: true }); ctx.files.release(refs) lets one go when it's replaced.
 - Receipts: ai.readReceipt(fileRef, { codes, from, to }) reads an uploaded receipt photo or PDF with Claude (date, store,
   total, what was bought, a suggested code from your list). Show ai.available() first (false when the site has no
   key, or for share-link guests). Use it to fill rows the person then checks; never save a reading unseen.
+- Invoices: ai.readInvoice(fileRef | [page photos], { sites, categories }) reads a supplier's invoice or packing slip: supplier,
+  number, date, ship-to (matched to one of your sites), every product line (item number, plain name, cases, units per case,
+  prices) and checks where it doesn't add up. ai.identifyProduct(photoRef, { choices }) says what a product photo shows and
+  which of your items it could be. Both take seconds (an invoice up to ~40): show progress, and have the person confirm.
+- Barcodes: device.scanBarcode() opens the camera scanner and gives { code, format } (or null); device.scanBarcodes() keeps it
+  open for several items and gives [{ code, format, count }]. Pass known: { code: name } to show names as items are read.
+  A Bluetooth scanner and typing the number work inside the scanner too. Offline as well.
 - Signatures: <SignaturePad>, then files.upload(pngBlob, { shrink: false }) and keep the FileRef in the entry; show it
   with useFileUrl(ref). Never put a data: URL (a signature or photo) inside entry data: it's 50–250 KB, and every
   list, report and limit check then reads it from the database.

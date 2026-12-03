@@ -177,6 +177,14 @@ export const ai = {
   available: () => Boolean(ctx?.ai?.receipts),
   readReceipt: (file: FileRef, opts?: { codes?: { code: string; label: string }[]; from?: string; to?: string }) =>
     call("ai.readReceipt", { fileId: file?.fileId, ...(opts ?? {}) }),
+  readInvoice: (files: FileRef | FileRef[], opts?: { sites?: { code: string; name: string; address?: string | null }[]; categories?: string[] }) =>
+    call("ai.readInvoice", {
+      fileIds: (Array.isArray(files) ? files : [files]).map((f) => f?.fileId).filter(Boolean),
+      sites: opts?.sites?.map((s) => ({ code: String(s.code), name: String(s.name), address: s.address ? String(s.address) : undefined })),
+      categories: opts?.categories,
+    }),
+  identifyProduct: (photo: FileRef, opts: { choices: { id: string; name: string; detail?: string }[] }) =>
+    call("ai.identifyProduct", { fileId: photo?.fileId, choices: opts?.choices ?? [] }),
 };
 
 export const local = {
@@ -188,6 +196,10 @@ export const local = {
 export const device = {
   location: (opts?: { timeoutMs?: number }) => call("device.location", opts ?? {}),
   takePhoto: (opts?: { title?: string; facing?: "environment" | "user"; label?: string }) => call<FileRef | null>("device.takePhoto", opts ?? {}),
+  scanBarcode: (opts?: { title?: string; hint?: string; known?: Record<string, string> }) =>
+    call<{ code: string; format: string } | null>("device.scanBarcode", { ...(opts ?? {}), multiple: false }),
+  scanBarcodes: (opts?: { title?: string; hint?: string; known?: Record<string, string>; doneLabel?: string }) =>
+    call<{ code: string; format: string; count: number }[]>("device.scanBarcode", { ...(opts ?? {}), multiple: true }),
 };
 
 // ── Photos and files ─────────────────────────────────────────────────────

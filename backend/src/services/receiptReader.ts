@@ -42,7 +42,8 @@ const MAX_IMAGE_BYTES = 5 * 1024 * 1024;
 const MAX_PDF_BYTES = 20 * 1024 * 1024;
 
 let client: Anthropic | null = null;
-const anthropic = () => (client ??= new Anthropic({ apiKey: env.anthropic.apiKey, timeout: 90_000, maxRetries: 2 }));
+/** One client for every reading (receipts, invoices, product photos): services/invoiceReader.ts uses it too. */
+export const anthropic = () => (client ??= new Anthropic({ apiKey: env.anthropic.apiKey, timeout: 180_000, maxRetries: 2 }));
 
 export class ReceiptError extends Error {
   constructor(message: string, readonly status = 422) {
@@ -80,19 +81,34 @@ const SCHEMA = (codes: string[]) => ({
   additionalProperties: false,
 });
 
-export async function readReceipt(file: { bytes: Buffer; mime: string; name: string }, hints: ReceiptHints = {}): Promise<ReceiptReading> {
-  if (!receiptReaderReady()) throw new ReceiptError("Receipt reading isn't set up on this site yet.", 503);
+export interface ReadableFile {
+  bytes: Buffer;
+  mime: string;
+  name: string;
+}
+
+/** The file as a content block Claude can read: a photo as an image, a PDF as a document. */
+export function mediaFor(file: ReadableFile, opts: { pdf?: boolean } = {}): Anthropic.Messages.ContentBlockParam {
   const mime = file.mime.toLowerCase();
-  let media: Anthropic.Messages.ContentBlockParam;
   if (IMAGE_TYPES.has(mime)) {
     if (file.bytes.length > MAX_IMAGE_BYTES) throw new ReceiptError("That photo is too large to read (5 MB at most). Take it again, or attach a smaller copy.");
-    media = { type: "image", source: { type: "base64", media_type: mime as "image/jpeg", data: file.bytes.toString("base64") } };
-  } else if (mime === "application/pdf") {
-    if (file.bytes.length > MAX_PDF_BYTES) throw new ReceiptError("That PDF is too large to read (20 MB at most).");
-    media = { type: "document", source: { type: "base64", media_type: "application/pdf", data: file.bytes.toString("base64") } };
-  } else {
-    throw new ReceiptError("Only photos (JPEG, PNG, WebP) and PDFs can be read. iPhone HEIC photos need to be taken with the in-app camera or saved as JPEG.");
+    return { type: "image", source: { type: "base64", media_type: mime as "image/jpeg", data: file.bytes.toString("base64") } };
   }
+  if (mime === "application/pdf" && opts.pdf !== false) {
+    if (file.bytes.length > MAX_PDF_BYTES) throw new ReceiptError("That PDF is too large to read (20 MB at most).");
+    return { type: "document", source: { type: "base64", media_type: "application/pdf", data: file.bytes.toString("base64") } };
+  }
+  throw new ReceiptError(
+    opts.pdf === false
+      ? "Only photos (JPEG, PNG, WebP) can be read here. Take the photo with the in-app camera."
+      : "Only photos (JPEG, PNG, WebP) and PDFs can be read. iPhone HEIC photos need to be taken with the in-app camera or saved as JPEG."
+  );
+}
+
+export async function readReceipt(file: ReadableFile, hints: ReceiptHints = {}): Promise<ReceiptReading> {
+  if (!receiptReaderReady()) throw new ReceiptError("Receipt reading isn't set up on this site yet.", 503);
+  const mime = file.mime.toLowerCase();
+  const media = mediaFor(file);
 
   // Sorted so every request with the same list sends the same bytes (the cached prefix below).
   const codes = (hints.codes ?? [])

@@ -185,6 +185,19 @@ export const shareApi = {
   },
 };
 
+/** One of the Claude readings (receipt, invoice, product photo): a POST that can take a while. */
+async function readWithAi(slug: string, draft: boolean, kind: "receipt" | "invoice" | "product", body: unknown) {
+  const res = await fetch(`${API_BASE}/apps/${slug}/ai/${kind}${q(draft)}`, {
+    method: "POST",
+    credentials: "include",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(body),
+  });
+  const out = await res.json().catch(() => ({}));
+  if (!res.ok) throw new ApiError(res.status, out?.error ?? res.statusText);
+  return out as unknown;
+}
+
 export const runtimeApi = {
   entries: (slug: string, draft: boolean, query: Record<string, unknown>) => {
     const params: Record<string, string> = {};
@@ -235,17 +248,10 @@ export const runtimeApi = {
   put: (slug: string, draft: boolean, name: string, id: string | null, data: unknown) =>
     api.put(`/apps/${slug}/collections/${encodeURIComponent(name)}${id ? `/${encodeURIComponent(id)}` : ""}${q(draft)}`, { data }),
   remove: (slug: string, draft: boolean, name: string, id: string) => api.delete(`/apps/${slug}/collections/${encodeURIComponent(name)}/${encodeURIComponent(id)}${q(draft)}`),
-  readReceipt: async (slug: string, draft: boolean, body: { fileId: string; codes?: { code: string; label: string }[]; from?: string; to?: string }) => {
-    const res = await fetch(`${API_BASE}/apps/${slug}/ai/receipt${q(draft)}`, {
-      method: "POST",
-      credentials: "include",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify(body),
-    });
-    const out = await res.json().catch(() => ({}));
-    if (!res.ok) throw new ApiError(res.status, out?.error ?? res.statusText);
-    return out as unknown;
-  },
+  readReceipt: (slug: string, draft: boolean, body: { fileId: string; codes?: { code: string; label: string }[]; from?: string; to?: string }) => readWithAi(slug, draft, "receipt", body),
+  readInvoice: (slug: string, draft: boolean, body: { fileIds: string[]; sites?: { code: string; name: string; address?: string }[]; categories?: string[] }) =>
+    readWithAi(slug, draft, "invoice", body),
+  identifyProduct: (slug: string, draft: boolean, body: { fileId: string; choices: { id: string; name: string; detail?: string }[] }) => readWithAi(slug, draft, "product", body),
   action: async (slug: string, draft: boolean, name: string, args: unknown) => {
     const res = await fetch(`${API_BASE}/apps/${slug}/actions/${encodeURIComponent(name)}${q(draft)}`, {
       method: "POST",

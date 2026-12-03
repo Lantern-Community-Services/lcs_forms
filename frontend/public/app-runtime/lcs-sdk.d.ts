@@ -492,7 +492,27 @@ declare module "@lcs/sdk" {
      * device and uploads ahead of the entry that holds it. Photos are shrunk to 1600px JPEG.
      */
     takePhoto(opts?: { title?: string; facing?: "environment" | "user"; label?: string }): Promise<FileRef | null>;
+    /**
+     * Scan one barcode with the camera (or a Bluetooth scanner, or by typing the number under it).
+     * Resolves to the code, or null if the person closes the scanner. Retail codes, Code 128/39, ITF,
+     * DataBar and QR. A UPC-A read as EAN-13 comes back as the 12-digit UPC-A, so one product always
+     * has one code. known: code -> your name for it, shown when it's read. Works offline.
+     */
+    scanBarcode(opts?: { title?: string; hint?: string; known?: Record<string, string> }): Promise<BarcodeScan | null>;
+    /**
+     * Scan several items in a row: the camera stays open and lists each scan (with your name for codes in
+     * known, "New barcode" for the rest) until they tap Done. The same code counts again only after it
+     * has been out of view for a moment, and the list has - / + to fix counts. [] if they close it.
+     */
+    scanBarcodes(opts?: { title?: string; hint?: string; known?: Record<string, string>; doneLabel?: string }): Promise<(BarcodeScan & { count: number })[]>;
   };
+
+  export interface BarcodeScan {
+    /** The digits or text, e.g. "041196910506". */
+    code: string;
+    /** "upc_a", "upc_e", "ean_13", "ean_8", "code_128", "code_39", "itf", "databar", "qr_code", "typed" (typed in) or "scanner" (a Bluetooth scanner). */
+    format: string;
+  }
 
   /**
    * An uploaded photo or file. Put refs anywhere in an entry's data (a field, an array, a nested object):
@@ -557,13 +577,92 @@ declare module "@lcs/sdk" {
     model: string;
   }
 
+  /** One product line of an invoice, as ai.readInvoice read it. */
+  export interface InvoiceLine {
+    /** The supplier's item number as printed (leading zeros kept), or "". The steadiest key for a product. */
+    itemNo: string;
+    brand: string;
+    description: string;
+    /** A plain shelf name from the brand, description and size: "Goya pinto beans, 15 oz can". */
+    name: string;
+    /** Quantity shipped, in `unit` (usually cases). */
+    qty: number;
+    unit: string;
+    /** As printed, e.g. "24/15.5 OZ". */
+    pack: string;
+    /** Retail units in one `unit` (24 for "24/15.5 OZ"; 1 when sold by the each). */
+    unitsPerCase: number;
+    size: string;
+    /** Price per `unit`. */
+    unitPrice: number;
+    /** The line's total as printed. */
+    amount: number;
+    /** One of the categories you passed, or "". */
+    category: string;
+    /** Set when qty x unitPrice doesn't come to amount: say so next to the line. */
+    check: string;
+  }
+
+  /** What ai.readInvoice read. Always show it for the person to check before anything is saved. */
+  export interface InvoiceReading {
+    /** false: the file isn't an invoice or packing slip (notes says what it is). */
+    isInvoice: boolean;
+    vendor: string;
+    invoiceNumber: string;
+    /** "YYYY-MM-DD", or "". */
+    date: string;
+    /** The ship-to name and address on one line. */
+    shipTo: string;
+    /** The code of the site it ships to, from the sites you passed, or "". */
+    site: string;
+    lines: InvoiceLine[];
+    /** Non-product charges (fuel surcharge, delivery, tax). */
+    charges: { label: string; amount: number }[];
+    /** The total as printed. */
+    total: number;
+    /** The lines' amounts added up. */
+    linesTotal: number;
+    confidence: "high" | "medium" | "low";
+    notes: string;
+    /** What didn't add up (a line that doesn't multiply out, a total that doesn't match). Show these. */
+    checks: string[];
+    model: string;
+  }
+
+  /** What ai.identifyProduct made of a product photo. */
+  export interface ProductMatch {
+    /** false: the photo isn't of a product. */
+    isProduct: boolean;
+    /** What the package says, with its size: "Goya black beans, 15.5 oz can". */
+    readName: string;
+    brand: string;
+    size: string;
+    /** Up to 3 of your choices' ids, best first ([] when none fits). */
+    matches: { id: string; confidence: "high" | "medium" | "low"; why: string }[];
+    notes: string;
+    model: string;
+  }
+
   /**
    * Claude, run by the site (needs ANTHROPIC_API_KEY on the API; check ai.available() and hide the
    * button when it's false). Files must be ones this person uploaded or can read.
    */
   export const ai: {
-    /** Is receipt reading switched on for this site? */
+    /** Is reading with Claude switched on for this site (and not for a share-link guest)? */
     available(): boolean;
+    /**
+     * Read a supplier's invoice or packing slip: one PDF, or photos of one invoice's pages in order (up to 8).
+     * Gives the supplier, number, date, ship-to (matched to one of `sites` when it can) and every product
+     * line, plus `checks` where the arithmetic doesn't add up. Takes 10-40 seconds: show progress. Files
+     * taken offline must have uploaded first. Never save a reading unseen.
+     */
+    readInvoice(files: FileRef | FileRef[], opts?: { sites?: { code: string; name: string; address?: string | null }[]; categories?: string[] }): Promise<InvoiceReading>;
+    /**
+     * Say what a product photo shows and which of your items it could be (up to 3, best first), for an item
+     * whose barcode you don't know yet. choices: your item list (up to 3000), each { id, name, detail? }.
+     * Let the person pick; never link a barcode unseen.
+     */
+    identifyProduct(photo: FileRef, opts: { choices: { id: string; name: string; detail?: string }[] }): Promise<ProductMatch>;
     /**
      * Read an uploaded receipt (JPEG/PNG/WebP photo or PDF): date, store, total, what was bought, and a
      * suggested code from `codes`. Takes a few seconds; read several at once with Promise.all (a few at a
@@ -1304,8 +1403,12 @@ declare module "@lcs/server" {
        * entry is normally deleted after a day and only its uploader can see it. Kept ones last 180 days, and
        * anyone who can open this form can see them and save them on an entry — so a coworker can pick up the
        * draft. Call it when the draft saves, with the files in it. Returns how many were newly kept.
+       * { forever: true } is for the form's own lists (an item list's photos, a logo in settings): never deleted,
+       * until you release() them when the list stops using them (a photo replaced, an item removed).
        */
-      keep(refs: (import("@lcs/sdk").FileRef | string)[]): number;
+      keep(refs: (import("@lcs/sdk").FileRef | string)[], opts?: { forever?: boolean }): number;
+      /** Files kept forever that a list no longer uses: they're deleted 180 days after they were uploaded. */
+      release(refs: (import("@lcs/sdk").FileRef | string)[]): number;
     };
     /** Entries this form asked other forms to make (db.form(slug).entries.create), by the entry they came from. */
     jobs: {
