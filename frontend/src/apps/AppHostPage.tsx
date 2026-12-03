@@ -121,7 +121,8 @@ export function AppHostPage() {
         tabs={[
           ...visible.map((p) => ({ to: `/apps/${slug}/${p.id}${withDraft({})}`, label: p.label, tour: `app-tab-${p.id}` })),
           ...(canRoute
-            ? [{ to: `/apps/${slug}/${ROUTING_PAGE}${withDraft({})}`, title: "Who this form tells, and when (Admins only)", label: <><Bell className="h-3.5 w-3.5" /> Notifications</> }]
+            // On a phone the bell alone: with the word, a form's fifth tab ran off the screen at "Notificat…".
+            ? [{ to: `/apps/${slug}/${ROUTING_PAGE}${withDraft({})}`, title: "Who this form tells, and when (Admins only)", label: <><Bell className="h-3.5 w-3.5" /> <span className="max-md:sr-only">Notifications</span></> }]
             : []),
         ]}
         actions={
@@ -163,12 +164,13 @@ export function AppHostPage() {
         style={fullScreen ? { paddingTop: "var(--safe-top)", paddingBottom: "var(--safe-bottom)" } : undefined}
       >
         <div className={cn("min-h-0 flex-1", sheet && "glass-frame-sheet")}>
-        <div className={cn("mx-auto h-full w-full", sheet && FRAME_WIDTH[width])}>
+        <div className="h-full w-full">
         <AppFrame
           runtime={runtime}
           slug={slug}
           draft={draft}
           page={current.id}
+          column={sheet && width !== headerWidth ? width : undefined}
           params={params}
           onNavigate={(p, prm) => navigate(`/apps/${slug}/${p}${withDraft(prm)}`)}
           onSetParams={(prm) => setSearch(new URLSearchParams(withDraft(prm).slice(1)), { replace: true })}
@@ -183,9 +185,9 @@ export function AppHostPage() {
   );
 }
 
-// The page's own column inside the sheet: the sheet is as wide as the title and tabs row (less its 28px
-// gutters), and a page narrower than the form's widest sits centred in it.
-const FRAME_WIDTH: Record<PageWidth, string> = { narrow: "max-w-[760px]", tablet: "max-w-[1024px]", wide: "max-w-[1240px]", full: "" };
+// The sheet is as wide as the title and tabs row (less its 28px gutters). A page narrower than the form's
+// widest still gets the whole sheet as its frame, so its dialogs' backdrops, full-screen layers and fixed
+// foot bars reach the sheet's edges; its content sits in a centred column inside the frame (AppFrame `column`).
 // A full page spans the window, so its title and tabs do too, lined up with its left edge (phones and iPads,
 // always full, get the same: on a 12.9" iPad held sideways they no longer stop short at 1240px).
 const HEADER_WIDTH: Record<PageWidth, string> = { narrow: "max-w-[816px]", tablet: "max-w-[1080px]", wide: "max-w-[1296px]", full: "" };

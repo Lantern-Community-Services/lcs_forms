@@ -184,7 +184,7 @@ export function RollCall({ roster, saving, collectSignatures, onSave }: { roster
     <div className="flex min-h-0 flex-1 flex-col">
       <div className="mb-1 flex flex-none items-center justify-between gap-3 md:mb-3">
         <p className="text-label text-muted"><strong className="tabular text-ink">{choices.size}</strong> of {roster.length} decided · {presentCount} here{collectSignatures && <> · {signedCount} signed</>}</p>
-        <Button variant="secondary" size="sm" onClick={undo} disabled={!history.length || Boolean(promptId) || Boolean(pose)} className="min-h-[36px] shrink-0 md:min-h-[40px]"><Undo2 className="h-4 w-4" /> Undo</Button>
+        <Button variant="secondary" size="sm" onClick={undo} disabled={!history.length || Boolean(promptId) || Boolean(pose)} className="min-h-[36px] shrink-0 touch:min-h-11 md:min-h-[40px]"><Undo2 className="h-4 w-4" /> Undo</Button>
       </div>
       <div className="mb-3 h-1.5 flex-none overflow-hidden rounded-pill bg-subtle2 md:mb-5" role="progressbar" aria-valuenow={choices.size} aria-valuemin={0} aria-valuemax={roster.length} aria-label="Roll call progress">
         <div className="h-full rounded-pill bg-status-greenDot transition-[width]" style={{ width: `${roster.length ? choices.size / roster.length * 100 : 100}%` }} />

@@ -583,7 +583,7 @@ function SignDialog({ slug, id, signOff, onClose, onSigned }: { slug: string; id
 function Meta({ label, value }: { label: string; value: string }) {
   return (
     <div>
-      <p className="text-micro font-bold uppercase tracking-[0.04em] text-muted">{label}</p>
+      <p className="text-caption font-semibold text-muted">{label}</p>
       <p className="mt-0.5 text-ink">{value}</p>
     </div>
   );

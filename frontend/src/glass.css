@@ -161,7 +161,7 @@ html :is(.ui-btn-secondary, :is(a, button).rounded-input.border-strongline.bg-su
   --tw-shadow: var(--glass-lit), 0 1px 2px rgb(44 52 84 / 0.06);
   box-shadow: var(--tw-ring-offset-shadow, 0 0 #0000), var(--tw-ring-shadow, 0 0 #0000), var(--tw-shadow);
 }
-html .ui-button:disabled { --tw-shadow: 0 0 #0000; }
+html :is(.ui-button, button.rounded-input.bg-navy):disabled { --tw-shadow: 0 0 #0000; }
 
 /* ── Fields ───────────────────────────────────────────────────────────────────
    Solid white on a part-clear card in light; in dark, a shade under the card so
@@ -296,6 +296,8 @@ html[data-bp] [role="tablist"] > [role="tab"]:is(.border-b-2, .rounded-pill) {
   background-color: transparent;
   color: rgb(var(--c-muted));
 }
+/* A finger-sized tab on a phone or an iPad. */
+html[data-bp]:is([data-device="phone"], [data-device="tablet"]) [role="tablist"] > [role="tab"]:is(.border-b-2, .rounded-pill) { min-height: 44px; }
 html[data-bp] [role="tablist"] > [role="tab"]:is(.border-b-2, .rounded-pill)[aria-selected="true"],
 html[data-bp] .p-\[3px\].rounded-input.border.bg-surface > button:is([aria-pressed="true"], [aria-checked="true"]) {
   background-color: rgb(var(--glass-sel));
@@ -330,8 +332,9 @@ html[data-bp] .grid.grid-flow-col.rounded-card.border.bg-subtle.p-1 > button[ari
 
 /* A code form's own foot bar that the page scrolls under (Cancel / Next, Save
    funds, File assessment): the page dissolves into a blurred glass bar. No hard
-   top line, and nothing ghosting through a half-clear slab. One small bar is
-   cheap to blur, so this holds on a phone and an iPad too. */
+   top line, and nothing ghosting through a half-clear slab. On a phone or an
+   iPad the blur is off (see "Blur stays with the big glass pieces" below), so
+   there the bar is nearly solid instead. */
 html[data-bp] .sticky.bottom-0.bg-surface.border-t:not(tr, th) {
   padding-top: 18px;
   border-top-color: transparent;
@@ -343,8 +346,10 @@ html[data-bp] .sticky.bottom-0.bg-surface.border-t:not(tr, th) {
 }
 /* On a phone a code form has the whole width, straight on the field: its bars
    take the field's colour, and its header and foot bands are clear with a faint
-   rule (a pale band from edge to edge reads as a slab). */
-html[data-bp][data-device="phone"] .sticky.bottom-0.bg-surface.border-t:not(tr, th) { background-color: rgb(var(--c-appbg) / 0.8); }
+   rule (a pale band from edge to edge reads as a slab). With no blur on a phone
+   the bar has to be nearly solid, or the answers scrolling under it ghost
+   through the buttons (the form design audit, 2026-12-03). */
+html[data-bp][data-device="phone"] .sticky.bottom-0.bg-surface.border-t:not(tr, th) { background-color: rgb(var(--c-appbg) / 0.94); }
 html[data-bp][data-device="phone"] .bg-surface:is(.border-t, .border-b):is(footer, header, .flex-none, .shrink-0):not(.sticky):not([class*="rounded"]):not(tr, th, td, thead) {
   border-color: rgb(var(--c-ink) / 0.08);
   background-color: transparent;
@@ -572,7 +577,7 @@ html :is(button, a).rounded-full:not([role="switch"], [role="radio"], [role="che
    Labels and table headings are written in sentence case; the ALL-CAPS utility
    is switched off, and the smallest of them come up to a readable size. */
 html .uppercase { text-transform: none; letter-spacing: normal; }
-html .uppercase:is(.text-micro, [class*="text-[10px]"], [class*="text-[11px]"]) { font-size: var(--fs-caption); }
+html .uppercase:is(.text-micro, [class*="text-[10px]"], [class*="text-[11px]"], [class*="text-[11.5px]"]) { font-size: var(--fs-caption); }
 
 /* ── Buttons speak in the text face ───────────────────────────────────────────
    Montserrat is for headings. A button or link that asked for the heading font
@@ -583,8 +588,10 @@ html :is(button, a, [role="button"]).font-heading:not(:is(h1, h2, h3, h4, h5, h6
   --fw-extrabold: 700;
 }
 
-/* A main button that can't be pressed yet: pale with grey words, not a washed-out navy with white ones. */
-html :is(.ui-btn-primary, .ui-btn-danger, .ui-btn-success):disabled {
+/* A main button that can't be pressed yet: pale with grey words, not a washed-out navy with white ones.
+   A code form's hand-made navy button too: it kept the raised navy shadow under its own fade, and read
+   as a grey button standing proud of the page (Hot Foods' Save limits, the form design audit). */
+html :is(.ui-btn-primary, .ui-btn-danger, .ui-btn-success, button.rounded-input.bg-navy):disabled {
   opacity: 1;
   background-color: rgb(var(--c-subtle2));
   color: rgb(var(--c-muted));
@@ -594,7 +601,7 @@ html :is(.ui-btn-primary, .ui-btn-danger, .ui-btn-success):disabled {
 }
 
 /* In dark, grey on dark slate vanished (about 2.5:1): a clear tile with a visible rim and paler words. */
-html.dark :is(.ui-btn-primary, .ui-btn-danger, .ui-btn-success):disabled {
+html.dark :is(.ui-btn-primary, .ui-btn-danger, .ui-btn-success, button.rounded-input.bg-navy):disabled {
   background-color: rgb(255 255 255 / 0.07);
   color: rgb(var(--c-ink) / 0.66);
   --tw-shadow: inset 0 0 0 1px rgb(255 255 255 / 0.22);

@@ -976,6 +976,9 @@ h6 {
 .prose-form h1, .prose-form h2, .prose-form h3 { font-family: var(--font-heading); font-weight: var(--fw-heading); margin: 0.4em 0 0.3em; }
 .prose-form h2 { font-size: 1.15em; }
 .prose-form h3 { font-size: 1.05em; }
+/* Forms imported from Gravity Forms use h4 for the headings inside their help blocks. */
+.prose-form h4, .prose-form h5 { font-family: var(--font-body); font-weight: 700; font-size: 1em; margin: 0.6em 0 0.25em; }
+.prose-form :is(h1, h2, h3, h4, h5):first-child { margin-top: 0; }
 .prose-form img { max-width: 100%; height: auto; border-radius: 6px; }
 .prose-form table { border-collapse: collapse; }
 .prose-form td, .prose-form th { padding: 4px 8px; border-bottom: 1px solid rgb(var(--c-hairline)); text-align: left; }

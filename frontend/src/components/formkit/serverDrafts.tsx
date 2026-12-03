@@ -456,7 +456,7 @@ export function DraftChooser({ choices, opening, onResume, onStartNew, onDiscard
               type="button"
               onClick={() => window.confirm(`Discard the unfinished answers for “${c.label}”? They're removed from every device.`) && onDiscard(c)}
               disabled={opening !== null}
-              className="rounded p-2 text-muted hover:bg-rowhover hover:text-status-redText"
+              className="grid h-9 w-9 shrink-0 place-items-center rounded-input text-muted hover:bg-rowhover hover:text-status-redText touch:h-11 touch:w-11"
               aria-label={`Discard ${c.label}`}
             >
               <Trash2 className="h-4 w-4" />
