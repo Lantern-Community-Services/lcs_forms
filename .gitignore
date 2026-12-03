@@ -32,3 +32,5 @@ forms/*/lcs-sdk.d.ts
 # Local design screenshots (design/glass-tools/shoot.mjs) and database-form patches
 glass-shots/
 glass-db-changes/
+# One-off probes made while building the Glass tools (local only)
+design/glass-tools/_*.mjs

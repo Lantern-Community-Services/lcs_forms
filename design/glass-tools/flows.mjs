@@ -8,7 +8,7 @@
 import { mkdirSync, writeFileSync, readFileSync, existsSync } from "node:fs";
 import { dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
-import { DEVICES, launch, openPage } from "./cdp.mjs";
+import { DEVICES, launch, lit, openPage } from "./cdp.mjs";
 
 const here = dirname(fileURLToPath(import.meta.url));
 const root = resolve(here, "../..");
@@ -39,10 +39,10 @@ const tenant = tenants.items?.find((t) => t.site?.code) ?? tenants.items?.[0];
 /** Set a native <select> by its option's words (or the first real option), the way React hears it. */
 const selectIn = (p, target, option) =>
   p.eval(`(() => {
-    const want = ${JSON.stringify(option ?? "")}.toLowerCase();
-    const label = [...document.querySelectorAll("label")].find((l) => (l.innerText || "").trim().toLowerCase().startsWith(${JSON.stringify(target.toLowerCase())}));
+    const want = ${lit(option ?? "")}.toLowerCase();
+    const label = [...document.querySelectorAll("label")].find((l) => (l.innerText || "").trim().toLowerCase().startsWith(${lit(target.toLowerCase())}));
     const sel = (label && ((label.htmlFor && document.getElementById(label.htmlFor)) || label.parentElement.querySelector("select"))) || null;
-    if (!sel || sel.tagName !== "SELECT") return "no select for " + ${JSON.stringify(target)};
+    if (!sel || sel.tagName !== "SELECT") return "no select for " + ${lit(target)};
     const opt = [...sel.options].find((o) => o.value && (!want || o.text.toLowerCase().includes(want)));
     if (!opt) return "no option";
     Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype, "value").set.call(sel, opt.value);
@@ -138,7 +138,7 @@ const flows = {
     const pill = '[data-ui="status-pill"] .status-pill-main';
     const out = [];
     const call = (method, body) =>
-      p.eval(`(() => { const m = /(?:^|;\s*)lcs_csrf=([a-f0-9]{64})/.exec(document.cookie); return fetch("/api/auth/view-as", { method: ${JSON.stringify(method)}, headers: { "content-type": "application/json", ...(m ? { "X-CSRF-Token": m[1] } : {}) }${body ? `, body: JSON.stringify(${JSON.stringify(body)})` : ""} }).then((r) => r.status); })()`);
+      p.eval(`(() => { const m = /(?:^|;\s*)lcs_csrf=([a-f0-9]{64})/.exec(document.cookie); return fetch("/api/auth/view-as", { method: ${lit(method)}, headers: { "content-type": "application/json", ...(m ? { "X-CSRF-Token": m[1] } : {}) }${body ? `, body: JSON.stringify(${lit(body)})` : ""} }).then((r) => r.status); })()`);
     await p.route("/roster");
     if (await p.click(pill, { optional: true })) {
       await p.wait(500);
