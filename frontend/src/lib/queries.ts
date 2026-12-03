@@ -189,7 +189,7 @@ export function useHomeApps() {
   const sample = useTourSample();
   return useQuery({
     queryKey: sample ? sampleKey("home", "apps") : ["home", "apps"],
-    queryFn: () => (sample ? Promise.resolve<HomeAppCards>({ tiles: [], attention: [] }) : api.get<HomeAppCards>("/home/apps")),
+    queryFn: () => (sample ? Promise.resolve<HomeAppCards>({ forms: [], tiles: [], attention: [] }) : api.get<HomeAppCards>("/home/apps")),
     staleTime: 60_000,
     retry: false,
   });

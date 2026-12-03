@@ -77,20 +77,31 @@ export const theme: Config["theme"] = {
           border: v("--c-aging-border"),
         },
       },
+      // Fonts, corners, shadows and the two heavy weights are CSS variables (index.css),
+      // so the whole look is set in one place and reaches code forms' frames as well.
       fontFamily: {
-        heading: ['Archivo', 'system-ui', 'sans-serif'],
-        body: ['Archivo', 'system-ui', 'sans-serif'],
+        heading: "var(--font-heading)",
+        body: "var(--font-body)",
       },
+      // Headings are Montserrat at 600 (the brand guide); `font-bold` / `font-extrabold`
+      // resolve to that inside a heading and to 700 in running text.
+      fontWeight: {
+        bold: "var(--fw-bold, 700)",
+        extrabold: "var(--fw-extrabold, 700)",
+      },
+      // Two corner sizes carry the design: controls (input) and containers (card).
+      // `panel` is a menu or toast, `sheet` a dialog, the dock or the sidebar. Pills are for chips.
       borderRadius: {
-        card: "10px",
-        panel: "9px",
-        input: "6px",
+        card: "var(--r-card, 14px)",
+        panel: "var(--r-panel, 12px)",
+        sheet: "var(--r-sheet, 16px)",
+        input: "var(--r-input, 8px)",
         pill: "100px",
       },
       boxShadow: {
-        panel: "0 16px 44px rgba(35,42,58,.10)",
-        modal: "0 24px 60px rgba(35,42,58,.28)",
-        card: "0 1px 2px rgba(35,42,58,.06)",
+        panel: "var(--sh-panel)",
+        modal: "var(--sh-modal)",
+        card: "var(--sh-card)",
       },
       /**
        * The type scale: one named step per role instead of hand-picked pixel

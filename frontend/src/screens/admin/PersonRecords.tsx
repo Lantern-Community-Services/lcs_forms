@@ -83,7 +83,7 @@ export function PersonRecordsPage() {
         <Meta label="Status" value={p.active ? "Active" : p.status} />
       </Card>
 
-      <div className="mb-4 flex flex-wrap gap-1.5">
+      <div className="glass-tabs mb-4">
         {([["entries", "Entries"], ["followups", "Follow-ups"], ["notifications", "Notifications"], ["emails", "Emails"], ["activity", "Activity"], ["access", "Forms they can open"]] as const).map(([k, label]) => (
           <Chip key={k} active={section === k} onClick={() => setSection(k)}>
             {label}{counts[k] ? ` · ${counts[k]}` : ""}

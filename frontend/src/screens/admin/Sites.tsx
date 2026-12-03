@@ -95,8 +95,9 @@ export function AdminSites() {
             <tbody>
               {sites?.map((s) => (
                 <tr key={s.id} onClick={() => edit(s)} className="cursor-pointer border-b border-hairline last:border-0 hover:bg-rowhover">
-                  <td className="px-4 py-2.5"><p className="font-semibold text-ink">{s.name}</p>{s.entityName && <p className="text-micro text-muted">{s.entityName}</p>}</td>
-                  <td className="px-4 py-2.5 font-mono text-caption text-muted">{s.code}</td>
+                  {/* The entity's name only when it says something the site's name doesn't. */}
+                  <td className="px-4 py-2.5"><p className="whitespace-nowrap font-semibold text-ink">{s.name}</p>{s.entityName && s.entityName !== s.name && <p className="text-micro text-muted">{s.entityName}</p>}</td>
+                  <td className="whitespace-nowrap px-4 py-2.5 font-mono text-caption text-muted">{s.code}</td>
                   <td className="px-4 py-2.5 capitalize text-muted">{s.siteType}</td>
                   <td className="px-4 py-2.5">
                     {s.latitude != null ? (
@@ -107,7 +108,7 @@ export function AdminSites() {
                   </td>
                   <td className="px-4 py-2.5 text-right tabular">{s.activeCount}</td>
                   <td className="px-4 py-2.5 text-right tabular">{s.attentionCount || "—"}</td>
-                  <td className="px-4 py-2.5 text-muted">{s.effectiveAttentionHours}h{s.attentionHours ? "" : " (default)"}</td>
+                  <td className="whitespace-nowrap px-4 py-2.5 text-muted">{s.effectiveAttentionHours}h{s.attentionHours ? "" : " (default)"}</td>
                   <td className="px-4 py-2.5">{!s.active && <ToneBadge tone="neutral">Inactive</ToneBadge>}</td>
                 </tr>
               ))}

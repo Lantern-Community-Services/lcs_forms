@@ -3,20 +3,20 @@ import { forwardRef, type ButtonHTMLAttributes } from "react";
 import { cn } from "@/lib/utils";
 
 const buttonVariants = cva(
-  "inline-flex items-center justify-center gap-2 whitespace-nowrap rounded-input font-heading font-semibold transition-colors focus-visible:outline focus-visible:outline-2 focus-visible:outline-navy disabled:opacity-45 disabled:pointer-events-none",
+  "ui-button inline-flex items-center justify-center gap-2 whitespace-nowrap rounded-input font-body font-semibold transition-colors focus-visible:outline focus-visible:outline-2 focus-visible:outline-navy disabled:opacity-45 disabled:pointer-events-none",
   {
     variants: {
       variant: {
         // The faint inset edge (a darker shade of the fill) keeps the button's
         // shape visible when a custom theme's colour is close to the page.
-        primary: "bg-navy text-navy-fg ring-1 ring-inset ring-navy-700/30 hover:bg-navy-600 active:bg-navy-700",
+        primary: "ui-btn-primary bg-navy text-navy-fg ring-1 ring-inset ring-navy-700/30 hover:bg-navy-600 active:bg-navy-700",
         // A visible edge (strongline, not the hairline dividers) so it reads as a button on white.
-        secondary: "border border-strongline bg-surface text-ink hover:bg-rowhover",
-        ghost: "text-accent hover:bg-subtle2",
+        secondary: "ui-btn-secondary border border-strongline bg-surface text-ink hover:bg-rowhover",
+        ghost: "ui-btn-ghost text-accent hover:bg-subtle2",
         // Solid fills that hold white text at 4.5:1 or better, light and dark (index.css --st-*-fill).
-        danger: "bg-status-redFill text-white hover:opacity-90",
-        outlineDanger: "border border-status-redDot text-status-redText hover:bg-status-redBg",
-        success: "bg-status-greenFill text-white hover:opacity-90",
+        danger: "ui-btn-danger bg-status-redFill text-white hover:opacity-90",
+        outlineDanger: "ui-btn-outlineDanger border border-status-redDot text-status-redText hover:bg-status-redBg",
+        success: "ui-btn-success bg-status-greenFill text-white hover:opacity-90",
       },
       // On a phone or tablet (`touch:`) every size reaches a finger-sized target.
       size: {

@@ -1,6 +1,6 @@
-import { useDeferredValue, useState } from "react";
+import { useDeferredValue, useEffect, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
-import { Eye, FileText, UserCog } from "lucide-react";
+import { Eye, FileText } from "lucide-react";
 import { Link } from "react-router-dom";
 import { Avatar } from "@/components/ui/avatar";
 import { Button } from "@/components/ui/button";
@@ -167,13 +167,21 @@ export function ViewAsCard({ delay }: { delay?: string }) {
   );
 }
 
-/** Above every screen while viewing as someone: who, and the way back. `top`: nothing above it, so it clears the status bar itself. */
-export function ViewAsBar({ top }: { top: boolean }) {
+/**
+ * Viewing the site as someone else, for the status pill (StatusPill.tsx): who,
+ * whether changes go through in their name, and the ways out. Null when you're
+ * just yourself. `dialogs` holds the pickers its buttons open; the pill keeps
+ * them mounted.
+ */
+export function useViewAsStatus() {
   const { user } = useAuth();
   const toast = useToast();
   const [picking, setPicking] = useState(false);
   const [forms, setForms] = useState(false);
   const [busy, setBusy] = useState(false);
+  // A change of who (or whether) ends the wait: the page has the new answer.
+  const who = user?.viewAs ? `${user.id}:${user.viewAs.act}` : "";
+  useEffect(() => setBusy(false), [who]);
   if (!user?.viewAs) return null;
 
   const acting = user.viewAs.act;
@@ -187,7 +195,6 @@ export function ViewAsBar({ top }: { top: boolean }) {
       setBusy(false);
     }
   }
-
   async function stop() {
     setBusy(true);
     try {
@@ -198,31 +205,24 @@ export function ViewAsBar({ top }: { top: boolean }) {
     }
   }
 
-  return (
-    <div
-      role="status"
-      className={cn(
-        "flex flex-none flex-wrap items-center gap-x-3 gap-y-1.5 border-b px-4 pb-1.5 text-label md:px-7",
-        // Acting changes things for real: red, so it's never mistaken for just looking.
-        acting ? "border-status-redDot/40 bg-status-redBg text-status-redText" : "border-status-violetDot/40 bg-status-violetBg text-status-violetText",
-        top ? "pt-[max(6px,var(--safe-top))]" : "pt-1.5"
-      )}
-    >
-      <span className="flex min-w-0 flex-1 items-center gap-2">
-        {acting ? <UserCog className="h-3.5 w-3.5 shrink-0" aria-hidden /> : <Eye className="h-3.5 w-3.5 shrink-0" aria-hidden />}
-        <span className="min-w-0">
-          {acting ? "Acting as" : "Viewing as"} <strong className="font-semibold">{user.name}</strong> ({user.role.name}).{" "}
-          {acting ? `Changes are made in their name and logged as ${user.viewAs.name}.` : "Nothing can be changed."}
-        </span>
-      </span>
-      <span className="flex items-center gap-1">
-        <Button variant="ghost" size="sm" disabled={busy} onClick={() => void toggleActing()}>{acting ? "View only" : "Act as them"}</Button>
-        {user.viewAs.drafts && <Button variant="ghost" size="sm" disabled={busy} onClick={() => setForms(true)}>Forms</Button>}
-        <Button variant="ghost" size="sm" disabled={busy} onClick={() => setPicking(true)}>Switch</Button>
-        <Button variant="secondary" size="sm" disabled={busy} onClick={() => void stop()}>Stop viewing</Button>
-      </span>
-      <ViewAsPicker open={picking} onOpenChange={setPicking} />
-      {user.viewAs.drafts && <ViewAsForms open={forms} onOpenChange={setForms} name={user.name} />}
-    </div>
-  );
+  return {
+    name: user.name,
+    firstName: user.name.split(" ")[0],
+    roleName: user.role.name,
+    /** The admin doing the viewing. */
+    byName: user.viewAs.name,
+    acting,
+    busy,
+    hasForms: Boolean(user.viewAs.drafts),
+    toggleActing: () => void toggleActing(),
+    stop: () => void stop(),
+    switchPerson: () => setPicking(true),
+    showForms: () => setForms(true),
+    dialogs: (
+      <>
+        <ViewAsPicker open={picking} onOpenChange={setPicking} />
+        {user.viewAs.drafts && <ViewAsForms open={forms} onOpenChange={setForms} name={user.name} />}
+      </>
+    ),
+  };
 }

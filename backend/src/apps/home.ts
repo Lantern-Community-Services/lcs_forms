@@ -8,7 +8,9 @@ import { roleAllowed } from "./project.js";
  * has that server action run as the person whenever the home screen loads; what it
  * returns becomes "Needs your attention" items and stat tiles that open the form.
  *
- *   { attention: [{ title, detail, action, page, params, tone }], tiles: [{ label, value, hint, page, params }] }
+ *   { attention: [{ title, detail, action, page, params, tone }], tiles: [{ label, value, hint, page, params, action }] }
+ *
+ * A tile's `action` names the button on the form's counts card ("Report an incident").
  *
  * Each answer is kept a minute per person, and a form that's slow or fails is
  * simply left out, so one broken form can't hold up the home screen.
@@ -28,11 +30,15 @@ export interface AppAttentionItem {
 
 export interface AppTile {
   id: string;
+  /** The form's slug: the home dashboard gives each form's counts a widget of their own. */
+  form: string;
   icon: string | null;
   formTitle: string;
   label: string;
   value: string;
   hint: string | null;
+  /** The button on the form's counts card on the home dashboard (the first tile's that has one; else "Open"). */
+  action: string | null;
   href: string;
 }
 
@@ -42,7 +48,15 @@ const TTL_MS = 60_000;
 
 /** Published builds don't change without a new version, so keep each one parsed. */
 const apps = new Map<string, { version: number; app: LoadedApp }>();
-const answers = new Map<string, { at: number; value: { attention: AppAttentionItem[]; tiles: AppTile[] } }>();
+/** A code form whose home cards this person gets (whether or not it has anything to show right now). */
+export interface AppHomeForm {
+  slug: string;
+  title: string;
+  icon: string | null;
+}
+
+type Cards = { form: AppHomeForm; attention: AppAttentionItem[]; tiles: AppTile[] };
+const answers = new Map<string, { at: number; value: Cards }>();
 
 const text = (v: unknown, max: number) => (typeof v === "string" || typeof v === "number" ? String(v).replace(/\s+/g, " ").trim().slice(0, max) : "");
 
@@ -56,7 +70,7 @@ function hrefFor(slug: string, page: unknown, params: unknown) {
   return `/apps/${slug}${p}${qs ? `?${qs}` : ""}`;
 }
 
-function shape(app: LoadedApp, value: unknown) {
+function shape(app: LoadedApp, value: unknown): Cards {
   const v = (value && typeof value === "object" ? value : {}) as { attention?: unknown; tiles?: unknown };
   const slug = app.form.slug;
   const formTitle = app.manifest.title;
@@ -82,9 +96,9 @@ function shape(app: LoadedApp, value: unknown) {
     const label = text(t.label, 40);
     const value = text(t.value, 20);
     if (!label || !value) return [];
-    return [{ id: `app:${slug}:tile:${i}`, icon, formTitle, label, value, hint: text(t.hint, 60) || null, href: hrefFor(slug, t.page, t.params) }];
+    return [{ id: `app:${slug}:tile:${i}`, form: slug, icon, formTitle, label, value, hint: text(t.hint, 60) || null, action: text(t.action, 24) || null, href: hrefFor(slug, t.page, t.params) }];
   });
-  return { attention, tiles };
+  return { form: { slug, title: formTitle, icon }, attention, tiles };
 }
 
 async function cardsFor(formId: string, version: number, user: CurrentUser) {
@@ -119,7 +133,11 @@ async function cardsFor(formId: string, version: number, user: CurrentUser) {
   return value;
 }
 
-/** Every code form's home cards for this person. */
+/**
+ * Every code form's home cards for this person, and the forms they came from:
+ * every form whose home action ran for them, even with nothing to count today
+ * (a form's counts come and go), so the dashboard can offer its counts widget.
+ */
 export async function appHomeCards(user: CurrentUser) {
   const forms = await prisma.builtForm.findMany({
     where: { kind: "code", status: { in: ["published", "closed"] }, liveVersion: { gt: 0 }, homeAction: true },
@@ -132,6 +150,7 @@ export async function appHomeCards(user: CurrentUser) {
     return null;
   })));
   return {
+    forms: results.flatMap((r) => (r ? [r.form] : [])),
     attention: results.flatMap((r) => r?.attention ?? []),
     tiles: results.flatMap((r) => r?.tiles ?? []),
   };

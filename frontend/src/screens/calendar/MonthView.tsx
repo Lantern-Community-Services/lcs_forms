@@ -164,7 +164,8 @@ function MonthBar({ seg, colors, onOpen }: { seg: Segment; colors: ColorOf; onOp
           occ.pending && "cal-pending"
         )}
       >
-        {!occ.allDay && !seg.fromBefore && <span className="shrink-0 font-bold tabular text-muted">{formatTime(occ.startTime!)}</span>}
+        {/* In a narrow month (a phone, an iPad upright) the name gets the cell; the time is in the day's list and the tooltip. */}
+        {!occ.allDay && !seg.fromBefore && <span className="hidden shrink-0 font-bold tabular text-muted min-[1000px]:inline">{formatTime(occ.startTime!)}</span>}
         <span className="truncate">{occ.title}</span>
         {occ.repeats && <Repeat className="h-3 w-3 shrink-0 opacity-50" aria-label="Repeats" />}
       </button>

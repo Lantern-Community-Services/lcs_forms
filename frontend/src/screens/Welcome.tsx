@@ -18,7 +18,7 @@ import { errorMessage } from "@/lib/utils";
  */
 
 const BRAND_NAVY =
-  "bg-[#2c3453] hover:bg-[#232945] active:bg-[#1a2038] focus-visible:outline-[#2c3453]";
+  "bg-[#2c3453] hover:bg-[#232945] active:bg-[#1a2038] focus-visible:outline-[#2c3453] dark:bg-[#5c68a0] dark:hover:bg-[#6975ad] dark:active:bg-[#525e96] dark:focus-visible:outline-[#aab6ea]";
 
 interface Onboarding {
   name: string;
@@ -103,8 +103,8 @@ export function WelcomePage() {
 
 function Frame({ children }: { children: React.ReactNode }) {
   return (
-    <div className="flex min-h-screen flex-col items-center bg-surface px-4 py-8 md:justify-center md:py-12">
-      <div className="w-full max-w-[400px] bg-surface md:rounded-card md:border md:border-hairline md:px-8 md:py-9 md:shadow-card">
+    <div className="flex min-h-screen flex-col items-center px-4 py-8 md:justify-center md:py-12">
+      <div className="glass-door w-full max-w-[400px] md:px-8 md:py-9">
         <img src="/lcs_logo_color.svg" alt="Lantern Community Services" className="mx-auto mb-5 h-16 w-auto dark:hidden" />
         <img src="/lcs_logo_white.svg" alt="Lantern Community Services" className="mx-auto mb-5 hidden h-16 w-auto dark:block" />
         {children}

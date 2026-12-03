@@ -50,10 +50,9 @@ export function ToastProvider({ children }: { children: ReactNode }) {
             key={t.id}
             role="status"
             className={cn(
-              "flex items-center gap-2.5 rounded-panel border bg-surface px-4 py-3 text-body text-ink shadow-panel md:min-w-[280px]",
-              t.kind === "success" && "border-status-greenDot/40",
-              t.kind === "error" && "border-status-redDot/40",
-              t.kind === "info" && "border-hairline"
+              "glass-sheet flex items-center gap-2.5 rounded-panel px-4 py-3 text-body text-ink md:min-w-[280px]",
+              t.kind === "success" && "!border-status-greenDot/50",
+              t.kind === "error" && "!border-status-redDot/50"
             )}
           >
             {t.kind === "success" && <CheckCircle2 className="h-4 w-4 shrink-0 text-status-greenDot" />}

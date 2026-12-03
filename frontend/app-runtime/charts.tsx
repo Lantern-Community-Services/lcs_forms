@@ -125,7 +125,7 @@ export function TrendChart({ data, series, unit = "", area = false, height = 210
             )}
             {data.map((d, i) =>
               i % every === 0 ? (
-                <text key={`${d.x}-${i}`} x={x(i)} y={H - 6} textAnchor="middle" className="fill-muted text-micro">{axisLabel(d.x)}</text>
+                <text key={`${d.x}-${i}`} x={x(i)} y={H - 6} textAnchor={i === 0 ? "start" : i === data.length - 1 ? "end" : "middle"} className="fill-muted text-micro">{axisLabel(d.x)}</text>
               ) : null
             )}
           </svg>

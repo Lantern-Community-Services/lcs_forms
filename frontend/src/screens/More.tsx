@@ -22,8 +22,9 @@ export function MorePage() {
   const urgent = useUrgentCount();
 
   return (
-    <div className="pb-4">
-      <NavLink to="/profile" className="flex items-center gap-3 border-b border-hairline bg-sidebar px-4 pb-3 pt-safe-top">
+    // Glass cards on the field, like Profile: who you are, then each group of links in a card of its own.
+    <div className="mx-auto w-full max-w-[560px] px-3 pb-4 pt-safe-top">
+      <NavLink to="/profile" className="mt-2 flex items-center gap-3 rounded-card border border-hairline bg-surface px-4 py-3 shadow-card">
         <Avatar name={user?.name ?? "?"} color={user?.avatarColor} size={40} />
         <span className="min-w-0 flex-1">
           <span className="block truncate text-body-lg font-bold text-ink">{user?.name}</span>
@@ -37,7 +38,7 @@ export function MorePage() {
         <Row to="/notifications" icon={Bell} label="Notifications" badge={unread ? (urgent ? `${urgent} urgent · ${unread} unread` : `${unread} unread`) : undefined} />
         <Row to="/profile" icon={UserRound} label="Profile & settings" />
         <Row to="/help" icon={CircleHelp} label="Help" />
-        <button onClick={() => void logout()} className="flex min-h-[50px] w-full items-center gap-3 border-b border-hairline px-4 text-left active:bg-rowhover">
+        <button onClick={() => void logout()} className="flex min-h-[50px] w-full items-center gap-3 px-4 text-left active:bg-rowhover">
           <LogIn className="h-[18px] w-[18px] shrink-0 rotate-180 text-muted" />
           <span className="flex-1 text-body font-semibold text-status-redText">Sign out</span>
         </button>
@@ -88,8 +89,8 @@ function PeopleSection() {
 function Section({ title, children }: { title: string; children: React.ReactNode }) {
   return (
     <>
-      <p className="kicker px-4 pb-1.5 pt-3.5">{title}</p>
-      <div className="border-t border-hairline">{children}</div>
+      <p className="kicker px-1 pb-1.5 pt-5">{title}</p>
+      <div className="overflow-hidden rounded-card border border-hairline bg-surface shadow-card [&>*:last-child]:border-b-0">{children}</div>
     </>
   );
 }

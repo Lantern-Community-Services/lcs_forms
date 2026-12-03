@@ -133,7 +133,7 @@ export function FormsPage() {
         <section aria-labelledby="forms-title">
           {/* Stays put while the page scrolls under it, so the filter is always in reach. */}
           {/* z-20: above the cards' pin buttons (z-10), which otherwise drew over it while scrolling. */}
-          <div className="sticky top-0 z-20 -mx-7 mb-2 border-b border-hairline bg-surface/95 px-7 pb-3 pt-7 backdrop-blur">
+          <div className="glass-chrome sticky top-3 z-20 mb-4 mt-6 rounded-card px-5 py-4">
             <div className="enter-up flex flex-wrap items-end justify-between gap-4">
               <div className="min-w-0">
                 <div className="flex items-center gap-1">
@@ -525,7 +525,7 @@ function CategoryCard({ category, favorites, onToggleFavorite, limit, onOpen }: 
         </span>
         <span className="min-w-0 flex-1">
           <span className="flex items-baseline gap-2">
-            <span id={`${sectionId(category.id)}-title`} className="text-body-lg font-bold leading-snug text-ink">{category.name}</span>
+            <span id={`${sectionId(category.id)}-title`} className="font-heading text-body-lg font-bold leading-snug text-ink">{category.name}</span>
             <span className="text-caption text-muted">{n} {n === 1 ? "form" : "forms"}</span>
           </span>
           {/* Always two lines' room, so the headers line up across a row. */}
@@ -543,7 +543,8 @@ function CategoryCard({ category, favorites, onToggleFavorite, limit, onOpen }: 
               <span className={cn("flex h-8 w-8 shrink-0 items-center justify-center rounded-input", locked ? "bg-subtle text-muted" : "bg-navsel text-accent dark:text-white")}>
                 {locked ? <Lock className="h-4 w-4" /> : <RowIcon className="h-4 w-4" />}
               </span>
-              <span className={cn("min-w-0 flex-1 truncate text-body font-semibold", locked ? "text-muted" : "text-ink")}>
+              {/* A long name takes a second line rather than losing its end ("Supportive Housing Incident Re…"). */}
+              <span className={cn("line-clamp-2 min-w-0 flex-1 text-body font-semibold leading-snug", locked ? "text-muted" : "text-ink")}>
                 {form.title}
                 {form.badge && <Tag tone={form.badge.toLowerCase() === "new" ? "accent" : "amber"} className="ml-1.5">{form.badge}</Tag>}
               </span>

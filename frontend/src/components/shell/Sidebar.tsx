@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import { NavLink, useLocation, useNavigate } from "react-router-dom";
+import { NavLink, useLocation } from "react-router-dom";
 import {
   Settings, Home, Contact, CalendarDays, Bell, CircleHelp, ExternalLink, LayoutGrid, LogOut, PanelLeftClose, PanelLeftOpen, Search, ClipboardList,
 } from "lucide-react";
@@ -9,7 +9,6 @@ import { ADMIN_AREA, isSiteSettingsOnly, useAuth } from "@/lib/auth";
 import { usePrefs } from "@/lib/prefs";
 import { Avatar } from "@/components/ui/avatar";
 import { CountBadge, UnreadBubble } from "@/components/ui/badge";
-import { SearchInput } from "@/components/ui/input";
 import { isInternalForm } from "@/lib/formIcons";
 import type { FormLink } from "@/lib/types";
 import { ThemedLogo } from "@/components/shell/ThemedLogo";
@@ -17,7 +16,8 @@ import { useMediaQuery } from "@/lib/useMediaQuery";
 import { useNavMode } from "@/lib/shellNav";
 import { useUnreadCount, useUrgentCount } from "@/lib/notifications";
 import { isFormPath, MAX_NAV_PINS, ROSTER_URL, useIsLit, useNavCatalog, useReviewCount } from "./navData";
-import { useGlobalSearch } from "./globalSearch";
+import { openCommandPalette } from "./CommandPalette";
+import { StatusPill } from "./StatusPill";
 
 const EXPANDED_WIDTH = 240;
 const COLLAPSED_WIDTH = 64;
@@ -51,8 +51,8 @@ const fade = (collapsed: boolean) =>
 function SectionLabel({ label, collapsed }: { label: string; collapsed: boolean }) {
   return (
     <div className={cn("relative shrink-0 transition-[height] duration-[240ms] motion-reduce:transition-none", EASE, collapsed ? "h-[21px]" : "h-[35px]")}>
-      <p className={cn("absolute bottom-1 left-2.5 whitespace-nowrap text-micro font-bold uppercase tracking-[0.04em] text-muted", fade(collapsed))}>{label}</p>
-      <div className={cn("absolute inset-x-2 top-2.5 h-px bg-hairline transition-opacity duration-200", collapsed ? "opacity-100" : "opacity-0")} />
+      <p className={cn("absolute bottom-1 left-2.5 whitespace-nowrap text-caption font-semibold text-muted", fade(collapsed))}>{label}</p>
+      <div className={cn("absolute inset-x-2 top-2.5 h-px bg-ink/10 transition-opacity duration-200", collapsed ? "opacity-100" : "opacity-0")} />
     </div>
   );
 }
@@ -70,16 +70,16 @@ function WaitingDot({ collapsed }: { collapsed: boolean }) {
  */
 const itemClass = (active: boolean, collapsed = false) =>
   cn(
-    "group/item flex h-10 w-full shrink-0 items-center overflow-hidden rounded-input text-body font-semibold transition-colors",
+    "group/item flex h-10 w-full shrink-0 items-center overflow-hidden rounded-input text-body font-semibold transition-[background-color,color,box-shadow]",
     collapsed
-      ? active ? "text-accent dark:text-white" : "text-muted hover:text-ink"
-      : active ? "bg-navsel text-accent dark:text-white" : "text-muted hover:bg-navsel/60 hover:text-ink"
+      ? active ? "text-accent dark:text-white" : "text-ink/75 hover:text-ink"
+      : active ? "glass-sel text-accent dark:text-white" : "text-ink/75 hover:bg-[rgb(var(--glass-hover))] hover:text-ink"
   );
 
 const iconBox = (active: boolean, collapsed: boolean) =>
   cn(
-    "relative flex h-10 w-10 shrink-0 items-center justify-center rounded-input transition-colors",
-    collapsed && (active ? "bg-navsel" : "group-hover/item:bg-navsel/60")
+    "relative flex h-10 w-10 shrink-0 items-center justify-center rounded-input transition-[background-color,box-shadow]",
+    collapsed && (active ? "glass-sel" : "group-hover/item:bg-[rgb(var(--glass-hover))]")
   );
 
 /** Rows whose label may wrap: "Metro Card Reconciliation Form (Reports)" cut to "Metro Card Reco…" is useless. Collapsed, max-height clamps them to one icon. */
@@ -101,10 +101,10 @@ function NavItem({ to, label, Icon, collapsed, end, lit, count, tour }: {
 }) {
   const waiting = (count ?? 0) > 0;
   return (
-    <NavLink to={to} end={end} data-tour={tour} title={collapsed ? label : undefined} className={({ isActive }) => itemClass(lit ?? isActive, collapsed)}>
+    <NavLink to={to} end={end} data-tour={tour} data-ui="nav-item" data-lit={lit ? "" : undefined} title={collapsed ? label : undefined} className={({ isActive }) => itemClass(lit ?? isActive, collapsed)}>
       {({ isActive }) => (
         <>
-          <span className={iconBox(lit ?? isActive, collapsed)}>
+          <span data-ui="nav-icon" className={iconBox(lit ?? isActive, collapsed)}>
             <Icon className="h-[18px] w-[18px]" />
             {waiting && <WaitingDot collapsed={collapsed} />}
           </span>
@@ -141,7 +141,7 @@ function FormRow({ form, Icon, subtitle, collapsed, lit, count, indented }: {
   const body = (
     <>
       {Icon && (
-        <span className={iconBox(lit, collapsed)}>
+        <span data-ui="nav-icon" className={iconBox(lit, collapsed)}>
           <Icon className="h-[18px] w-[18px]" />
           {waiting && <WaitingDot collapsed={collapsed} />}
         </span>
@@ -157,9 +157,9 @@ function FormRow({ form, Icon, subtitle, collapsed, lit, count, indented }: {
     </>
   );
   return internal ? (
-    <NavLink to={form.url} title={collapsed ? form.title : undefined} className={className}>{body}</NavLink>
+    <NavLink to={form.url} data-ui="nav-item" data-lit={lit ? "" : undefined} title={collapsed ? form.title : undefined} className={className}>{body}</NavLink>
   ) : (
-    <a href={form.url} target="_blank" rel="noopener noreferrer" title={`${form.title} (opens in a new tab)`} className={className}>{body}</a>
+    <a href={form.url} data-ui="nav-item" target="_blank" rel="noopener noreferrer" title={`${form.title} (opens in a new tab)`} className={className}>{body}</a>
   );
 }
 
@@ -229,11 +229,7 @@ export function Sidebar() {
   const { categories, pinned: allPinned } = useNavCatalog();
   const pinned = allPinned.slice(0, MAX_NAV_PINS);
   const lit = useIsLit();
-  const navigate = useNavigate();
   const { pathname } = useLocation();
-  const [q, setQ] = useState("");
-  const searchRef = useRef<HTMLInputElement>(null);
-  const focusSearch = useRef(false);
   const isAdmin = ADMIN_AREA.some(can);
   // A Site Manager's admin is just their sites' people: "Site settings".
   const siteSettingsOnly = isSiteSettingsOnly(can);
@@ -244,58 +240,18 @@ export function Sidebar() {
   // The Forms page stays lit inside any form it lists, so you can see where you came from.
   const formsLit = pathname === "/forms" || (isFormPath(pathname) && !lit(ROSTER_URL) && !(caseNav.board && lit(caseNav.to)) && !pinned.some((p) => lit(p.form.url)));
 
-  // Picking a result (or going anywhere) ends the search.
-  useEffect(() => setQ(""), [pathname]);
-
-  // Ctrl/⌘ K: straight to the search, unfolding the sidebar if it has to.
-  useEffect(() => {
-    function onKey(e: KeyboardEvent) {
-      if (e.key.toLowerCase() !== "k" || !(e.metaKey || e.ctrlKey) || e.altKey || e.shiftKey) return;
-      // The code editor has its own use for the chord.
-      if ((e.target as HTMLElement | null)?.closest?.(".cm-editor")) return;
-      e.preventDefault();
-      openSearch();
-    }
-    window.addEventListener("keydown", onKey);
-    return () => window.removeEventListener("keydown", onKey);
-  });
-  const openSearch = () => {
-    if (collapsed) {
-      focusSearch.current = true;
-      expand();
-    } else {
-      searchRef.current?.focus();
-    }
-  };
-  useEffect(() => {
-    if (!collapsed && focusSearch.current) {
-      focusSearch.current = false;
-      searchRef.current?.focus({ preventScroll: true });
-    }
-  }, [collapsed]);
-
-  const hits = useGlobalSearch(q, categories);
-  const searching = !collapsed && q.trim() !== "";
-  const nothing = !hits.pages.length && !hits.forms.length && !hits.residents.length;
-  const openResult = () => {
-    const first = hits.first;
-    if (!first) return;
-    if (first.external) window.open(first.to, "_blank", "noopener,noreferrer");
-    else navigate(first.to);
-    setQ("");
-  };
-
   return (
     <aside
       {...swipe}
       data-tour="nav"
+      data-ui="sidebar chrome"
       style={{ width: collapsed ? COLLAPSED_WIDTH : EXPANDED_WIDTH, touchAction: "pan-y" }}
       // `hidden md:flex` as well as AppShell's choice, so even the very first
       // paint on a phone (before the device is known) never shows it.
       className={cn(
-        "hidden h-full shrink-0 flex-col overflow-hidden border-r border-hairline bg-sidebar py-5 transition-[width,padding] duration-[240ms] motion-reduce:transition-none md:flex",
+        "glass-chrome my-3 ml-3 hidden shrink-0 flex-col overflow-hidden rounded-sheet py-4 transition-[width,padding] duration-[240ms] motion-reduce:transition-none md:flex",
         EASE,
-        collapsed ? "px-3" : "px-[15px]"
+        collapsed ? "px-[11px]" : "px-[14px]"
       )}
     >
       {/* Brand lockup */}
@@ -306,17 +262,16 @@ export function Sidebar() {
         <div className={cn("flex shrink-0 items-center gap-3 whitespace-nowrap", fade(collapsed))}>
           {/* ml-3 pairs with the gap-3 so the rule sits centred in the space
               between the mark and the wordmark. */}
-          <span className="ml-3 h-9 w-[1.5px] shrink-0 bg-hairline" />
-          <span className="font-heading text-title-sm font-extrabold text-accent dark:text-white">Forms</span>
+          <span className="ml-3 h-9 w-[1.5px] shrink-0 bg-ink/10" />
+          <span data-ui="wordmark" className="font-heading text-title-sm font-bold text-navy dark:text-white">Forms</span>
         </div>
       </div>
 
-      {/* Search: the field when open, its icon when collapsed. Both stay
-          mounted so the height doesn't jump as the sidebar folds. */}
+      {/* Search: a box when open, its icon when collapsed. Either opens the command menu (Ctrl K). */}
       <div data-tour="nav-search" className="relative mb-2 h-10 shrink-0">
         <button
           type="button"
-          onClick={openSearch}
+          onClick={openCommandPalette}
           title="Search (Ctrl K)"
           aria-label="Search"
           tabIndex={collapsed ? undefined : -1}
@@ -325,85 +280,43 @@ export function Sidebar() {
         >
           <span className={iconBox(false, true)}><Search className="h-[18px] w-[18px]" /></span>
         </button>
-        <div className={cn("absolute inset-y-0 left-0 w-[209px]", fade(collapsed), collapsed && "pointer-events-none")} aria-hidden={collapsed || undefined}>
-          <SearchInput
-            ref={searchRef}
-            value={q}
-            onChange={(e) => setQ(e.target.value)}
-            onKeyDown={(e) => {
-              if (e.key === "Enter") openResult();
-              else if (e.key === "Escape") {
-                setQ("");
-                e.currentTarget.blur();
-              }
-            }}
-            tabIndex={collapsed ? -1 : undefined}
-            placeholder="Search"
-            aria-label="Search screens, forms and residents"
-            className="h-10 min-h-10 bg-surface pr-14 text-body md:min-h-10"
-          />
-          <kbd className="pointer-events-none absolute right-2 top-1/2 -translate-y-1/2 rounded border border-hairline px-1.5 py-px font-body text-micro font-bold text-muted">Ctrl K</kbd>
-        </div>
+        <button
+          type="button"
+          onClick={openCommandPalette}
+          tabIndex={collapsed ? -1 : undefined}
+          aria-hidden={collapsed || undefined}
+          aria-label="Search screens, forms and residents"
+          aria-keyshortcuts="Control+K"
+          className={cn(
+            "absolute inset-y-0 left-0 flex w-[210px] items-center gap-2.5 rounded-input bg-[rgb(var(--glass-hover))] px-3 text-left text-body text-muted ring-1 ring-inset ring-ink/10 transition-colors hover:bg-[rgb(var(--glass-sel))] hover:text-ink",
+            fade(collapsed),
+            collapsed && "pointer-events-none"
+          )}
+        >
+          <Search className="h-4 w-4 shrink-0" />
+          <span className="min-w-0 flex-1 truncate">Search</span>
+          <kbd className="rounded-[5px] border border-ink/15 px-1.5 py-px font-body text-micro font-semibold text-muted">Ctrl K</kbd>
+        </button>
       </div>
 
       {/* -mx/px: room for the scrollbar without shifting the items. */}
       <nav aria-label="Main" className="-mx-1 flex min-h-0 flex-1 flex-col gap-0.5 overflow-y-auto overflow-x-hidden px-1 scroll-thin">
-        {searching ? (
-          <>
-            {hits.pages.length > 0 && (
-              <>
-                <SectionLabel label="Screens" collapsed={false} />
-                {hits.pages.map((p) => (
-                  <NavItem key={`${p.to} ${p.label}`} to={p.to} label={p.label} Icon={p.Icon} collapsed={false} />
-                ))}
-              </>
-            )}
-            {hits.forms.length > 0 && (
-              <>
-                <SectionLabel label={hits.forms.length === 1 ? "1 form" : `${hits.forms.length} forms`} collapsed={false} />
-                {hits.forms.map((r) => (
-                  <FormRow key={r.form.id} form={r.form} Icon={r.Icon} subtitle={r.category.name} collapsed={false} lit={lit(r.form.url)} count={countFor(r.form)} />
-                ))}
-              </>
-            )}
-            {hits.residents.length > 0 && (
-              <>
-                <SectionLabel label={hits.residentTotal === 1 ? "1 resident" : `${hits.residentTotal} residents`} collapsed={false} />
-                {hits.residents.map((t) => (
-                  <NavLink key={t.id} to={`/tenants/${t.id}`} className={({ isActive }) => cn(itemClass(isActive), wrapRow(false), "font-medium")}>
-                    <span className="min-w-0 flex-1 py-2 pl-2.5 pr-2 leading-[18px]">
-                      {t.displayName}
-                      <span className="mt-0.5 block text-micro font-medium text-muted">{[t.unit && `Unit ${t.unit}`, t.site?.name].filter(Boolean).join(" · ")}</span>
-                    </span>
-                  </NavLink>
-                ))}
-                {hits.residentTotal > hits.residents.length && (
-                  <p className="px-2.5 py-1.5 text-caption text-muted">Keep typing to narrow it down, or search the Roster.</p>
-                )}
-              </>
-            )}
-            {nothing && <p className="px-2.5 py-2 text-label text-muted">Nothing matches. Try a shorter word.</p>}
-          </>
-        ) : (
-          <>
-            <NavItem to="/home" label="Home" Icon={Home} collapsed={collapsed} end tour="nav-home" />
-            {can("roster.view") && <NavItem to={ROSTER_URL} label="Roster" Icon={Contact} collapsed={collapsed} lit={lit(ROSTER_URL)} count={reviewCount} tour="nav-roster" />}
-            {showCaseload && <NavItem to={caseNav.to} label={caseNav.label} Icon={ClipboardList} collapsed={collapsed} lit={lit(caseNav.to)} tour="nav-caseload" />}
-            {can("calendar.view") && <NavItem to="/calendar" label="Calendar" Icon={CalendarDays} collapsed={collapsed} tour="nav-calendar" />}
+        <NavItem to="/home" label="Home" Icon={Home} collapsed={collapsed} end tour="nav-home" />
+        {can("roster.view") && <NavItem to={ROSTER_URL} label="Roster" Icon={Contact} collapsed={collapsed} lit={lit(ROSTER_URL)} count={reviewCount} tour="nav-roster" />}
+        {showCaseload && <NavItem to={caseNav.to} label={caseNav.label} Icon={ClipboardList} collapsed={collapsed} lit={lit(caseNav.to)} tour="nav-caseload" />}
+        {can("calendar.view") && <NavItem to="/calendar" label="Calendar" Icon={CalendarDays} collapsed={collapsed} tour="nav-calendar" />}
 
-            {/* The forms: the whole catalog, then your pins under it. */}
-            <div className="mx-2 my-2.5 h-px shrink-0 bg-hairline" />
-            <NavItem to="/forms" label="All forms" Icon={LayoutGrid} collapsed={collapsed} lit={formsLit} tour="nav-forms" />
-            {pinned.length > 0 && (
-              <div className={cn("relative flex shrink-0 flex-col gap-0.5 transition-[padding] duration-[240ms] motion-reduce:transition-none", EASE, collapsed ? "pl-0" : PIN_INDENT)}>
-                {/* One line down from the "All forms" icon beside the pins; gone when collapsed, where they line up with everything else. */}
-                <span aria-hidden className={cn("pointer-events-none absolute -top-0.5 bottom-2 left-[19px] w-[1.5px] rounded-full bg-muted/35", fade(collapsed))} />
-                {pinned.map((p) => (
-                  <FormRow key={p.form.id} form={p.form} Icon={p.Icon} collapsed={collapsed} lit={lit(p.form.url)} count={countFor(p.form)} indented />
-                ))}
-              </div>
-            )}
-          </>
+        {/* The forms: the whole catalog, then your pins under it. */}
+        <div className="mx-2 my-2.5 h-px shrink-0 bg-ink/10" />
+        <NavItem to="/forms" label="All forms" Icon={LayoutGrid} collapsed={collapsed} lit={formsLit} tour="nav-forms" />
+        {pinned.length > 0 && (
+          <div className={cn("relative flex shrink-0 flex-col gap-0.5 transition-[padding] duration-[240ms] motion-reduce:transition-none", EASE, collapsed ? "pl-0" : PIN_INDENT)}>
+            {/* One line down from the "All forms" icon beside the pins; gone when collapsed, where they line up with everything else. */}
+            <span aria-hidden className={cn("pointer-events-none absolute -top-0.5 bottom-2 left-[19px] w-[1.5px] rounded-full bg-muted/35", fade(collapsed))} />
+            {pinned.map((p) => (
+              <FormRow key={p.form.id} form={p.form} Icon={p.Icon} collapsed={collapsed} lit={lit(p.form.url)} count={countFor(p.form)} indented />
+            ))}
+          </div>
         )}
       </nav>
 
@@ -416,13 +329,14 @@ export function Sidebar() {
       <NavLink
         to="/notifications"
         data-tour="nav-notifications"
+        data-ui="nav-item"
         title={collapsed ? (unread ? `Notifications (${unread} unread${urgent ? `, ${urgent} urgent` : ""})` : "Notifications") : undefined}
         aria-label={unread ? `Notifications, ${unread} unread${urgent ? `, ${urgent} urgent` : ""}` : "Notifications"}
         className={({ isActive }) => cn(itemClass(isActive, collapsed))}
       >
         {({ isActive }) => (
           <>
-            <span className={iconBox(isActive, collapsed)}>
+            <span data-ui="nav-icon" className={iconBox(isActive, collapsed)}>
               <Bell className="h-[18px] w-[18px]" />
               <UnreadBubble count={unread} urgent={urgent} className="right-0.5 top-0.5 ring-sidebar" />
             </span>
@@ -445,7 +359,7 @@ export function Sidebar() {
       <button
         onClick={toggleCollapsed}
         title={collapsed ? "Expand" : "Collapse"}
-        className="mb-3 flex h-10 w-full shrink-0 items-center overflow-hidden rounded-input text-label font-semibold text-muted transition-colors hover:bg-navsel/60 hover:text-ink"
+        className="mb-2 flex h-10 w-full shrink-0 items-center overflow-hidden rounded-input text-label font-semibold text-muted transition-colors hover:bg-[rgb(var(--glass-hover))] hover:text-ink"
       >
         <span className="flex h-10 w-10 shrink-0 items-center justify-center">
           {collapsed ? <PanelLeftOpen className="h-[18px] w-[18px]" /> : <PanelLeftClose className="h-[18px] w-[18px]" />}
@@ -453,8 +367,11 @@ export function Sidebar() {
         <span className={cn("whitespace-nowrap", fade(collapsed))}>Collapse</span>
       </button>
 
+      {/* The site's statuses (test site, offline, viewing as): one pill here, in the corner, over nothing. */}
+      <StatusPill placement={collapsed ? "sidebar-collapsed" : "sidebar"} className="mb-2.5 shrink-0" />
+
       {/* You: the whole chip opens Profile & settings; sign out sits apart at its end. */}
-      <div className="-mx-1 shrink-0 border-t border-hairline px-1 pt-3">
+      <div className="-mx-1 shrink-0 border-t border-ink/10 px-1 pt-3">
         <div className="flex w-full items-center">
           <NavLink
             to="/profile"
@@ -462,9 +379,9 @@ export function Sidebar() {
             title={collapsed ? `${user?.name} · Profile & settings` : "Profile & settings"}
             className={({ isActive }) =>
               cn(
-                "flex min-w-0 items-center overflow-hidden rounded-input py-1.5 transition-colors",
+                "flex min-w-0 items-center overflow-hidden rounded-input py-1.5 transition-[background-color,box-shadow]",
                 collapsed ? "w-10 shrink-0" : "flex-1",
-                isActive ? "bg-navsel" : "hover:bg-navsel/60"
+                isActive ? "glass-sel" : "hover:bg-[rgb(var(--glass-hover))]"
               )
             }
           >

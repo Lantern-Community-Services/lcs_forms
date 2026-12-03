@@ -43,7 +43,7 @@ export function NotificationsLayout() {
   return (
     <Page className="max-w-[960px]">
       <PageHeader title="Notifications" subtitle="Who each form tells and when, what the emails say, and every email sent." help={{ article: "admin-notifications", text: "Every form's notifications in one place, the organization's email templates, the site's own emails, how emails look, and every email sent." }} />
-      <nav className="-mx-1 mb-5 flex gap-1 overflow-x-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden overflow-y-hidden border-b border-hairline px-1" aria-label="Notifications">
+      <nav className="glass-tabs mb-5" aria-label="Notifications">
         {tabs.map((t) => (
           <NavLink
             key={t.to}
@@ -51,8 +51,8 @@ export function NotificationsLayout() {
             end={t.end}
             className={({ isActive }) =>
               cn(
-                "-mb-px flex min-h-[42px] shrink-0 items-center whitespace-nowrap border-b-2 px-3 text-body font-semibold",
-                isActive ? "border-navy text-accent dark:border-white dark:text-white" : "border-transparent text-muted hover:text-ink"
+                "flex min-h-[34px] shrink-0 items-center whitespace-nowrap px-3.5 text-body font-semibold touch:min-h-[40px]",
+                isActive ? "text-accent dark:text-white" : "text-muted hover:text-ink"
               )
             }
           >

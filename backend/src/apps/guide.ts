@@ -130,7 +130,8 @@ Admins pass every role check.
 - Staff: ctx.directory({ search, roles, site, ids }) lists active and pending staff (name, email, role, sites, pending) to choose approvers
   in a settings page (through an action) or to find a site's managers to email.
 - Forms home: form.json "home": { "action": "home" }. That action runs as each person when the home screen loads and
-  returns { attention: [{ title, detail, action, page, params, tone: "warn" | "info" }], tiles: [{ label, value, hint, page }] }.
+  returns { attention: [{ title, detail, action, page, params, tone: "warn" | "info" }], tiles: [{ label, value, hint, page, action }] }.
+  The form's counts are one card on Home with a button that opens the form: a tile's action names it ("Report an incident", default "Open").
   Keep it to a count or two (it has 4 s; answers are kept a minute). Return {} when there's nothing to show.
 - Dashboards: @lcs/charts TrendChart, ColumnChart, DonutChart, RankedBars, HeatGrid, StatTile, DailyBars. Colors come
   from palette slots (slotColor 0-7, null = "Other"); give each thing the same slot everywhere.

@@ -1,6 +1,6 @@
 import { MAX_UPLOAD_BYTES, shrinkPhotoFile } from "@/lib/upload";
 import { useContext, useEffect, useMemo, useRef, useState } from "react";
-import { ChevronDown, ChevronLeft, ChevronRight, CloudOff, Loader2, Paperclip, PenLine, Plus, Search, Star, Trash2, X } from "lucide-react";
+import { Check, ChevronDown, ChevronLeft, ChevronRight, CloudOff, Loader2, Paperclip, PenLine, Plus, Search, Star, Trash2, X } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input, Textarea } from "@/components/ui/input";
 import { Select } from "@/components/ui/select";
@@ -17,8 +17,25 @@ import { cn, errorMessage } from "@/lib/utils";
 import {
   ADDRESS_PARTS, DEFAULT_ADDRESS_PARTS, DEFAULT_NAME_PARTS, NAME_PARTS, applyCalculations, formatValue, initialValues, isInputField,
   pagesOf, renderTemplate, resolveDate, signOffFieldIds, validateValues, visibleFieldIds,
-  type Errors, type Field, type FormDoc, type Values,
+  type Errors, type Field, type FormDoc, type PageInfo, type Values,
 } from "@/lib/formEngine";
+
+/** A one-page form gets a list of its sections beside it once it has this many. */
+const MIN_SECTIONS = 3;
+
+const pageLabel = (p: PageInfo, i: number) => p.pageField?.label || (i === 0 ? "Start" : `Page ${i + 1}`);
+
+/**
+ * Whether a form shows a step list beside its sheet: more than one page (unless
+ * its progress is switched off), or one page with three or more sections. The
+ * fill page asks so it can give the sheet room for the list. (Questions shown
+ * only for some answers aren't worked out here; the renderer does that.)
+ */
+export function hasStepList(doc: FormDoc): boolean {
+  const pages = pagesOf(doc);
+  if (pages.length > 1) return doc.settings.progressBar !== false;
+  return doc.fields.filter((f) => f.type === "section" && f.label).length >= MIN_SECTIONS;
+}
 
 export interface RendererUser {
   name: string;
@@ -59,7 +76,14 @@ export function FormRenderer({
   onValuesChange,
   initialSiteCode,
   showAdminOnly,
+  sheet = false,
 }: {
+  /**
+   * Laid out as the fill page's sheet: a step list down the side (the pages, or
+   * a one-page form's sections) and the buttons in a bar along the foot. The
+   * caller's card supplies the sheet itself, without padding (`glass-form-sheet`).
+   */
+  sheet?: boolean;
   doc: FormDoc;
   /** Needed for file uploads; without it (builder preview) uploads are simulated. */
   slug?: string;
@@ -209,9 +233,73 @@ export function FormRenderer({
   const merge = { values: computed, doc, user, html: true };
   const progress = doc.settings.progressBar !== false && pages.length > 1;
 
+  // A one-page form's sections, for the list beside the sheet, and the one on screen now.
+  const sections = useMemo(
+    () => (sheet && pages.length === 1 ? current.fields.filter((f) => f.type === "section" && f.label && visible.has(f.id)).map((f) => ({ id: f.id, label: f.label })) : []),
+    [sheet, pages.length, current, visible]
+  );
+  const sectionKey = sections.map((s) => s.id).join("|");
+  const [inView, setInView] = useState<string | null>(null);
+  useEffect(() => {
+    if (sections.length < MIN_SECTIONS || typeof IntersectionObserver === "undefined") return;
+    // A heading counts as "where you are" once it's in the top third of the screen.
+    const io = new IntersectionObserver(
+      (entries) => {
+        const hit = entries.filter((e) => e.isIntersecting).pop();
+        if (hit) setInView((hit.target as HTMLElement).dataset.field ?? null);
+      },
+      { rootMargin: "0px 0px -66% 0px" }
+    );
+    for (const s of sections) {
+      const el = topRef.current?.querySelector(`[data-field="${s.id}"]`);
+      if (el) io.observe(el);
+    }
+    return () => io.disconnect();
+  }, [sectionKey]); // eslint-disable-line react-hooks/exhaustive-deps
+  const goToSection = (id: string) => {
+    const calm = window.matchMedia?.("(prefers-reduced-motion: reduce)").matches;
+    topRef.current?.querySelector(`[data-field="${id}"]`)?.scrollIntoView({ behavior: calm ? "auto" : "smooth", block: "start" });
+    setInView(id);
+  };
+
+  // The step list beside the sheet: the form's pages, or the sections of a one-page form.
+  const stepList = sheet && (progress || sections.length >= MIN_SECTIONS);
+  const toTop = () => topRef.current?.scrollIntoView({ behavior: "smooth" });
+
   return (
-    <form ref={topRef} onSubmit={submit} noValidate className={cn("lcs-form", scope)}>
+    <form ref={topRef} onSubmit={submit} noValidate className={cn("lcs-form", scope, sheet && "glass-form")}>
       {doc.settings.customCss && <style>{`.${scope} { ${doc.settings.customCss} }`}</style>}
+
+      <div className={cn(sheet && "glass-form-body")} data-steps={stepList ? "" : undefined}>
+      {stepList && (
+        <nav aria-label={progress ? "Steps" : "Sections"} className="glass-form-steps" data-tour="form-steps">
+          <ol>
+            {progress
+              ? pages.map((p, i) => {
+                  const state = i < page ? "done" : i === page ? "current" : "todo";
+                  return (
+                    <li key={i}>
+                      {/* A step already done takes you back to it (as Back does); the ones ahead open with Next. */}
+                      <button type="button" className="glass-step" data-state={state} disabled={i > page} aria-current={i === page ? "step" : undefined} onClick={() => { if (i < page) { setPage(i); toTop(); } }}>
+                        <span className="glass-step-n" aria-hidden>{state === "done" ? <Check className="h-3.5 w-3.5" strokeWidth={3} /> : i + 1}</span>
+                        <span className="min-w-0 flex-1">{pageLabel(p, i)}</span>
+                        {state === "done" && <span className="sr-only">(done)</span>}
+                      </button>
+                    </li>
+                  );
+                })
+              : sections.map((s, i) => (
+                  <li key={s.id}>
+                    <button type="button" className="glass-step" data-state={(inView ?? sections[0].id) === s.id ? "current" : "todo"} aria-current={(inView ?? sections[0].id) === s.id ? "location" : undefined} onClick={() => goToSection(s.id)}>
+                      <span className="glass-step-n" aria-hidden>{i + 1}</span>
+                      <span className="min-w-0 flex-1">{s.label}</span>
+                    </button>
+                  </li>
+                ))}
+          </ol>
+        </nav>
+      )}
+      <div className={cn(sheet && "glass-form-main")}>
 
       {restored && saveDrafts && (
         <div className="mb-4 flex flex-wrap items-center justify-between gap-2 rounded-input border border-hairline bg-subtle px-3 py-2 text-label text-ink">
@@ -221,13 +309,13 @@ export function FormRenderer({
       )}
 
       {progress && (
-        <div className="mb-5" data-tour="form-progress">
-          <div className="mb-1.5 flex justify-between text-micro font-semibold text-muted">
-            <span>{current.pageField?.label || "Start"}</span>
-            <span>Page {page + 1} of {pages.length}</span>
+        <div className="glass-form-progress mb-5" data-tour="form-progress">
+          <div className="mb-1.5 flex justify-between gap-3 text-caption font-semibold text-muted">
+            <span className="min-w-0 truncate text-ink">{pageLabel(current, page)}</span>
+            <span className="shrink-0 tabular">Step {page + 1} of {pages.length}</span>
           </div>
-          <div className="h-1.5 overflow-hidden rounded-pill bg-subtle2">
-            <div className="h-full rounded-pill bg-navy transition-all" style={{ width: `${((page + 1) / pages.length) * 100}%` }} />
+          <div className="h-1.5 overflow-hidden rounded-pill bg-ink/10" role="progressbar" aria-valuemin={1} aria-valuemax={pages.length} aria-valuenow={page + 1} aria-label="Progress through this form">
+            <div className="h-full rounded-pill bg-teal transition-all motion-reduce:transition-none" style={{ width: `${((page + 1) / pages.length) * 100}%` }} />
           </div>
         </div>
       )}
@@ -271,7 +359,11 @@ export function FormRenderer({
         <input type="text" name="website_hp" tabIndex={-1} autoComplete="off" value={honeypot} onChange={(e) => setHoneypot(e.target.value)} className="absolute -left-[9999px] h-0 w-0 opacity-0" aria-hidden />
       )}
 
-      <div className="mt-7 flex flex-wrap items-center gap-2 border-t border-hairline pt-5">
+      </div>
+      </div>
+
+      {/* In a sheet the buttons sit in a bar along its foot. */}
+      <div className={cn("flex flex-wrap items-center gap-2", sheet ? "glass-form-foot" : "mt-7 border-t border-hairline pt-5")}>
         {page > 0 && (
           <Button type="button" variant="secondary" size="lg" data-tour="form-back" onClick={() => { setPage((p) => p - 1); topRef.current?.scrollIntoView({ behavior: "smooth" }); }}>
             <ChevronLeft className="h-4 w-4" /> Back
@@ -294,7 +386,7 @@ export function FormRenderer({
       </div>
 
       {draftStatus && (
-        <p className="mt-3 flex flex-wrap items-center gap-x-3 gap-y-1 text-micro text-muted" data-tour="form-draft-status">
+        <p className={cn("flex flex-wrap items-center gap-x-3 gap-y-1 text-micro text-muted", sheet ? "glass-form-note" : "mt-3")} data-tour="form-draft-status">
           <span>{draftStatus}</span>
           <button type="button" onClick={startOver} className="font-semibold text-accent underline-offset-2 hover:underline">Discard draft</button>
         </p>
@@ -484,7 +576,9 @@ function FieldControl(props: FieldProps & { inputId: string }) {
       const parts = (f.type === "name" ? f.nameParts ?? DEFAULT_NAME_PARTS : f.addressParts ?? DEFAULT_ADDRESS_PARTS) as string[];
       const labels = (f.type === "name" ? NAME_PARTS : ADDRESS_PARTS) as Record<string, string>;
       const o = (value && typeof value === "object" ? value : {}) as Record<string, string>;
-      const span = (p: string) => (f.type === "name" ? (p === "prefix" || p === "suffix" ? "sm:col-span-2" : "sm:col-span-4") : p === "line1" || p === "line2" ? "sm:col-span-12" : p === "city" ? "sm:col-span-5" : p === "state" ? "sm:col-span-3" : "sm:col-span-4");
+      // First and last on their own share the row, so the pair ends where the fields under it do.
+      const pair = f.type === "name" && parts.length <= 2 && parts.every((p) => p !== "prefix" && p !== "suffix");
+      const span = (p: string) => (f.type === "name" ? (pair ? (parts.length === 1 ? "sm:col-span-12" : "sm:col-span-6") : p === "prefix" || p === "suffix" ? "sm:col-span-2" : "sm:col-span-4") : p === "line1" || p === "line2" ? "sm:col-span-12" : p === "city" ? "sm:col-span-5" : p === "state" ? "sm:col-span-3" : "sm:col-span-4");
       return (
         <div className="grid grid-cols-1 gap-2 sm:grid-cols-12">
           {parts.map((p) => (
@@ -539,7 +633,7 @@ function FieldControl(props: FieldProps & { inputId: string }) {
     case "repeater":
       return <Repeater {...props} />;
     case "calculation":
-      return <div className="tabular min-h-[40px] rounded-input border border-dashed border-hairline bg-subtle px-3 py-2 text-body-lg font-bold text-ink">{formatValue(f, value) || "—"}</div>;
+      return <div className="tabular min-h-[40px] rounded-input border border-dashed border-strongline bg-subtle px-3 py-2 text-body-lg font-bold text-ink">{formatValue(f, value) || "—"}</div>;
     case "site":
       return <SiteSelect inputId={inputId} value={text} onChange={onChange} disabled={disabled} slug={props.slug} />;
     case "resident": {
@@ -636,14 +730,15 @@ function MultiSelect({ field: f, value, onChange, disabled }: { field: Field; va
           <input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Search…" className="w-full bg-transparent py-2 pl-9 pr-3 text-body text-ink outline-none" />
         </div>
       )}
-      <ul className="max-h-56 overflow-y-auto p-1">
+      {/* Finger-sized rows on a phone or iPad; the box ends part-way through a row, which is what says it scrolls. */}
+      <ul className="max-h-56 overflow-y-auto p-1 touch:max-h-[242px]">
         {shown.map((c) => {
           const on = value.includes(c.value);
           const full = !on && Boolean(f.maxSelections && value.length >= f.maxSelections);
           return (
             <li key={c.value}>
-              <label className={cn("flex min-h-[38px] cursor-pointer items-center gap-2.5 rounded px-2 text-body text-ink hover:bg-rowhover", full && "opacity-50")}>
-                <input type="checkbox" checked={on} disabled={disabled || full} onChange={() => onChange(on ? value.filter((x) => x !== c.value) : [...value, c.value])} className="h-4 w-4 accent-[rgb(var(--c-brand))]" />
+              <label className={cn("flex min-h-[38px] cursor-pointer items-center gap-2.5 rounded px-2 text-body text-ink hover:bg-rowhover touch:min-h-11 touch:gap-3", full && "opacity-50")}>
+                <input type="checkbox" checked={on} disabled={disabled || full} onChange={() => onChange(on ? value.filter((x) => x !== c.value) : [...value, c.value])} className="h-[18px] w-[18px] accent-[rgb(var(--c-brand))] touch:h-5 touch:w-5" />
                 {c.label}
               </label>
             </li>
@@ -936,7 +1031,7 @@ function ResidentPicker({ siteCode, highAcuityOnly, value, onChange, disabled, n
       </div>
     );
   }
-  if (!siteCode) return <p className="rounded-input border border-dashed border-hairline px-3 py-2.5 text-label text-muted">{needsSite}</p>;
+  if (!siteCode) return <p className="rounded-input border border-dashed border-strongline px-3 py-2.5 text-label text-muted">{needsSite}</p>;
   const needle = q.trim().toLowerCase();
   const people = (data?.items ?? []).filter((t) => t.movedIn !== false).filter((t) => !highAcuityOnly || t.highAcuity).filter((t) => !needle || t.displayName.toLowerCase().includes(needle) || `${t.firstName} ${t.lastName}`.toLowerCase().includes(needle) || (t.unit ?? "").toLowerCase().includes(needle) || (t.formerNames ?? []).some((n) => n.toLowerCase().includes(needle)));
   return (

@@ -282,13 +282,13 @@ export function HeatGrid({ heat, unit = "meals", empty = "Nothing served in this
  */
 export function StatTile({ label, value, hint, icon, accent }: { label: string; value: string; hint?: string; icon?: React.ReactNode; accent?: string }) {
   return (
-    <div className="rounded-card border border-hairline bg-surface px-3.5 py-3 md:px-4">
+    <div className="stat-tile rounded-card border border-hairline bg-surface px-3.5 py-3 md:px-4">
       <p className="flex items-start gap-1.5 text-label font-semibold leading-snug text-muted">
         {accent && <span className="mt-[0.35em] h-2 w-2 shrink-0 rounded-full" style={{ background: accent }} aria-hidden />}
         {icon}
         <span className="min-w-0">{label}</span>
       </p>
-      <p className="mt-1.5 font-heading text-title font-extrabold leading-none text-ink tabular md:text-display">{value}</p>
+      <p className="stat-value mt-1.5 font-heading font-extrabold leading-none text-ink tabular">{value}</p>
       {hint && <p className="mt-1.5 text-caption text-muted">{hint}</p>}
     </div>
   );

@@ -310,8 +310,8 @@ export function RosterPage() {
   const controls = (
     <>
       <SearchInput value={q} onChange={(e) => setQ(e.target.value)} placeholder={unitsMode ? "Search name, unit or “vacant”" : "Search name or unit"} />
-      {/* Five tabs don't fit a phone side by side: there they scroll; from a tablet up, they share the width. */}
-      <div className="flex overflow-x-auto rounded-input bg-navsel/60 p-0.5 md:grid" style={{ gridTemplateColumns: `repeat(${tabs.length}, minmax(0, 1fr))` }} role="tablist">
+      {/* A track as wide as its labels need (five equal shares crowded the long ones); on a phone it scrolls sideways. */}
+      <div className="glass-tabs max-md:w-full md:justify-self-end" role="tablist">
         {tabs.map(([key, label, count]) => (
           <button
             key={key}
@@ -319,8 +319,8 @@ export function RosterPage() {
             aria-selected={tab === key}
             onClick={() => setTab(key)}
             className={cn(
-              "flex min-h-[38px] shrink-0 grow items-center justify-center gap-1.5 whitespace-nowrap rounded-[5px] px-2.5 text-label font-bold transition-colors md:min-h-[30px] touch:min-h-11",
-              tab === key ? "bg-surface text-ink shadow-sm dark:bg-strongline" : "text-muted hover:text-ink"
+              "flex min-h-[38px] shrink-0 items-center justify-center gap-1.5 whitespace-nowrap px-3 text-label font-semibold md:min-h-[30px] touch:min-h-[40px]",
+              tab === key ? "text-ink" : "text-muted hover:text-ink"
             )}
           >
             {label}
@@ -684,8 +684,9 @@ const RosterRow = memo(function RosterRow({
           <Avatar name={t.displayName} color={tintFor(t.id)} size={34} className="hidden md:inline-flex lg:hidden" />
           <Avatar name={t.displayName} color={tintFor(t.id)} size={30} className="hidden lg:inline-flex" />
           <span className="min-w-0">
-            <span className="flex items-center gap-1.5">
-              <span className="truncate text-body-lg font-semibold text-ink lg:text-body">{t.displayName}</span>
+            {/* On a phone the tags drop under the name rather than cutting it short ("Emeka Ok…"). */}
+            <span className="flex flex-wrap items-center gap-x-1.5 gap-y-0.5 lg:flex-nowrap">
+              <span className="max-w-full truncate text-body-lg font-semibold text-ink lg:text-body">{t.displayName}</span>
               {t.highAcuity && <HighAcuityFlag />}
               {tab !== "archived" && t.movedIn === false && <span className="shrink-0 rounded-pill bg-status-amberBg px-1.5 py-px text-micro font-bold text-status-amberText">Not moved in</span>}
               {tab !== "archived" && t.awaySince && <span className="shrink-0 rounded-pill bg-subtle2 px-1.5 py-px text-micro font-bold text-ink" title={t.awayReason ?? undefined}>Away</span>}

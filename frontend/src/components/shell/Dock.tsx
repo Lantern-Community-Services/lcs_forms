@@ -11,6 +11,7 @@ import { formLinkIcon, isInternalForm } from "@/lib/formIcons";
 import type { FormLink } from "@/lib/types";
 import { useUnreadCount, useUrgentCount } from "@/lib/notifications";
 import { MAX_NAV_PINS, ROSTER_URL, searchForms, shortFormName, useIsLit, useNavCatalog, usePinToggle, useReviewCount, type NavForm } from "./navData";
+import { StatusPill } from "./StatusPill";
 
 /**
  * Phone and tablet navigation: a floating dock at the bottom, within thumb
@@ -73,15 +74,16 @@ export function Dock({ device, launcherOpen, onToggleLauncher, onCloseLauncher }
   const inForms = (pathname === "/forms" || pathname.startsWith("/f/") || pathname.startsWith("/apps/")) && !(caseNav.board && lit(caseNav.to));
   const pinLit = pins.some((p) => isInternalForm(p.form.url) && lit(p.form.url));
 
-  const home = <DockLink key="home" tour="dock-home" to="/home" end label="Home" Icon={Home} active={!launcherOpen && pathname === "/home"} phone={phone} onClick={onCloseLauncher} />;
+  // With the launcher or the account menu open, that is the lit item: the page under it steps back.
+  const home = <DockLink key="home" tour="dock-home" to="/home" end label="Home" Icon={Home} active={!launcherOpen && !menuOpen && pathname === "/home"} phone={phone} onClick={onCloseLauncher} />;
   const rosterItem = roster && (
-    <DockLink key="roster" tour="dock-roster" to={ROSTER_URL} label="Roster" Icon={Contact} active={!launcherOpen && lit(ROSTER_URL)} count={reviewCount} phone={phone} onClick={onCloseLauncher} />
+    <DockLink key="roster" tour="dock-roster" to={ROSTER_URL} label="Roster" Icon={Contact} active={!launcherOpen && !menuOpen && lit(ROSTER_URL)} count={reviewCount} phone={phone} onClick={onCloseLauncher} />
   );
   const caseloadItem = caseload && (
-    <DockLink key="caseload" to={caseNav.to} label={caseNav.board ? "Cases" : "Caseload"} Icon={ClipboardList} active={!launcherOpen && lit(caseNav.to)} phone={phone} onClick={onCloseLauncher} />
+    <DockLink key="caseload" to={caseNav.to} label={caseNav.board ? "Cases" : "Caseload"} Icon={ClipboardList} active={!launcherOpen && !menuOpen && lit(caseNav.to)} phone={phone} onClick={onCloseLauncher} />
   );
   const calendarItem = calendar && (
-    <DockLink key="calendar" tour="dock-calendar" to="/calendar" label="Calendar" Icon={CalendarDays} active={!launcherOpen && pathname.startsWith("/calendar")} phone={phone} onClick={onCloseLauncher} />
+    <DockLink key="calendar" tour="dock-calendar" to="/calendar" label="Calendar" Icon={CalendarDays} active={!launcherOpen && !menuOpen && pathname.startsWith("/calendar")} phone={phone} onClick={onCloseLauncher} />
   );
   const all = (
     // In a form (or on Forms) "All forms" is where you are, unless that form has its own pin.
@@ -90,25 +92,40 @@ export function Dock({ device, launcherOpen, onToggleLauncher, onCloseLauncher }
   const account = (
     <DockAccount key="account" active={menuOpen || (!launcherOpen && (pathname === "/profile" || ["/notifications", "/help", "/admin"].some((p) => pathname.startsWith(p))))} open={menuOpen} phone={phone} onClick={() => { onCloseLauncher(); setMenuOpen((o) => !o); }} />
   );
-  const pinItems = pins.map((p) => <DockPin key={p.form.id} pin={p} active={!launcherOpen && isInternalForm(p.form.url) && lit(p.form.url)} phone={phone} onClick={onCloseLauncher} />);
+  const pinItems = pins.map((p) => <DockPin key={p.form.id} pin={p} active={!launcherOpen && !menuOpen && isInternalForm(p.form.url) && lit(p.form.url)} phone={phone} onClick={onCloseLauncher} />);
 
   return (
     <nav
       ref={navRef}
       aria-label="Main"
       data-tour="dock"
+      data-ui="dock"
       // While the launcher is open its scrim covers the whole screen and the dock
       // floats on top of it: the band goes clear, so there's no edge between the
       // dimmed page and a white strip.
       className={cn(
-        "relative flex flex-none justify-center px-3 pb-safe-bottom pt-2 transition-colors duration-200 motion-reduce:transition-none",
-        launcherOpen ? "z-50 bg-transparent" : "bg-surface"
+        "relative flex-none px-3 pb-safe-bottom",
+        // An iPad's dock sits in the middle column, so the room either side of it is known: the statuses take the left of it.
+        phone ? "flex justify-center pt-2.5" : "grid grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)] items-center gap-x-2.5 pt-2",
+        launcherOpen && "z-50"
       )}
     >
+      {/* The site's statuses, bottom-left. A phone's dock fills the width, so there a slim pill rides the dock's top
+          edge at its left end: under a form's buttons, over the dock's rim, clear of the icons and their badges. */}
+      {phone ? (
+        !launcherOpen && !menuOpen && (
+          <div className="pointer-events-none absolute inset-x-3 -top-[11px] z-[46] flex justify-start [&>*]:pointer-events-auto">
+            <StatusPill placement="dock-phone" />
+          </div>
+        )
+      ) : (
+        <div className="status-slot relative z-[46]">{!launcherOpen && !menuOpen && <StatusPill placement="dock-tablet" />}</div>
+      )}
       {menuOpen && <AccountMenu phone={phone} onClose={() => setMenuOpen(false)} />}
       {phone ? (
         <div
-          className="relative z-[45] grid w-full max-w-[480px] gap-0.5 rounded-[24px] border border-hairline bg-surface p-1.5 shadow-panel"
+          data-ui="dock-bar chrome"
+          className="glass-chrome relative z-[45] grid w-full max-w-[480px] gap-0.5 rounded-sheet p-1.5"
           style={{ gridTemplateColumns: `repeat(${[home, rosterItem, calendarItem, all, ...pinItems, account].filter(Boolean).length}, minmax(0, 1fr))` }}
         >
           {home}
@@ -119,16 +136,16 @@ export function Dock({ device, launcherOpen, onToggleLauncher, onCloseLauncher }
           {account}
         </div>
       ) : (
-        <div className="relative z-[45] flex items-center gap-1 rounded-[26px] border border-hairline bg-surface p-2 shadow-panel">
+        <div data-ui="dock-bar chrome" className="glass-chrome relative z-[45] col-start-2 flex items-center gap-1 rounded-sheet p-1.5">
           {home}
           {rosterItem}
           {caseloadItem}
           {calendarItem}
-          {pinItems.length > 0 && <span className="mx-1 h-9 w-px bg-hairline" />}
+          {pinItems.length > 0 && <span className="mx-1 h-9 w-px bg-ink/10" />}
           {pinItems}
-          <span className="mx-1 h-9 w-px bg-hairline" />
+          <span className="mx-1 h-9 w-px bg-ink/10" />
           {all}
-          <span className="mx-1 h-9 w-px bg-hairline" />
+          <span className="mx-1 h-9 w-px bg-ink/10" />
           {account}
         </div>
       )}
@@ -159,16 +176,17 @@ function useSize(ref: React.RefObject<HTMLElement | null>): { width: number; hei
 
 const itemClass = (active: boolean, phone: boolean) =>
   cn(
-    "relative flex min-h-[56px] flex-col items-center justify-center gap-[3px] px-1 font-bold transition-colors",
-    phone ? "rounded-[18px] text-micro" : "w-[78px] rounded-[18px] text-caption",
-    active ? "bg-navy text-navy-fg dark:bg-navsel" : "text-muted hover:bg-navsel/60 hover:text-ink"
+    "relative flex min-h-[54px] flex-col items-center justify-center gap-[3px] px-1 font-semibold transition-[background-color,color,box-shadow]",
+    phone ? "rounded-[10px] text-micro" : "w-[78px] rounded-[10px] text-caption",
+    active ? "glass-sel text-accent dark:text-white" : "text-ink/70 hover:bg-[rgb(var(--glass-hover))] hover:text-ink"
   );
 
 function Badge({ count }: { count: number }) {
   return (
     <span
       aria-label={`${count} to review`}
-      className="absolute right-[calc(50%-22px)] top-1 flex h-[17px] min-w-[17px] items-center justify-center rounded-pill bg-status-amberBg px-1 text-micro font-extrabold text-status-amberText"
+      // Off the icon's shoulder, not on top of it: "99+" used to hide half the glyph.
+      className="absolute left-[calc(50%+5px)] top-0.5 flex h-[17px] min-w-[17px] items-center justify-center rounded-pill bg-status-amberBg px-1 text-micro font-bold text-status-amberText"
     >
       {count > 99 ? "99+" : count}
     </span>
@@ -178,7 +196,7 @@ function Badge({ count }: { count: number }) {
 /** onClick closes the launcher: tapping the page you are already on changes no route, so nothing else would. */
 function DockLink({ to, end, label, Icon, active, count = 0, phone, onClick, tour }: { to: string; end?: boolean; label: string; Icon: React.ElementType; active: boolean; count?: number; phone: boolean; onClick: () => void; tour?: string }) {
   return (
-    <NavLink to={to} end={end} onClick={onClick} data-tour={tour} className={itemClass(active, phone)}>
+    <NavLink to={to} end={end} onClick={onClick} data-tour={tour} data-ui="dock-item" data-active={active ? "" : undefined} className={itemClass(active, phone)}>
       <Icon className="h-[22px] w-[22px]" />
       <span className="max-w-full truncate">{label}</span>
       {count > 0 && <Badge count={count} />}
@@ -188,7 +206,7 @@ function DockLink({ to, end, label, Icon, active, count = 0, phone, onClick, tou
 
 function DockButton({ label, Icon, active, onClick, phone, expanded, tour }: { label: string; Icon: React.ElementType; active: boolean; onClick: () => void; phone: boolean; expanded: boolean; tour?: string }) {
   return (
-    <button type="button" onClick={onClick} aria-expanded={expanded} aria-haspopup="dialog" data-tour={tour} className={itemClass(active, phone)}>
+    <button type="button" onClick={onClick} aria-expanded={expanded} aria-haspopup="dialog" data-tour={tour} data-ui="dock-item" data-active={active ? "" : undefined} className={itemClass(active, phone)}>
       <Icon className="h-[22px] w-[22px]" />
       <span className="max-w-full truncate">{label}</span>
     </button>
@@ -201,10 +219,10 @@ function DockAccount({ active, open, onClick, phone }: { active: boolean; open: 
   const unread = useUnreadCount();
   const urgent = useUrgentCount();
   return (
-    <button type="button" onClick={onClick} aria-expanded={open} aria-haspopup="dialog" data-tour="dock-account" className={itemClass(active, phone)}>
+    <button type="button" onClick={onClick} aria-expanded={open} aria-haspopup="dialog" data-tour="dock-account" data-ui="dock-item" data-active={active ? "" : undefined} className={itemClass(active, phone)}>
       <span className="relative">
         <Avatar name={user?.name ?? "?"} color={user?.avatarColor} size={26} />
-        <UnreadBubble count={unread} urgent={urgent} className="-right-2.5 -top-1.5" />
+        <UnreadBubble count={unread} urgent={urgent} className="-right-3.5 -top-2" />
       </span>
       <span className="max-w-full truncate">Profile</span>
     </button>
@@ -228,11 +246,11 @@ function AccountMenu({ phone, onClose }: { phone: boolean; onClose: () => void }
         role="dialog"
         aria-label="Account"
         className={cn(
-          "absolute bottom-full z-50 mb-2 w-[min(300px,calc(100vw-24px))] overflow-hidden rounded-[18px] border border-hairline bg-surface shadow-panel",
+          "glass-sheet absolute bottom-full z-50 mb-2 w-[min(300px,calc(100vw-24px))] overflow-hidden rounded-panel",
           phone ? "right-3" : "right-6"
         )}
       >
-        <div className="flex items-center gap-3 border-b border-hairline bg-sidebar px-4 py-3">
+        <div className="flex items-center gap-3 border-b border-hairline px-4 py-3">
           <Avatar name={user?.name ?? "?"} color={user?.avatarColor} />
           <span className="min-w-0">
             <span className="block truncate text-body font-bold text-ink">{user?.name}</span>
@@ -275,9 +293,9 @@ function DockPin({ pin, active, phone, onClick }: { pin: NavForm; active: boolea
     </>
   );
   return isInternalForm(form.url) ? (
-    <NavLink to={form.url} onClick={onClick} title={form.title} className={itemClass(active, phone)}>{body}</NavLink>
+    <NavLink to={form.url} onClick={onClick} title={form.title} data-ui="dock-item" data-active={active ? "" : undefined} className={itemClass(active, phone)}>{body}</NavLink>
   ) : (
-    <a href={form.url} target="_blank" rel="noopener noreferrer" onClick={onClick} title={`${form.title} (opens in a new tab)`} className={itemClass(false, phone)}>{body}</a>
+    <a href={form.url} target="_blank" rel="noopener noreferrer" onClick={onClick} title={`${form.title} (opens in a new tab)`} data-ui="dock-item" className={itemClass(false, phone)}>{body}</a>
   );
 }
 
@@ -377,7 +395,7 @@ function LauncherPanel({ device, open, onClose }: { device: "phone" | "tablet"; 
         tabIndex={-1}
         aria-label="Close"
         onClick={onClose}
-        className={cn("absolute inset-0 bg-black/40 transition-opacity duration-[280ms] motion-reduce:transition-none", shown ? "opacity-100" : "opacity-0")}
+        className={cn("glass-scrim absolute inset-0 transition-opacity duration-[280ms] motion-reduce:transition-none", shown ? "opacity-100" : "opacity-0")}
       />
       <div
         ref={dialogRef}
@@ -392,9 +410,9 @@ function LauncherPanel({ device, open, onClose }: { device: "phone" | "tablet"; 
           ...(swipe.offset > 0 ? { transform: `translateY(${swipe.offset}px)`, transition: "none" } : {}),
         }}
         className={cn(
-          "relative flex w-full flex-col overflow-hidden bg-surface shadow-panel outline-none",
+          "glass-sheet relative flex w-full flex-col overflow-hidden outline-none",
           "transition-[transform,opacity] duration-[280ms] ease-[cubic-bezier(.2,.8,.2,1)] motion-reduce:transition-none",
-          phone ? "max-h-[94%] rounded-t-[24px]" : "max-h-full max-w-[760px] origin-bottom rounded-[20px]",
+          phone ? "max-h-[94%] rounded-t-sheet border-b-0" : "max-h-full max-w-[760px] origin-bottom rounded-sheet",
           // Phone: slides up from the bottom edge. Tablet: rises and grows out of the dock.
           shown ? "translate-y-0 scale-100 opacity-100" : phone ? "translate-y-full" : "translate-y-8 scale-[0.96] opacity-0"
         )}
@@ -408,13 +426,13 @@ function LauncherPanel({ device, open, onClose }: { device: "phone" | "tablet"; 
               onClick={() => setEditing((e) => !e)}
               aria-pressed={editing}
               className={cn(
-                "flex h-10 items-center gap-1.5 rounded-full px-4 text-body font-bold transition-colors",
-                editing ? "bg-navy text-navy-fg dark:bg-accent" : "bg-navsel/70 text-ink"
+                "flex h-10 items-center gap-1.5 rounded-input px-3.5 text-body font-semibold transition-colors touch:h-11",
+                editing ? "bg-navy text-navy-fg" : "bg-ink/[0.06] text-ink hover:bg-ink/10"
               )}
             >
               {editing ? "Done" : <><Pin className="h-4 w-4" /> Edit pins</>}
             </button>
-            <button type="button" onClick={onClose} aria-label="Close" className="flex h-10 w-10 items-center justify-center rounded-full bg-navsel/70 text-ink">
+            <button type="button" onClick={onClose} aria-label="Close" className="flex h-10 w-10 items-center justify-center rounded-input bg-ink/[0.06] text-ink hover:bg-ink/10 touch:h-11 touch:w-11">
               <X className="h-[18px] w-[18px]" />
             </button>
           </div>
@@ -547,7 +565,7 @@ function Group({ title, Icon, children }: { title: string; Icon?: React.ElementT
 function PinRow({ count, editing, phone, children }: { count: number; editing: boolean; phone: boolean; children: React.ReactNode }) {
   const open = Math.max(0, MAX_NAV_PINS - count);
   return (
-    <section className="rounded-[18px] bg-sidebar px-2 pb-2 pt-2.5">
+    <section className="rounded-card bg-[rgb(var(--glass-hover))] px-2 pb-2 pt-2.5 ring-1 ring-inset ring-ink/[0.06]">
       <h3 className="mb-2 flex items-center gap-1.5 px-1 text-body font-extrabold text-ink">
         <Pin className="h-3.5 w-3.5" />
         <span className="flex-1">Pinned</span>
@@ -562,7 +580,7 @@ function PinRow({ count, editing, phone, children }: { count: number; editing: b
           {editing &&
             Array.from({ length: open }, (_, i) => (
               <span key={i} aria-hidden className="flex justify-center py-1">
-                <span className="h-[58px] w-[58px] rounded-[16px] border-[1.5px] border-dashed border-muted/40" />
+                <span className="h-[56px] w-[56px] rounded-panel border-[1.5px] border-dashed border-muted/40" />
               </span>
             ))}
         </div>
@@ -596,14 +614,16 @@ function AppTile({ form, Icon, lit, count, onPick, editing, pinned, markPinned, 
   // A refused pin (already at the limit) shakes, once (see .pin-refused).
   const [refused, setRefused] = useState(false);
   const press = useLongPress(onLongPress);
-  const className = "group flex min-w-0 flex-col items-center gap-1.5 rounded-[14px] px-0.5 py-1 text-center outline-none [-webkit-touch-callout:none] select-none focus-visible:ring-2 focus-visible:ring-accent";
+  const className = "group flex min-w-0 flex-col items-center gap-1.5 rounded-panel px-0.5 py-1 text-center outline-none [-webkit-touch-callout:none] select-none focus-visible:ring-2 focus-visible:ring-accent";
   const body = (
     <>
       <span
+        data-ui="tile-icon"
+       
         onAnimationEnd={() => setRefused(false)}
         className={cn(
-          "relative flex h-[58px] w-[58px] items-center justify-center rounded-[16px] transition-colors",
-          lit ? "bg-navy text-navy-fg dark:bg-accent" : "bg-navsel text-accent group-hover:bg-navsel/70 group-active:scale-95 dark:text-white",
+          "relative flex h-[56px] w-[56px] items-center justify-center rounded-panel transition-colors",
+          lit ? "bg-navy text-navy-fg" : "bg-navsel text-accent group-hover:bg-navsel/70 group-active:scale-95 dark:text-white",
           refused && "pin-refused"
         )}
       >
@@ -632,7 +652,7 @@ function AppTile({ form, Icon, lit, count, onPick, editing, pinned, markPinned, 
           </span>
         )}
       </span>
-      <span className={cn("line-clamp-2 w-full break-words text-caption leading-[15px] text-ink", lit ? "font-extrabold" : "font-semibold")}>
+      <span className={cn("line-clamp-2 w-full break-words text-caption leading-[15px] text-ink", lit ? "font-bold" : "font-semibold")}>
         {shortFormName(form.title)}
       </span>
     </>

@@ -3,6 +3,7 @@ import {
   AlertTriangle,
   Bell,
   CalendarDays,
+  CheckCircle2,
   ChevronRight,
   ClipboardCheck,
   Code2,
@@ -12,30 +13,32 @@ import {
   Inbox,
   LayoutGrid,
   ListChecks,
-  Pin,
   Send,
   Sparkles,
+  UserCheck,
   UserRound,
   Users,
   UsersRound,
   Zap,
   type LucideIcon,
 } from "lucide-react";
-import { ActivityPanel, AppTiles, AttentionPanel, PanelHeader, PanelLink, PanelNote, dayLabel } from "@/components/home/panels";
+import { ActivityPanel, AttentionPanel, PanelHeader, PanelLink, PanelNote, dayLabel } from "@/components/home/panels";
 import { StartFormTiles, useStartForms } from "@/components/home/StartForms";
 import { Tag } from "@/components/ui/badge";
 import { useAuth } from "@/lib/auth";
 import { formatTime, nyNowMinutes, nyToday, relativeDayName, shortDay } from "@/lib/calendar";
-import { canOpenForm, formIcon, formLinkIcon, isInternalForm } from "@/lib/formIcons";
+import { formIcon } from "@/lib/formIcons";
 import { useNotificationList, useUnreadNotifications } from "@/lib/notifications";
 import { useCalendar, useCalendarCategories, useDashboard } from "@/lib/queries";
 import { addDays } from "@/lib/recurrence";
 import { useSiteSelection } from "@/lib/site";
-import type { CalendarOccurrence, FormCategory, FormLink, HomeAppTile, HomeData, PermissionKey } from "@/lib/types";
+import type { CalendarOccurrence, FormCategory, FormLink, HomeAppForm, HomeAppTile, HomeData, PermissionKey } from "@/lib/types";
 import { cn } from "@/lib/utils";
 import { reloadHint } from "@/lib/device";
 import { colorMap, colorOf } from "@/screens/calendar/colors";
-import { SIZES, type WidgetId, type WidgetSize } from "./layout";
+import { formCountsId, type WidgetId, type WidgetSize } from "./layout";
+
+const SIZES: WidgetSize[] = ["small", "medium", "large", "full"];
 
 /**
  * Everything a home dashboard widget can show. Each definition carries its own
@@ -57,6 +60,10 @@ export interface WidgetCtx {
   homeFailed: boolean;
   appTiles: HomeAppTile[];
   appTilesLoading: boolean;
+  /** The code forms whose counts this person gets (each one a widget), even with nothing to count right now. */
+  appForms: HomeAppForm[];
+  /** Unread notifications, once known: the notifications list steps aside when there are none. */
+  unread?: number;
   categories: FormCategory[];
   favoriteForms: FormEntry[];
   totalForms: number;
@@ -69,10 +76,14 @@ export interface WidgetDef {
   title: string;
   description: string;
   icon: LucideIcon;
-  /** Offered widths; the first is what it's added at. */
+  /** The widths it can draw at; the dashboard picks one from the column it's in (narrowest offered in the narrow column). */
   sizes: WidgetSize[];
   /** Left out of the palette (and dropped from a saved layout) when false. */
   allowed?: (can: Can) => boolean;
+  /** Not offered in the panel (a retired widget a saved layout may still name). */
+  hidden?: boolean;
+  /** How many counts it holds, so it gets that much of the counts row (a form's counts card). */
+  span?: (ctx: WidgetCtx) => number;
   /** A count: as tall as itself, not stretched to the tallest widget in its row. */
   compact?: boolean;
   /** Nothing to show right now: skipped outside the editor, so it leaves no gap. */
@@ -96,9 +107,10 @@ export const WIDGETS: WidgetDef[] = [
       const s = home?.stats;
       return (
         <StatTile
+          icon={AlertTriangle}
           label="Needs your attention"
           value={s ? String(s.attention) : "–"}
-          note={s && s.urgent > 0 ? <Tag className="text-caption">{s.urgent} urgent</Tag> : "items"}
+          note={s && s.urgent > 0 ? <Tag className="text-caption">{s.urgent} urgent</Tag> : s?.attention ? "items" : "all clear"}
           href="#attention"
         />
       );
@@ -111,7 +123,7 @@ export const WIDGETS: WidgetDef[] = [
     icon: Send,
     sizes: STAT,
     compact: true,
-    render: ({ home }) => <StatTile label="Your submissions" value={home ? String(home.stats.submissionsWeek) : "–"} note="last 7 days" />,
+    render: ({ home }) => <StatTile icon={Send} label="Your submissions" value={home ? String(home.stats.submissionsWeek) : "–"} note="last 7 days" />,
   },
   {
     id: "stat_residents",
@@ -125,6 +137,7 @@ export const WIDGETS: WidgetDef[] = [
       const s = home?.stats;
       return (
         <StatTile
+          icon={UsersRound}
           label="Residents at your sites"
           value={s?.residents != null ? String(s.residents) : "–"}
           note={`across ${s?.sites?.length ?? 0} ${s?.sites?.length === 1 ? "site" : "sites"}`}
@@ -140,7 +153,7 @@ export const WIDGETS: WidgetDef[] = [
     icon: LayoutGrid,
     sizes: STAT,
     compact: true,
-    render: ({ totalForms }) => <StatTile label="Forms you can open" value={String(totalForms)} note="in the catalog" href="#forms" />,
+    render: ({ totalForms }) => <StatTile icon={LayoutGrid} label="Forms you can open" value={String(totalForms)} note="in the catalog" href="/forms" />,
   },
   {
     id: "stat_unread",
@@ -162,21 +175,43 @@ export const WIDGETS: WidgetDef[] = [
     render: () => <TodayStat />,
   },
   {
+    id: "stat_checkins",
+    title: "Check-ins due",
+    description: "Residents at your sites due a check-in, to keep on the roster or remove.",
+    icon: UserCheck,
+    sizes: STAT,
+    compact: true,
+    allowed: (can) => can("roster.archive"),
+    isEmpty: ({ home }) => home != null && !home.stats.checkins,
+    render: ({ home }) => {
+      const c = home?.stats.checkins;
+      return (
+        <StatTile
+          icon={UserCheck}
+          label="Check-ins due"
+          value={c ? String(c.people) : "–"}
+          note={!c ? "" : c.people ? `across ${c.sites} ${c.sites === 1 ? "site" : "sites"}` : "everyone seen lately"}
+          href="/roster/review"
+        />
+      );
+    },
+  },
+  {
+    // Retired: each form's counts are a widget of their own now (formCountsWidget). A saved
+    // layout that still has it gets them in its place once the forms are known.
     id: "form_stats",
-    title: "Form stats",
-    description: "Counts that code forms post to the home screen.",
+    title: "Form counts",
+    description: "Counts from your forms.",
     icon: Sparkles,
-    sizes: ["full", "large", "medium", "small"],
-    isEmpty: ({ appTiles, appTilesLoading }) => !appTilesLoading && appTiles.length === 0,
-    render: ({ appTiles }, size) =>
-      appTiles.length ? (
-        // One tile a row at half width (each says what it counts in full), two or three when wider.
-        <AppTiles tiles={appTiles} className={size === "medium" || size === "small" ? "!grid-cols-1" : size === "full" && appTiles.length > 2 ? "xl:!grid-cols-3" : undefined} />
-      ) : (
-        <WidgetCard title="Form stats" icon={Sparkles}>
-          <PanelNote>No form posts counts here yet. When one does, they show up in this spot.</PanelNote>
-        </WidgetCard>
-      ),
+    sizes: STAT,
+    compact: true,
+    hidden: true,
+    isEmpty: () => true,
+    render: () => (
+      <WidgetCard title="Form counts" icon={Sparkles}>
+        <PanelNote>Loading your forms' counts…</PanelNote>
+      </WidgetCard>
+    ),
   },
   {
     id: "attention",
@@ -199,28 +234,13 @@ export const WIDGETS: WidgetDef[] = [
     ),
   },
   {
-    id: "pinned",
-    title: "Pinned forms",
-    description: "One-tap buttons for the forms you've pinned.",
-    icon: Pin,
-    sizes: SIZES,
-    render: (ctx, size) => <PinnedWidget favorites={ctx.favoriteForms} size={size} />,
-  },
-  {
+    // Pinned forms and Recently used were widgets of their own; they're this one now (layout.ts RETIRED).
     id: "start_forms",
     title: "Start a form",
-    description: "Big buttons for your pinned forms, then the ones you've used lately.",
+    description: "Big buttons for your pinned forms, then the ones you've used lately and the ones your role uses most.",
     icon: FilePlus2,
-    sizes: ["large", "full", "medium"],
-    render: (ctx, size) => <StartFormsWidget ctx={ctx} size={size} />,
-  },
-  {
-    id: "recent_forms",
-    title: "Recently used",
-    description: "The forms you've submitted lately, to fill in again.",
-    icon: Zap,
     sizes: SIZES,
-    render: (ctx, size) => <RecentFormsWidget ctx={ctx} size={size} />,
+    render: (ctx, size) => <StartFormsWidget ctx={ctx} size={size} />,
   },
   {
     id: "calendar",
@@ -237,6 +257,8 @@ export const WIDGETS: WidgetDef[] = [
     description: "Your unread notifications.",
     icon: Inbox,
     sizes: SIZES,
+    // Nothing unread: no "You're all caught up" card taking a place on the page.
+    isEmpty: ({ unread }) => unread === 0,
     render: (_ctx, size) => <NotificationsWidget size={size} />,
   },
   {
@@ -246,19 +268,87 @@ export const WIDGETS: WidgetDef[] = [
     icon: Users,
     sizes: SIZES,
     allowed: roster,
+    isEmpty: ({ home }) => home != null && !home.rosterSites?.length,
     render: (_ctx, size) => <RosterSitesWidget size={size} />,
   },
   {
     id: "quick_actions",
     title: "Shortcuts",
-    description: "Filled in for you: your groups' forms, what your role uses at your sites, and your role's screens.",
+    description: "Filled in for you: your sites' rosters and the screens your role works in (your forms are in Start a form).",
     icon: ClipboardCheck,
     sizes: SIZES,
     render: (ctx, size) => <QuickActionsWidget ctx={ctx} size={size} />,
   },
 ];
 
-export const WIDGET_BY_ID = new Map(WIDGETS.map((w) => [w.id, w]));
+export const WIDGET_BY_ID = new Map<WidgetId, WidgetDef>(WIDGETS.map((w) => [w.id, w]));
+
+/** One code form's counts that it posts for this person (none when there's nothing to count right now). */
+export const tilesOf = (ctx: WidgetCtx, slug: string) => ctx.appTiles.filter((t) => t.form === slug);
+
+/**
+ * A code form's counts as a widget of its own ("Shelter Incident Reports":
+ * open incidents, incidents this week), so someone who never deals with
+ * incidents can leave them off and keep Petty Cash. Offered only for the forms
+ * whose counts the person gets (the server checks the form's access and its
+ * home roles). A form posts a count only when there's something to count, so
+ * with nothing today the widget steps aside, leaving no gap, and comes back
+ * when there is.
+ */
+export function formCountsWidget(form: HomeAppForm): WidgetDef {
+  return {
+    id: formCountsId(form.slug),
+    title: form.title,
+    description: `What ${form.title} counts for you. Shows when there's something to count.`,
+    icon: formIcon(form.icon ?? "clipboard"),
+    sizes: STAT,
+    compact: true,
+    span: (ctx) => Math.max(1, tilesOf(ctx, form.slug).length),
+    isEmpty: (ctx) => tilesOf(ctx, form.slug).length === 0,
+    render: (ctx) => <FormCountsCard form={form} tiles={tilesOf(ctx, form.slug)} loading={ctx.appTilesLoading} />,
+  };
+}
+
+/** A count's label as a caption under its number ("open shelter incidents" → "Open shelter incidents"). */
+function countLabel(label: string) {
+  return label.charAt(0).toUpperCase() + label.slice(1);
+}
+
+/**
+ * One form's counts in one card: the form named once at the top with a button
+ * that opens it (its words from the form: "Report an incident"; else "Open"),
+ * then each count beside the next, each opening its own list.
+ */
+export function FormCountsCard({ form, tiles, loading }: { form: HomeAppForm; tiles: HomeAppTile[]; loading: boolean }) {
+  const Icon = formIcon(form.icon ?? "clipboard");
+  const action = tiles.find((t) => t.action)?.action ?? "Open";
+  return (
+    <section className="enter-up flex h-full min-w-0 flex-col rounded-card border border-hairline bg-surface shadow-card">
+      <div className="flex min-w-0 items-center gap-2 px-5 pt-3.5">
+        <span className="flex min-w-0 flex-1 items-center gap-1.5 text-label font-semibold text-muted">
+          <Icon className="h-4 w-4 shrink-0" aria-hidden />
+          <span className="truncate">{form.title}</span>
+        </span>
+        <PanelLink to={`/apps/${form.slug}`}>{action}</PanelLink>
+      </div>
+      {tiles.length === 0 ? (
+        <p className="px-5 pb-4 pt-1.5 text-label text-muted">{loading ? "Loading…" : "Nothing to count right now. This shows when there is."}</p>
+      ) : (
+        <div className="flex min-w-0 flex-1 divide-x divide-hairline pb-1">
+          {tiles.map((t) => (
+            <Link key={t.id} to={t.href} className="group flex min-w-0 flex-1 flex-col justify-end px-5 pb-3 pt-1.5 hover:bg-rowhover/60">
+              <span className="flex min-w-0 items-baseline gap-2">
+                <span className="text-display font-heading font-extrabold leading-tight text-ink">{t.value}</span>
+                {t.hint && <span className="truncate text-label text-muted">{t.hint}</span>}
+              </span>
+              <span className="line-clamp-2 text-label leading-snug text-muted group-hover:text-ink">{countLabel(t.label)}</span>
+            </Link>
+          ))}
+        </div>
+      )}
+    </section>
+  );
+}
 
 /** How many rows a list widget shows at each width. */
 const ROWS: Record<WidgetSize, number> = { small: 3, medium: 5, large: 6, full: 6 };
@@ -287,10 +377,13 @@ function WidgetCard({ title, icon: Icon, count, link, children, className }: {
   );
 }
 
-function StatTile({ label, value, note, href }: { label: string; value: string; note: React.ReactNode; href?: string }) {
+function StatTile({ icon: Icon, label, value, note, href }: { icon: LucideIcon; label: string; value: string; note: React.ReactNode; href?: string }) {
   const body = (
     <>
-      <span className="text-label font-semibold text-muted">{label}</span>
+      <span className="flex min-w-0 items-center gap-1.5 text-label font-semibold text-muted">
+        <Icon className="h-4 w-4 shrink-0" aria-hidden />
+        <span className="truncate">{label}</span>
+      </span>
       <span className="flex items-baseline gap-2.5">
         <span className="text-display font-heading font-extrabold leading-tight text-ink">{value}</span>
         <span className="text-label text-muted">{note}</span>
@@ -307,15 +400,6 @@ function StatTile({ label, value, note, href }: { label: string; value: string; 
   );
 }
 
-/** A catalog form as a link: in-app forms route here, everything else opens a new tab. */
-function FormLinkWrap({ url, className, children }: { url: string; className?: string; children: React.ReactNode }) {
-  return isInternalForm(url) ? (
-    <Link to={url} className={className}>{children}</Link>
-  ) : (
-    <a href={url} target="_blank" rel="noopener noreferrer" className={className}>{children}</a>
-  );
-}
-
 function when(iso: string) {
   const d = new Date(iso);
   return `${dayLabel(d)}, ${d.toLocaleTimeString("en-US", { hour: "numeric", minute: "2-digit" })}`;
@@ -326,7 +410,7 @@ function when(iso: string) {
 function UnreadStat() {
   const { data } = useUnreadNotifications();
   const note = !data?.unread ? "all read" : data.urgent ? `${data.urgent} urgent` : "to read";
-  return <StatTile label="Unread notifications" value={data ? String(data.unread) : "–"} note={note} href={data?.urgent ? "/notifications?show=urgent" : "/notifications"} />;
+  return <StatTile icon={Bell} label="Unread notifications" value={data ? String(data.unread) : "–"} note={note} href={data?.urgent ? "/notifications?show=urgent" : "/notifications"} />;
 }
 
 function useUpcoming(days: number) {
@@ -349,6 +433,7 @@ function TodayStat() {
   const next = items.find((o) => !o.allDay && o.startTime);
   return (
     <StatTile
+      icon={CalendarDays}
       label="Events today"
       value={isLoading ? "–" : String(n)}
       note={next?.startTime ? `next at ${formatTime(next.startTime)}` : "on the calendar"}
@@ -359,46 +444,8 @@ function TodayStat() {
 
 // ── List widgets ─────────────────────────────────────────────────────────
 
-const PIN_COLS: Record<WidgetSize, string> = {
-  small: "grid-cols-1",
-  medium: "grid-cols-2",
-  large: "grid-cols-2 xl:grid-cols-3",
-  full: "grid-cols-3 xl:grid-cols-4",
-};
-
-function PinnedWidget({ favorites, size }: { favorites: FormEntry[]; size: WidgetSize }) {
-  const { can } = useAuth();
-  const shown = favorites.filter((e) => canOpenForm(e.form.url, can));
-  return (
-    <WidgetCard title="Pinned forms" count={shown.length} icon={Pin}>
-      {shown.length === 0 ? (
-        <PanelNote>Nothing pinned yet. Tap the pin on any form below to keep it here.</PanelNote>
-      ) : (
-        <ul className={cn("grid gap-2 p-3 xl:p-4", PIN_COLS[size])}>
-          {shown.map(({ form, category }) => {
-            const Icon = formLinkIcon(form, category.icon);
-            return (
-              <li key={form.id} className="min-w-0">
-                <FormLinkWrap
-                  url={form.url}
-                  className="flex min-h-[52px] items-center gap-2.5 rounded-input border border-hairline px-2.5 py-2 hover:border-strongline hover:bg-rowhover"
-                >
-                  <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-[9px] bg-navsel text-accent dark:text-white">
-                    <Icon className="h-[18px] w-[18px]" />
-                  </span>
-                  <span className="min-w-0 flex-1 text-body font-bold leading-snug text-ink">{form.title}</span>
-                  {!isInternalForm(form.url) && <ExternalLink className="h-3.5 w-3.5 shrink-0 text-muted" aria-label="opens in a new tab" />}
-                </FormLinkWrap>
-              </li>
-            );
-          })}
-        </ul>
-      )}
-    </WidgetCard>
-  );
-}
-
-const START_COUNT: Record<WidgetSize, number> = { small: 1, medium: 3, large: 5, full: 7 };
+// One column of four in the narrow column; otherwise a row or two of the grid. The "All forms" tile comes after.
+const START_COUNT: Record<WidgetSize, number> = { small: 4, medium: 3, large: 5, full: 7 };
 const START_COLS: Record<WidgetSize, string> = {
   small: "grid-cols-1",
   medium: "grid-cols-2",
@@ -406,7 +453,11 @@ const START_COLS: Record<WidgetSize, string> = {
   full: "grid-cols-3 xl:grid-cols-4",
 };
 
-/** "Start a form": pinned forms, then recently used ones, as big tiles (the phone's Home has the same). */
+/**
+ * "Start a form": pinned forms, then recently used ones, then the ones the
+ * person's groups and role use most (the server's shortcutForms), as big tiles.
+ * The phone's Home has the same.
+ */
 function StartFormsWidget({ ctx, size }: { ctx: WidgetCtx; size: WidgetSize }) {
   const items = useStartForms(ctx.favoriteForms, ctx.home?.recentForms, ctx.categories, START_COUNT[size], ctx.home?.shortcutForms);
   return (
@@ -416,50 +467,33 @@ function StartFormsWidget({ ctx, size }: { ctx: WidgetCtx; size: WidgetSize }) {
   );
 }
 
-function RecentFormsWidget({ ctx, size }: { ctx: WidgetCtx; size: WidgetSize }) {
-  const recent = (ctx.home?.recentForms ?? []).slice(0, ROWS[size]);
-  // The catalog card for the same form, for its icon; a form that isn't in the catalog gets the generic one.
-  const byUrl = new Map(ctx.categories.flatMap((c) => c.forms.map((f) => [f.url, { f, c }] as const)));
-  return (
-    <WidgetCard title="Recently used" icon={Zap}>
-      {ctx.homeLoading ? (
-        <PanelNote>Loading…</PanelNote>
-      ) : recent.length === 0 ? (
-        <PanelNote>Forms you submit will show up here, ready to fill in again.</PanelNote>
-      ) : (
-        <ul className="py-1">
-          {recent.map((r) => {
-            const card = byUrl.get(r.href);
-            const Icon = card ? formLinkIcon(card.f, card.c.icon) : formIcon("clipboard");
-            return (
-              <li key={r.id}>
-                <Link to={r.href} className="flex items-center gap-3 px-4 py-2 hover:bg-rowhover xl:px-5">
-                  <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-[8px] bg-navsel text-accent dark:text-white">
-                    <Icon className="h-4 w-4" />
-                  </span>
-                  <span className="min-w-0 flex-1">
-                    <span className="block truncate text-body font-bold text-ink">{r.title}</span>
-                    <span className="block truncate text-caption text-muted">
-                      {when(r.lastAt)}
-                      {r.uses > 1 ? ` · ${r.uses} times lately` : ""}
-                    </span>
-                  </span>
-                  <FilePlus2 className="h-4 w-4 shrink-0 text-muted" aria-label="Fill in again" />
-                </Link>
-              </li>
-            );
-          })}
-        </ul>
-      )}
-    </WidgetCard>
-  );
+/**
+ * The same event put on several sites' calendars (a training, a holiday) is one
+ * row, "6 sites", rather than six rows of the same thing. Same title, day and
+ * start time counts as the same event.
+ */
+function groupRepeats(items: CalendarOccurrence[]) {
+  const out: { o: CalendarOccurrence; n: number; sites: Set<string> }[] = [];
+  const at = new Map<string, number>();
+  for (const o of items) {
+    const k = `${o.title.trim().toLowerCase()}|${o.startDate}|${o.allDay ? "all day" : (o.startTime ?? "")}`;
+    const i = at.get(k);
+    if (i == null) {
+      at.set(k, out.length);
+      out.push({ o, n: 1, sites: new Set(o.sites.map((s) => s.code)) });
+    } else {
+      out[i].n++;
+      o.sites.forEach((s) => out[i].sites.add(s.code));
+    }
+  }
+  return out.map(({ o, n, sites }) => ({ o, more: n < 2 ? null : sites.size > 1 ? `${sites.size} sites` : `${n} events` }));
 }
 
 function CalendarWidget({ size }: { size: WidgetSize }) {
   const { items, isLoading, isError, today } = useUpcoming(14);
   const { data: categories } = useCalendarCategories();
   const colors = colorMap(categories);
-  const shown = items.slice(0, ROWS[size] + 1);
+  const shown = groupRepeats(items).slice(0, ROWS[size] + 1);
   return (
     <WidgetCard title="Upcoming events" link={{ to: "/calendar", label: "Calendar" }}>
       {isLoading ? (
@@ -470,9 +504,9 @@ function CalendarWidget({ size }: { size: WidgetSize }) {
         <PanelNote>Nothing on the calendar for the next two weeks.</PanelNote>
       ) : (
         <ul className="py-1">
-          {shown.map((o) => (
+          {shown.map(({ o, more }) => (
             <li key={o.key}>
-              <EventRow o={o} today={today} color={colorOf(colors, o.categoryId).solid} />
+              <EventRow o={o} more={more} today={today} color={colorOf(colors, o.categoryId).solid} />
             </li>
           ))}
         </ul>
@@ -486,7 +520,8 @@ function weekdayShort(iso: string) {
   return ["SUN", "MON", "TUE", "WED", "THU", "FRI", "SAT"][new Date(`${iso}T12:00:00Z`).getUTCDay()];
 }
 
-function EventRow({ o, today, color }: { o: CalendarOccurrence; today: string; color: string }) {
+/** `more`: how many sites (or times) it's on, when several have the same event; said in place of its place. */
+function EventRow({ o, more, today, color }: { o: CalendarOccurrence; more?: string | null; today: string; color: string }) {
   const day = o.startDate < today ? today : o.startDate;
   const dayName = relativeDayName(day, today) ?? shortDay(day);
   const time = o.allDay ? "All day" : o.startTime ? formatTime(o.startTime) : "";
@@ -503,7 +538,7 @@ function EventRow({ o, today, color }: { o: CalendarOccurrence; today: string; c
           <span className="truncate">{o.title}</span>
           {o.pending && <Tag className="shrink-0">Pending</Tag>}
         </span>
-        <span className="block truncate text-caption text-muted">{[`${dayName}${time ? ` · ${time}` : ""}`, o.location].filter(Boolean).join(" · ")}</span>
+        <span className="block truncate text-caption text-muted">{[`${dayName}${time ? ` · ${time}` : ""}`, more ?? o.location].filter(Boolean).join(" · ")}</span>
       </span>
     </Link>
   );
@@ -570,22 +605,21 @@ function RosterSitesWidget({ size }: { size: WidgetSize }) {
                     to={s.attentionCount ? `/roster/review?site=${encodeURIComponent(s.code)}` : `/roster?site=${encodeURIComponent(s.code)}`}
                     className="flex items-center gap-3 px-4 py-2 hover:bg-rowhover xl:px-5"
                   >
+                    {/* A count pill rather than a bar: a column of bars full to the end read as stray dashes. */}
                     <span className="min-w-0 flex-1">
-                      <span className="flex items-baseline justify-between gap-2">
-                        <span className="truncate text-body font-bold text-ink">{s.name}</span>
-                        <span className="shrink-0 text-caption text-muted">
-                          {s.activeCount} {s.activeCount === 1 ? "resident" : "residents"}
-                        </span>
+                      <span className="block truncate text-body font-bold text-ink">{s.name}</span>
+                      <span className="block text-caption text-muted">
+                        {s.activeCount} {s.activeCount === 1 ? "resident" : "residents"}
+                        {reviews && s.attentionCount > 0 && share < 1 ? ` · ${Math.round((1 - share) * 100)}% seen lately` : ""}
                       </span>
-                      {reviews && <span className="mt-1.5 flex items-center gap-2">
-                        <span className="h-1.5 flex-1 overflow-hidden rounded-pill bg-subtle">
-                          <span className="block h-full rounded-pill bg-status-amberDot" style={{ width: `${share * 100}%` }} />
-                        </span>
-                        <span className={cn("w-[72px] shrink-0 text-right text-caption font-semibold", s.attentionCount ? "text-status-amberText" : "text-muted")}>
-                          {s.attentionCount ? `${s.attentionCount} to check` : "all seen"}
-                        </span>
-                      </span>}
                     </span>
+                    {reviews && (
+                      s.attentionCount ? (
+                        <Tag className="shrink-0">{s.attentionCount} to check</Tag>
+                      ) : (
+                        <span className="flex shrink-0 items-center gap-1 text-caption font-semibold text-status-greenText"><CheckCircle2 className="h-3.5 w-3.5" aria-hidden /> All seen</span>
+                      )
+                    )}
                   </Link>
                 </li>
               );
@@ -611,20 +645,13 @@ const SHORTCUT_COUNT: Record<WidgetSize, number> = { small: 4, medium: 6, large:
 type Shortcut = { to: string; label: string; icon: React.ElementType; external?: boolean };
 
 /**
- * Shortcuts, filled in for the person rather than picked: the forms their
- * groups were given and the ones their role uses most at their sites (the
- * server's shortcutForms), then each of their sites' rosters when they have a
- * few, then the screens their role works in. Pinned forms are left out: they
- * have their own widget and the nav.
+ * Shortcuts, filled in for the person rather than picked: each of their sites'
+ * rosters when they have a few, then the screens their role works in. Forms
+ * aren't here: pinned, recent and the ones their role uses most are all in
+ * Start a form, so the two widgets never list the same form.
  */
 function QuickActionsWidget({ ctx, size }: { ctx: WidgetCtx; size: WidgetSize }) {
   const { can } = useAuth();
-  const byId = new Map(ctx.categories.flatMap((c) => c.forms.map((f) => [f.id, { f, c }] as const)));
-  const pinned = new Set(ctx.favoriteForms.map((e) => e.form.id));
-  const forms: Shortcut[] = (ctx.home?.shortcutForms ?? [])
-    .map((id) => byId.get(id))
-    .filter((x): x is NonNullable<typeof x> => Boolean(x) && !pinned.has(x!.f.id) && canOpenForm(x!.f.url, can))
-    .map(({ f, c }) => ({ to: f.url, label: f.title, icon: formLinkIcon(f, c.icon), external: !isInternalForm(f.url) }));
   const sites = ctx.home?.rosterSites ?? [];
   // A site's roster is worth a shortcut when there are only a few; an Admin's twenty aren't.
   const siteLinks: Shortcut[] = sites.length > 1 && sites.length <= 3 ? sites.map((s) => ({ to: `/roster?site=${encodeURIComponent(s.code)}`, label: `${s.name} roster`, icon: Users })) : [];
@@ -638,8 +665,8 @@ function QuickActionsWidget({ ctx, size }: { ctx: WidgetCtx; size: WidgetSize })
     { to: "/calendar", label: "Calendar", icon: CalendarDays, show: can("calendar.view") },
     { to: "/notifications", label: "Notifications", icon: Bell, show: true },
   ];
-  const shown = [...forms, ...siteLinks, ...screens.filter((s) => s.show)].slice(0, SHORTCUT_COUNT[size]);
-  const className = "flex min-h-[44px] items-center gap-2.5 rounded-input bg-subtle px-3 text-label font-bold text-ink hover:bg-subtle2";
+  const shown = [...siteLinks, ...screens.filter((s) => s.show)].slice(0, SHORTCUT_COUNT[size]);
+  const className = "flex min-h-[44px] items-center gap-2.5 rounded-input bg-subtle px-3 py-2 text-label font-bold leading-snug text-ink hover:bg-subtle2";
   return (
     <WidgetCard title="Shortcuts" icon={Zap}>
       <ul className={cn("grid gap-2 p-3 xl:p-4", SHORTCUT_COLS[size])}>
@@ -647,7 +674,8 @@ function QuickActionsWidget({ ctx, size }: { ctx: WidgetCtx; size: WidgetSize })
           const body = (
             <>
               <a.icon className="h-4 w-4 shrink-0 text-accent dark:text-white" />
-              <span className="min-w-0 flex-1 truncate">{a.label}</span>
+              {/* Two lines before it's cut: "Laundry Ass…" told nobody which form it was. */}
+              <span className="line-clamp-2 min-w-0 flex-1">{a.label}</span>
               {a.external && <ExternalLink className="h-3 w-3 shrink-0 opacity-50" aria-hidden />}
             </>
           );

@@ -140,7 +140,7 @@ export function ApplicantsPage() {
                 options={programs.map((p) => ({ value: p.value, label: p.value }))}
               />
             )}
-            <SearchInput value={q} onChange={(e) => setQ(e.target.value)} placeholder="Search name or who referred them" wrapperClassName="min-w-0 md:min-w-[200px] md:flex-1" />
+            <SearchInput value={q} onChange={(e) => setQ(e.target.value)} placeholder="Search name or who referred them" wrapperClassName="min-w-0 md:min-w-[280px] md:flex-1" />
           </div>
 
           {isLoading || !data ? (

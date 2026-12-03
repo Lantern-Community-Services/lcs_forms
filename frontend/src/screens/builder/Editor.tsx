@@ -269,7 +269,7 @@ function Editor({ initial }: { initial: BuiltFormDetail }) {
           value={doc.title}
           onChange={(e) => commit({ ...doc, title: e.target.value })}
           aria-label="Form title"
-          className="min-w-[120px] max-w-[360px] flex-1 rounded-input border border-transparent bg-transparent px-2 py-1 font-heading text-[16px] font-extrabold text-ink hover:border-hairline focus:border-navy focus:outline-none"
+          className="min-w-[120px] max-w-[440px] flex-1 text-ellipsis rounded-input border border-transparent bg-transparent px-2 py-1 font-heading text-[16px] font-extrabold text-ink hover:border-hairline focus:border-navy focus:outline-none"
         />
         <StatusBadge status={form.status} unpublished={form.unpublishedChanges || (dirty && form.status !== "draft")} />
         <div className="flex-1" />
@@ -320,14 +320,17 @@ function Editor({ initial }: { initial: BuiltFormDetail }) {
           className={cn("flex min-h-0 min-w-0 flex-col", split ? "flex-none" : "flex-1")}
           style={split ? { width: `clamp(${MIN_EDITOR}px, ${ratio * 100}%, calc(100% - ${MIN_PREVIEW + 9}px))`, transition: resizing || prefersReducedMotion() ? undefined : `width 300ms ${EASE}` } : undefined}
         >
-          <div className="flex flex-none gap-1 overflow-x-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden overflow-y-hidden border-b border-hairline bg-surface px-3 md:px-4">
-            {([["build", "Build", Wrench], ["code", "Code", Braces], ["settings", "Settings", Settings2], ["notifications", "Notifications", Bell], ["tutorial", "Tutorial", GraduationCap], ["preview", "Preview", Eye], ["history", "Versions", History]] as const)
-              .filter(([k]) => !(split && k === "preview"))
-              .map(([k, label, Icon]) => (
-                <button key={k} onClick={() => setTab(k)} className={cn("-mb-px inline-flex items-center gap-1.5 whitespace-nowrap border-b-2 px-3 py-2.5 text-label font-semibold", view === k ? "border-navy text-accent dark:border-white dark:text-white" : "border-transparent text-muted hover:text-ink")}>
-                  <Icon className="h-3.5 w-3.5" /> {label}
-                </button>
-              ))}
+          <div className="flex flex-none items-center gap-2 overflow-x-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden overflow-y-hidden border-b border-hairline bg-surface px-3 py-1.5 md:px-4">
+            {/* The same clear track and lit tile as every other tab row. */}
+            <div role="tablist" aria-label="Editor" className="glass-tabs flex-none">
+              {([["build", "Build", Wrench], ["code", "Code", Braces], ["settings", "Settings", Settings2], ["notifications", "Notifications", Bell], ["tutorial", "Tutorial", GraduationCap], ["preview", "Preview", Eye], ["history", "Versions", History]] as const)
+                .filter(([k]) => !(split && k === "preview"))
+                .map(([k, label, Icon]) => (
+                  <button key={k} role="tab" aria-selected={view === k} onClick={() => setTab(k)} className={cn("inline-flex min-h-[32px] items-center gap-1.5 whitespace-nowrap px-3 text-label font-semibold", view === k ? "text-accent dark:text-white" : "text-muted hover:text-ink")}>
+                    <Icon className="h-3.5 w-3.5" /> {label}
+                  </button>
+                ))}
+            </div>
             <div className="flex-1" />
             <span className={cn("hidden items-center truncate font-mono text-micro text-muted", split ? "2xl:flex" : "md:flex")}>{formPath(slug, access)}</span>
           </div>

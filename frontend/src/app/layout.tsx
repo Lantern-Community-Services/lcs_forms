@@ -1,5 +1,6 @@
 import type { Metadata, Viewport } from "next";
 import "@/index.css";
+import { FONTS_URL } from "@/lib/fonts";
 
 export const metadata: Metadata = {
   title: "Lantern Forms",
@@ -12,7 +13,7 @@ export const viewport: Viewport = {
   width: "device-width",
   initialScale: 1,
   viewportFit: "cover",
-  themeColor: "#fbfcfd",
+  themeColor: "#dfeaf1",
 };
 
 export default function RootLayout({ children }: { children: React.ReactNode }) {
@@ -21,10 +22,7 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
       <head>
         <link rel="preconnect" href="https://fonts.googleapis.com" />
         <link rel="preconnect" href="https://fonts.gstatic.com" crossOrigin="anonymous" />
-        <link
-          href="https://fonts.googleapis.com/css2?family=Archivo:wght@400;500;600;700;800&display=swap"
-          rel="stylesheet"
-        />
+        <link href={FONTS_URL} rel="stylesheet" />
       </head>
       <body>{children}</body>
     </html>

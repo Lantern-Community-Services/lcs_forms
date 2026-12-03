@@ -18,6 +18,7 @@ export const Select = forwardRef<HTMLSelectElement, SelectProps>(
     <div className="relative">
       <select
         ref={ref}
+        data-ui="field"
         className={cn(
           "w-full min-h-9 appearance-none rounded-input border border-fieldline bg-surface pl-3 pr-8 py-1.5 text-body text-ink touch:min-h-11",
           "focus-visible:outline focus-visible:outline-2 focus-visible:outline-navy focus-visible:border-navy",

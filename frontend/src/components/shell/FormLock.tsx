@@ -1,7 +1,7 @@
-import { Eye, EyeOff } from "lucide-react";
+import { EyeOff } from "lucide-react";
 import { useAuth } from "@/lib/auth";
 import { useDeviceKind } from "@/lib/device";
-import { lockForm, unlockForm, useFormLock, type FormLock } from "@/lib/formLock";
+import { lockForm, useFormLock, type FormLock } from "@/lib/formLock";
 import { cn } from "@/lib/utils";
 
 /** Whether this person's device is locked to a form right now (lib/formLock.ts). */
@@ -11,7 +11,7 @@ export function useLocked(): FormLock | null {
 }
 
 /** What the lock hides on this device: the sidebar on a computer, the dock on an iPad or phone. */
-function useChromeName() {
+export function useChromeName() {
   return useDeviceKind() === "desktop" ? "nav bar" : "dock";
 }
 
@@ -34,21 +34,5 @@ export function LockFormButton({ base, title, className }: { base: string; title
     >
       <EyeOff className="h-3.5 w-3.5" /> <span className="hidden sm:inline">Hide {chrome}</span>
     </button>
-  );
-}
-
-/** Along the top of the screen while the device is locked: what it's locked to, and the way out. */
-export function LockedBar({ lock }: { lock: FormLock }) {
-  const chrome = useChromeName();
-  return (
-    <div className="flex flex-none items-center gap-2 border-b border-hairline bg-sidebar px-4 pb-1.5 pt-[max(6px,var(--safe-top))] text-label md:px-7">
-      <EyeOff className="h-3.5 w-3.5 shrink-0 text-muted" />
-      <span className="min-w-0 flex-1 truncate text-muted">
-        Locked to <span className="font-semibold text-ink">{lock.title}</span>
-      </span>
-      <button type="button" onClick={unlockForm} className="inline-flex min-h-[36px] shrink-0 items-center gap-1 px-1 font-semibold text-accent dark:text-white touch:min-h-11">
-        <Eye className="h-3.5 w-3.5" /> Show {chrome}
-      </button>
-    </div>
   );
 }

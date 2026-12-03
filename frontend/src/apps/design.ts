@@ -1,3 +1,4 @@
+import { FONTS_URL } from "@/lib/fonts";
 import { api } from "@/lib/api";
 import type { AppRuntime } from "./api";
 
@@ -27,7 +28,7 @@ async function assets(): Promise<Assets> {
 
 const noClose = (s: string, tag: "script" | "style") => s.replace(new RegExp(`</${tag}`, "gi"), `<\\/${tag}`);
 const esc = (s: string) => s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
-const FONTS = `<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Archivo:wght@400;500;600;700;800&display=swap">`;
+const FONTS = `<link rel="stylesheet" href="${FONTS_URL}">`;
 
 export function download(filename: string, html: string, mime = "text/html") {
   const url = URL.createObjectURL(new Blob([html], { type: mime }));
@@ -122,7 +123,7 @@ const KIT_SCRIPT = String.raw`
           return h("div", { key: t, className: "w-[132px]" }, h("div", { className: "flex h-12 items-center justify-center rounded-input text-label font-bold", style: { background: "rgb(var(--st-" + t + "-bg))", color: "rgb(var(--st-" + t + "-text))" } }, t), h("p", { className: "mt-1 font-mono text-micro text-muted" }, "status-" + t + "Bg / Text / Dot"));
         })),
         h("div", { className: "mt-5 flex flex-wrap gap-2" }, [0, 1, 2, 3, 4, 5, 6, 7, null].map(function (s, i) { return h("div", { key: i, className: "flex items-center gap-1.5 text-caption text-muted" }, h("span", { className: "h-4 w-4 rounded-[4px]", style: { background: ch.slotColor(s) } }), s === null ? "Other" : "Chart " + (s + 1)); }))),
-      h(Card, { id: "type", group: "Foundations", title: "Type", note: "Archivo. Titles are font-heading font-extrabold." },
+      h(Card, { id: "type", group: "Foundations", title: "Type", note: "Montserrat for titles (600), Source Sans 3 for text. Titles are font-heading font-extrabold." },
         h("p", { className: "font-heading text-[32px] font-extrabold text-ink" }, "Saved"),
         h("p", { className: "font-heading text-title font-extrabold text-ink" }, "What are you serving this shift?"),
         h("p", { className: "font-heading text-lead font-extrabold text-ink" }, "Section heading"),
@@ -170,7 +171,7 @@ export async function designKitHtml(): Promise<string> {
 <title>Lantern Forms — design kit</title>
 ${FONTS}
 <style>${noClose(a.css, "style")}</style>
-<style>body{margin:0;background:rgb(var(--c-appbg));font-family:Archivo,system-ui,sans-serif}</style>
+<style>body{margin:0;background:rgb(var(--c-appbg));font-family:var(--font-body)}</style>
 </head><body><div id="root"></div>
 <script>window.__BRIEF__ = ${noClose(JSON.stringify(brief), "script")};</script>
 <script>${noClose(a.js, "script")}</script>
@@ -241,7 +242,7 @@ const HANDOFF_SCRIPT = String.raw`
   function srcdoc(code) {
     var dv = device();
     return "<!doctype html><html class=\"" + (state.dark ? "dark" : "") + "\" data-device=\"" + dv.kind + "\" data-orientation=\"" + dv.orientation + "\" data-bp=\"" + dv.breakpoints.join(" ") + "\"><head><meta charset=\"utf-8\">" + window.__FONTS__ +
-      "<style>" + window.__CSS__ + "</style><style>html,body{height:100%;margin:0}body{background:rgb(var(--c-surface));color:rgb(var(--c-ink));font-family:Archivo,system-ui,sans-serif}#root{min-height:100%}" + P.css + "</style>" +
+      "<style>" + window.__CSS__ + "</style><style>html,body{height:100%;margin:0}body{background:rgb(var(--c-surface));color:rgb(var(--c-ink));font-family:var(--font-body)}#root{min-height:100%}" + P.css + "</style>" +
       "<script>" + window.__JS__ + "<\/script></head><body><div id=\"root\"></div><script>" + code + "<\/script></body></html>";
   }
   function render() {
@@ -296,11 +297,11 @@ export async function handoffHtml(opts: { title: string; slug: string; runtime: 
 ${FONTS}
 <style>${noClose(a.css, "style")}</style>
 <style>
-  body{margin:0;background:rgb(var(--c-appbg));color:rgb(var(--c-ink));font-family:Archivo,system-ui,sans-serif}
+  body{margin:0;background:rgb(var(--c-appbg));color:rgb(var(--c-ink));font-family:var(--font-body)}
   header{position:sticky;top:0;z-index:5;background:rgb(var(--c-surface));border-bottom:1px solid rgb(var(--c-hairline));padding:14px 24px}
   h1{margin:0;font-size:22px;font-weight:800}
   .row{display:flex;flex-wrap:wrap;gap:6px;align-items:center;margin-top:10px}
-  .row button{font:600 13px Archivo,system-ui;border:1px solid rgb(var(--c-hairline));background:rgb(var(--c-surface));color:rgb(var(--c-ink));border-radius:100px;padding:6px 12px;cursor:pointer}
+  .row button{font:600 13px var(--font-body);border:1px solid rgb(var(--c-hairline));background:rgb(var(--c-surface));color:rgb(var(--c-ink));border-radius:100px;padding:6px 12px;cursor:pointer}
   .row button[aria-pressed=true]{background:rgb(var(--c-brand));border-color:rgb(var(--c-brand));color:#fff}
   .note{font-size:12.5px;color:rgb(var(--c-muted))}
   #stage{position:relative;padding:16px;overflow:hidden}

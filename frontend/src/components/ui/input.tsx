@@ -6,6 +6,7 @@ export const Input = forwardRef<HTMLInputElement, InputHTMLAttributes<HTMLInputE
   ({ className, ...props }, ref) => (
     <input
       ref={ref}
+      data-ui="field"
       className={cn(
         "w-full min-h-9 rounded-input border border-fieldline bg-surface px-3 py-1.5 text-body text-ink placeholder:text-muted touch:min-h-11",
         "focus-visible:outline focus-visible:outline-2 focus-visible:outline-navy focus-visible:border-navy",
@@ -22,6 +23,7 @@ export const Textarea = forwardRef<HTMLTextAreaElement, TextareaHTMLAttributes<H
   ({ className, ...props }, ref) => (
     <textarea
       ref={ref}
+      data-ui="field"
       className={cn(
         "w-full min-h-[90px] rounded-input border border-fieldline bg-surface px-3 py-2 text-body text-ink placeholder:text-muted resize-y",
         "focus-visible:outline focus-visible:outline-2 focus-visible:outline-navy focus-visible:border-navy",

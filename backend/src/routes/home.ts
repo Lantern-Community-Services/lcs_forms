@@ -60,8 +60,8 @@ function plural(n: number, one: string, many = `${one}s`) {
   return `${n} ${n === 1 ? one : many}`;
 }
 
-async function rosterAttention(sites: ScopedSite[]): Promise<{ items: AttentionItem[]; total: number }> {
-  if (!sites.length) return { items: [], total: 0 };
+async function rosterAttention(sites: ScopedSite[]): Promise<{ items: AttentionItem[]; total: number; people: number; sites: number }> {
+  if (!sites.length) return { items: [], total: 0, people: 0, sites: 0 };
   const orgHours = await attentionHours();
   const rows = await prisma.$queryRaw<{ siteId: string; cnt: bigint | number }[]>`
     SELECT siteId, COUNT(*) as cnt FROM Tenant
@@ -102,7 +102,8 @@ async function rosterAttention(sites: ScopedSite[]): Promise<{ items: AttentionI
       href: "/roster/review",
     });
   }
-  return { items, total: items.length };
+  // Every resident due a check-in and the sites they're at (the "Check-ins due" count on the dashboard).
+  return { items, total: items.length, people: due.reduce((sum, x) => sum + x.n, 0), sites: due.length };
 }
 
 async function myDrafts(req: Request): Promise<AttentionItem[]> {
@@ -342,8 +343,9 @@ homeRouter.get(
     const weekAgo = new Date(Date.now() - 7 * 86400_000);
     const rosterSites = has(req, "roster.view") ? await sitesInScope(req, undefined) : null;
 
+    const reviews = Boolean(rosterSites) && reviewsRoster(req.user!.permissions);
     const [roster, drafts, activity, recent, shortcuts, entriesWeek, residents] = await Promise.all([
-      rosterSites && reviewsRoster(req.user!.permissions) ? rosterAttention(rosterSites) : Promise.resolve({ items: [], total: 0 }),
+      reviews ? rosterAttention(rosterSites!) : Promise.resolve({ items: [], total: 0, people: 0, sites: 0 }),
       myDrafts(req),
       recentActivity(req, rosterSites),
       recentForms(req),
@@ -365,6 +367,8 @@ homeRouter.get(
         urgent: attention.filter((a) => a.tone === "warn").length,
         submissionsWeek: entriesWeek,
         residents,
+        // Null for someone who doesn't review the roster (they're not the one to check residents in).
+        checkins: reviews ? { people: roster.people, sites: roster.sites } : null,
         sites: rosterSites ? rosterSites.map((s) => s.name) : null,
       },
     });

@@ -67,7 +67,7 @@ export function NotificationsPage() {
     });
 
   const filters = (
-    <div className="flex gap-1.5">
+    <div className="glass-tabs">
       <Chip active={filter === "all"} onClick={() => setFilterParam(null)}>All</Chip>
       <Chip active={filter === "unread"} onClick={() => setFilterParam("unread")}>Unread{unread ? ` · ${unread}` : ""}</Chip>
       <Chip active={filter === "urgent"} onClick={() => setFilterParam("urgent")}>Urgent{urgent ? ` · ${urgent}` : ""}</Chip>
@@ -101,11 +101,11 @@ export function NotificationsPage() {
   ) : (
     <>
       {pinned.length > 0 && (
-        <section className="mb-4 md:mb-5" aria-label="Urgent, needs attention now">
-          <p className="kicker mb-1.5 flex items-center gap-1.5 px-4 text-status-redText md:px-0">
+        <section className="mb-4 px-3 md:mb-5 md:px-0" aria-label="Urgent, needs attention now">
+          <p className="kicker mb-1.5 flex items-center gap-1.5 px-1 text-status-redText md:px-0">
             <AlertTriangle className="h-3.5 w-3.5" /> Needs attention now
           </p>
-          <Card className="overflow-hidden rounded-none border-x-0 border-status-redDot/40 md:rounded-card md:border-x">
+          <Card className="overflow-hidden border-status-redDot/40">
             <ul>
               {pinned.map((n) => <NotificationRow key={n.id} n={n} />)}
             </ul>
@@ -113,9 +113,10 @@ export function NotificationsPage() {
         </section>
       )}
       {groups.map((g) => (
-        <section key={g.label} className="mb-4 md:mb-5">
-          <p className="kicker mb-1.5 px-4 md:px-0">{g.label}</p>
-          <Card className="overflow-hidden rounded-none border-x-0 md:rounded-card md:border-x">
+        // A card with the page's gutter on a phone too (it used to run edge to edge there).
+        <section key={g.label} className="mb-4 px-3 md:mb-5 md:px-0">
+          <p className="kicker mb-1.5 px-1 md:px-0">{g.label}</p>
+          <Card className="overflow-hidden">
             <ul>
               {g.items.map((n) => <NotificationRow key={n.id} n={n} />)}
             </ul>

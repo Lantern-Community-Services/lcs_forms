@@ -1,0 +1,814 @@
+/* ═══════════════════════════════════════════════════════════════════════════
+   Glass: the site's look.
+
+   A soft field of the brand colours sits behind everything. The sidebar, the
+   dock and popups are see-through glass over it, blurred, with a lit top edge;
+   cards are part clear with the same lit rim but no blur, so a long list still
+   scrolls smoothly on an older iPad.
+
+   The values (how clear, the edges, the shadows, the field's colours) are
+   tokens in index.css. This file is the rules that use them.
+
+   Rules that restyle shared classes are written `html …` so they also win
+   inside a code form's frame, whose own compiled CSS comes after runtime.css.
+   ═══════════════════════════════════════════════════════════════════════════ */
+
+/* ── The colour field ─────────────────────────────────────────────────────────
+   One fixed layer behind the app, so it never scrolls or repaints with the
+   page. A code form's frame (html[data-bp]) is clear: the field shows through. */
+html:not([data-bp]) body::before {
+  content: "";
+  position: fixed;
+  inset: 0;
+  z-index: -1;
+  pointer-events: none;
+  background: var(--field), rgb(var(--c-appbg));
+}
+@media print {
+  html body::before,
+  html body::after { display: none; }
+}
+
+/* ── The field drifts ─────────────────────────────────────────────────────────
+   On a computer (or where someone has switched it on in Profile → Appearance)
+   the pools move, very slowly, so the page behind the glass isn't a still
+   picture. `data-field="drift"` is set by lib/prefs.tsx, and never while the
+   device asks for reduced motion.
+
+   Kept cheap on purpose:
+   - Two layers, each a little bigger than the screen, slide past each other
+     (two of the pools on one, the rest on the other). Only `transform` moves,
+     so the gradients are drawn once and the browser just shifts the picture.
+   - `steps()` moves each layer about six times a second, not sixty. At a few
+     pixels a second the eye can't tell, and the blurred sidebar and popups
+     redraw a tenth as often.
+   - One loop takes 84 seconds for one layer and 118 for the other, so the two
+     don't line up again for a long while. The furthest a pool travels is 7% of
+     the screen. */
+html[data-field="drift"]:not([data-bp]) body::before,
+html[data-field="drift"]:not([data-bp]) body::after {
+  content: "";
+  position: fixed;
+  inset: -9vh -9vw;
+  z-index: -1;
+  pointer-events: none;
+  will-change: transform;
+}
+html[data-field="drift"]:not([data-bp]) body::before {
+  background: var(--field-1);
+  animation: field-drift-1 84s steps(63, end) infinite;
+}
+html[data-field="drift"]:not([data-bp]) body::after {
+  background: var(--field-2);
+  animation: field-drift-2 118s steps(88, end) infinite;
+}
+/* Each layer goes round a soft loop and comes back to where the still field has it. */
+@keyframes field-drift-1 {
+  0%, 100% { transform: translate3d(0, 0, 0); }
+  12.5% { transform: translate3d(3.54vw, 1.03vh, 0); }
+  25% { transform: translate3d(5vw, 3.5vh, 0); }
+  37.5% { transform: translate3d(3.54vw, 5.97vh, 0); }
+  50% { transform: translate3d(0, 7vh, 0); }
+  62.5% { transform: translate3d(-3.54vw, 5.97vh, 0); }
+  75% { transform: translate3d(-5vw, 3.5vh, 0); }
+  87.5% { transform: translate3d(-3.54vw, 1.03vh, 0); }
+}
+@keyframes field-drift-2 {
+  0%, 100% { transform: translate3d(0, 0, 0); }
+  12.5% { transform: translate3d(-1.03vw, -3.18vh, 0); }
+  25% { transform: translate3d(-3.5vw, -4.5vh, 0); }
+  37.5% { transform: translate3d(-5.97vw, -3.18vh, 0); }
+  50% { transform: translate3d(-7vw, 0, 0); }
+  62.5% { transform: translate3d(-5.97vw, 3.18vh, 0); }
+  75% { transform: translate3d(-3.5vw, 4.5vh, 0); }
+  87.5% { transform: translate3d(-1.03vw, 3.18vh, 0); }
+}
+@media (prefers-reduced-motion: reduce) {
+  html[data-field="drift"]:not([data-bp]) body::before,
+  html[data-field="drift"]:not([data-bp]) body::after { animation: none; }
+}
+
+/* ── Glass surfaces ───────────────────────────────────────────────────────── */
+
+/* The sidebar and the dock: see-through, blurred, lit along the top. */
+.glass-chrome {
+  border: 1px solid rgb(var(--glass-edge));
+  background-color: rgb(var(--c-sidebar) / var(--glass-chrome));
+  -webkit-backdrop-filter: blur(24px) saturate(160%);
+  backdrop-filter: blur(24px) saturate(160%);
+  box-shadow: var(--sh-chrome);
+}
+
+/* Dialogs, sheets, the launcher, the command menu. */
+.glass-sheet {
+  border: 1px solid rgb(var(--glass-edge));
+  background-color: rgb(var(--c-surface) / var(--glass-sheet));
+  -webkit-backdrop-filter: blur(30px) saturate(160%);
+  backdrop-filter: blur(30px) saturate(160%);
+  box-shadow: var(--sh-modal);
+}
+
+/* What dims the page behind a popup. No blur: it covers the whole screen. */
+.glass-scrim { background-color: rgb(var(--scrim)); }
+
+/* The selected item on glass: a lit tile (nav item, dock item, tab). */
+.glass-sel {
+  background-color: rgb(var(--glass-sel));
+  box-shadow: var(--sh-raised);
+}
+
+/* A browser without backdrop blur, or someone who asked for less transparency,
+   gets the same surfaces nearly solid. */
+@supports not ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) {
+  .glass-chrome { background-color: rgb(var(--c-sidebar) / 0.94); }
+  .glass-sheet { background-color: rgb(var(--c-surface) / 0.98); }
+}
+@media (prefers-reduced-transparency: reduce) {
+  .glass-chrome, .glass-sheet { -webkit-backdrop-filter: none; backdrop-filter: none; }
+  .glass-chrome { background-color: rgb(var(--c-sidebar) / 0.96); }
+  .glass-sheet { background-color: rgb(var(--c-surface)); }
+  html .rounded-card.bg-surface { background-color: rgb(var(--c-surface)); }
+}
+
+/* ── Cards ────────────────────────────────────────────────────────────────────
+   Part clear with a lit rim. A card that floats over other content (a picker's
+   popup, a dragged tile) stays solid. */
+html .rounded-card.bg-surface:not(.absolute):not(.fixed):not(.sticky) {
+  background-color: rgb(var(--c-surface) / var(--glass-card));
+}
+html .rounded-card.border-hairline:not(.absolute):not(.fixed) {
+  border-color: rgb(var(--glass-edge));
+}
+/* Inside a popup the card is already on glass: a plain hairline reads better than a white one. */
+html .glass-sheet .rounded-card.border-hairline {
+  border-color: rgb(var(--c-hairline));
+}
+
+/* ── Buttons ──────────────────────────────────────────────────────────────────
+   .ui-button (components/ui/button.tsx) and the hand-made ones by their classes. */
+html :is(.ui-btn-primary, :is(a, button).rounded-input.bg-navy) {
+  --tw-shadow: inset 0 1px 0 rgb(255 255 255 / 0.16), 0 1px 2px rgb(var(--c-brand-700) / 0.35), 0 4px 12px rgb(var(--c-brand) / 0.2);
+  box-shadow: var(--tw-ring-offset-shadow, 0 0 #0000), var(--tw-ring-shadow, 0 0 #0000), var(--tw-shadow);
+}
+html :is(.ui-btn-secondary, :is(a, button).rounded-input.border-strongline.bg-surface) {
+  --tw-shadow: var(--glass-lit), 0 1px 2px rgb(44 52 84 / 0.06);
+  box-shadow: var(--tw-ring-offset-shadow, 0 0 #0000), var(--tw-ring-shadow, 0 0 #0000), var(--tw-shadow);
+}
+html .ui-button:disabled { --tw-shadow: 0 0 #0000; }
+
+/* ── Fields ───────────────────────────────────────────────────────────────────
+   Solid white on a part-clear card in light; in dark, a shade under the card so
+   a field reads as set in. */
+html.dark [data-ui~="field"] { background-color: rgb(var(--glass-field)); }
+
+/* ── Tabs ─────────────────────────────────────────────────────────────────────
+   A section's tabs and a form's tabs: a clear track, the current tab a lit tile
+   on it. The track fits its tabs and scrolls sideways when there are too many. */
+.glass-tabs {
+  display: flex;
+  width: max-content;
+  max-width: 100%;
+  gap: 2px;
+  padding: 3px;
+  overflow-x: auto;
+  overflow-y: hidden;
+  scrollbar-width: none;
+  border-radius: calc(var(--r-input) + 3px);
+  background-color: rgb(var(--glass-hover));
+  box-shadow: inset 0 0 0 1px rgb(var(--glass-edge)), inset 0 0 0 1px rgb(var(--c-ink) / 0.04);
+}
+.glass-tabs::-webkit-scrollbar { display: none; }
+.glass-tabs > :is(a, button) {
+  flex: none;
+  border-radius: var(--r-input);
+  transition: background-color 0.15s, color 0.15s, box-shadow 0.15s;
+}
+.glass-tabs > :is(a, button):not([aria-current="page"], [aria-selected="true"], [aria-pressed="true"]):hover { background-color: rgb(var(--glass-hover)); }
+.glass-tabs > :is([aria-current="page"], [aria-selected="true"], [aria-pressed="true"]) {
+  background-color: rgb(var(--glass-sel));
+  box-shadow: var(--sh-raised);
+}
+/* Chips used as a view switch (All / Unread / Urgent) sit in the track as plain tabs. */
+html .glass-tabs > [data-ui="chip"] {
+  min-height: 34px;
+  border-color: transparent;
+  background-color: transparent;
+  font-weight: 600;
+  color: rgb(var(--c-muted));
+}
+html[data-device]:not([data-device="desktop"]) .glass-tabs > [data-ui="chip"] { min-height: 40px; }
+html .glass-tabs > [data-ui="chip"][aria-pressed="true"] {
+  background-color: rgb(var(--glass-sel));
+  color: rgb(var(--c-ink));
+}
+/* A filter that spans its row (On roster / Needs check-in / Removed): the tabs share the width. */
+.glass-tabs.glass-tabs-fill { width: 100%; }
+.glass-tabs.glass-tabs-fill > :is(a, button) { flex: 1 1 0; justify-content: center; }
+
+/* A strip that stays put at the top of a page while the page scrolls under it. */
+.glass-bar {
+  background-color: rgb(var(--c-appbg) / 0.6);
+  -webkit-backdrop-filter: blur(18px) saturate(160%);
+  backdrop-filter: blur(18px) saturate(160%);
+  box-shadow: 0 1px 0 rgb(var(--c-ink) / 0.06);
+}
+
+/* ── Type ─────────────────────────────────────────────────────────────────────
+   Page titles a touch tighter; numbers line up in tables and counts. */
+html [data-ui~="page-title"] { letter-spacing: -0.025em; }
+
+/* ── Motion ───────────────────────────────────────────────────────────────── */
+@media (prefers-reduced-motion: reduce) {
+  .glass-tabs > :is(a, button) { transition: none; }
+}
+
+/* ── Bars ─────────────────────────────────────────────────────────────────────
+   The strip across the foot or head of a screen that holds Save, Next, Back.
+   Part clear like a card; blurred as well when the page scrolls under it. */
+html .bg-surface:is(.border-t, .border-b):is(footer, header, .flex-none, .shrink-0, .sticky):not([class*="rounded"]):not(tr, th, td, thead) {
+  background-color: rgb(var(--c-surface) / 0.5);
+}
+html .sticky.bg-surface:is(.border-t, .border-b):not([class*="rounded"]):not(tr, th, td, thead) {
+  background-color: rgb(var(--c-surface) / 0.72);
+  -webkit-backdrop-filter: blur(16px) saturate(150%);
+  backdrop-filter: blur(16px) saturate(150%);
+}
+
+/* ── Titles written without `font-heading` ────────────────────────────────────
+   A code form's big bold line ("What are you serving?") is a heading too. */
+html .font-extrabold:is(.text-title, .text-title-sm, .text-display, [class*="text-[2"], [class*="text-[3"], [class*="text-[4"]) {
+  font-family: var(--font-heading);
+  --fw-extrabold: var(--fw-heading);
+  letter-spacing: var(--track-heading);
+}
+
+/* ── Segmented filters ────────────────────────────────────────────────────────
+   A `role="tablist"` drawn as a track (it has a fill of its own: On roster /
+   Needs check-in, Not served / Served, and the ones inside code forms) gets the
+   same clear track and lit tile as the tabs. A tablist that is a plain row of
+   chips or underlined tabs is left as it is. */
+html [role="tablist"][class*="bg-"]:not(.glass-tabs) {
+  border-radius: calc(var(--r-input) + 3px);
+  padding: 3px;
+  background-color: rgb(var(--glass-hover));
+  box-shadow: inset 0 0 0 1px rgb(var(--glass-edge)), inset 0 0 0 1px rgb(var(--c-ink) / 0.05);
+}
+html [role="tablist"][class*="bg-"] > [role="tab"] { border-radius: var(--r-input); }
+html [role="tablist"][class*="bg-"] > [role="tab"][aria-selected="true"] {
+  background-color: rgb(var(--glass-sel));
+  color: rgb(var(--c-ink));
+  box-shadow: var(--sh-raised);
+}
+
+/* Inside a code form (its frame), the forms' own view switches drawn the old
+   way get the same track and tile, so no form has to be rebuilt for it:
+   - a row of underlined tabs, or of pill tabs with a navy chosen one (Event
+     Requests' My requests / Upcoming / All / Past);
+   - a boxed switch with a navy chosen tile (Supportive incidents' All / Needs
+     review and Any priority / P1 / P2 / P3).
+   Answers inside a form (AM / PM, yes / no tiles) keep their navy chosen state:
+   that is the concept's, and an answer has to read more strongly than a view. */
+html[data-bp] [role="tablist"]:has(> [role="tab"]:is(.border-b-2, .rounded-pill)) {
+  width: max-content;
+  max-width: 100%;
+  margin-right: 0;
+  margin-left: 0;
+  gap: 2px;
+  padding: 3px;
+  overflow-x: auto;
+  scrollbar-width: none;
+  border-radius: calc(var(--r-input) + 3px);
+  background-color: rgb(var(--glass-hover));
+  box-shadow: inset 0 0 0 1px rgb(var(--glass-edge)), inset 0 0 0 1px rgb(var(--c-ink) / 0.05);
+}
+html[data-bp] [role="tablist"] > [role="tab"]:is(.border-b-2, .rounded-pill) {
+  min-height: 38px;
+  border-color: transparent;
+  border-bottom-width: 0;
+  border-radius: var(--r-input);
+  background-color: transparent;
+  color: rgb(var(--c-muted));
+}
+html[data-bp] [role="tablist"] > [role="tab"]:is(.border-b-2, .rounded-pill)[aria-selected="true"],
+html[data-bp] .p-\[3px\].rounded-input.border.bg-surface > button:is([aria-pressed="true"], [aria-checked="true"]) {
+  background-color: rgb(var(--glass-sel));
+  color: rgb(var(--c-ink));
+  box-shadow: var(--sh-raised);
+}
+html[data-bp] .p-\[3px\].rounded-input.border.bg-surface {
+  border-color: transparent;
+  background-color: rgb(var(--glass-hover));
+  box-shadow: inset 0 0 0 1px rgb(var(--glass-edge)), inset 0 0 0 1px rgb(var(--c-ink) / 0.05);
+}
+/* The count riding a chosen pill tab was drawn for a navy pill. */
+html[data-bp] [role="tablist"] > [role="tab"][aria-selected="true"] > .bg-white\/25,
+html[data-bp] .p-\[3px\].rounded-input.border.bg-surface > button > .bg-white\/20 {
+  background-color: rgb(var(--st-amber-bg));
+  color: rgb(var(--st-amber-text));
+}
+
+/* The library's two-way switch (A resident / Someone on staff; Petty Cash's
+   Funds / Signing / Codes): its chosen tile was the card colour on a grey
+   track, which in dark is darker than the track and reads as pressed in. */
+html[data-bp] .grid.grid-flow-col.rounded-card.border.bg-subtle.p-1 {
+  border-color: transparent;
+  border-radius: calc(var(--r-input) + 4px);
+  background-color: rgb(var(--glass-hover));
+  box-shadow: inset 0 0 0 1px rgb(var(--glass-edge)), inset 0 0 0 1px rgb(var(--c-ink) / 0.05);
+}
+html[data-bp] .grid.grid-flow-col.rounded-card.border.bg-subtle.p-1 > button[aria-pressed="true"] {
+  background-color: rgb(var(--glass-sel));
+  box-shadow: var(--sh-raised);
+}
+
+/* A code form's own foot bar that the page scrolls under (Cancel / Next, Save
+   funds, File assessment): the page dissolves into a blurred glass bar. No hard
+   top line, and nothing ghosting through a half-clear slab. One small bar is
+   cheap to blur, so this holds on a phone and an iPad too. */
+html[data-bp] .sticky.bottom-0.bg-surface.border-t:not(tr, th) {
+  padding-top: 18px;
+  border-top-color: transparent;
+  background-color: rgb(var(--c-surface) / 0.8);
+  -webkit-backdrop-filter: blur(14px) saturate(150%);
+  backdrop-filter: blur(14px) saturate(150%);
+  -webkit-mask-image: linear-gradient(to bottom, transparent, #000 14px);
+  mask-image: linear-gradient(to bottom, transparent, #000 14px);
+}
+/* On a phone a code form has the whole width, straight on the field: its bars
+   take the field's colour, and its header and foot bands are clear with a faint
+   rule (a pale band from edge to edge reads as a slab). */
+html[data-bp][data-device="phone"] .sticky.bottom-0.bg-surface.border-t:not(tr, th) { background-color: rgb(var(--c-appbg) / 0.8); }
+html[data-bp][data-device="phone"] .bg-surface:is(.border-t, .border-b):is(footer, header, .flex-none, .shrink-0):not(.sticky):not([class*="rounded"]):not(tr, th, td, thead) {
+  border-color: rgb(var(--c-ink) / 0.08);
+  background-color: transparent;
+}
+
+/* ── "There's more this way" ───────────────────────────────────────────────────
+   A tab track or a row of chips too long for the screen fades at the end that
+   has more, so a cut-off word ("Notifica") reads as "keep going", not a mistake.
+   The fade follows the scroll position; where nothing overflows there is no
+   scroll timeline and nothing fades. Browsers without scroll timelines show the
+   plain cut, as before. */
+@property --more-l { syntax: "<length>"; inherits: false; initial-value: 0px; }
+@property --more-r { syntax: "<length>"; inherits: false; initial-value: 0px; }
+@keyframes more-this-way {
+  0% { --more-l: 0px; --more-r: 30px; }
+  4%, 96% { --more-l: 30px; --more-r: 30px; }
+  100% { --more-l: 30px; --more-r: 0px; }
+}
+@supports (animation-timeline: scroll()) {
+  html :is(.glass-tabs, .chiprow),
+  html[data-bp] [role="tablist"],
+  html[data-bp] .overflow-x-auto:not(:has(> table)) {
+    animation: more-this-way linear both;
+    animation-timeline: scroll(self inline);
+    -webkit-mask-image: linear-gradient(to right, transparent, #000 var(--more-l), #000 calc(100% - var(--more-r)), transparent);
+    mask-image: linear-gradient(to right, transparent, #000 var(--more-l), #000 calc(100% - var(--more-r)), transparent);
+  }
+}
+/* A table wider than its card scrolls sideways: a soft shadow at the edge that
+   has more columns (it stays with the card; the pale covers ride with the table
+   and hide it at either end). Works everywhere, and costs nothing to scroll. */
+html .overflow-x-auto:has(> table) {
+  background:
+    linear-gradient(to right, rgb(var(--c-surface) / 0.9) 30%, rgb(var(--c-surface) / 0)) left center / 40px 100% no-repeat local,
+    linear-gradient(to left, rgb(var(--c-surface) / 0.9) 30%, rgb(var(--c-surface) / 0)) right center / 40px 100% no-repeat local,
+    radial-gradient(farthest-side at 0 50%, rgb(var(--c-ink) / 0.2), transparent) left center / 14px 100% no-repeat scroll,
+    radial-gradient(farthest-side at 100% 50%, rgb(var(--c-ink) / 0.2), transparent) right center / 14px 100% no-repeat scroll;
+}
+.dark .overflow-x-auto:has(> table) {
+  background:
+    linear-gradient(to right, rgb(var(--c-surface) / 0.9) 30%, rgb(var(--c-surface) / 0)) left center / 40px 100% no-repeat local,
+    linear-gradient(to left, rgb(var(--c-surface) / 0.9) 30%, rgb(var(--c-surface) / 0)) right center / 40px 100% no-repeat local,
+    radial-gradient(farthest-side at 0 50%, rgb(0 0 0 / 0.55), transparent) left center / 14px 100% no-repeat scroll,
+    radial-gradient(farthest-side at 100% 50%, rgb(0 0 0 / 0.55), transparent) right center / 14px 100% no-repeat scroll;
+}
+
+/* ── The page meets the dock ──────────────────────────────────────────────────
+   On a phone or tablet the dock floats under the page. The page's last few
+   pixels dissolve instead of ending in a hard line above it. */
+html:is([data-device="phone"], [data-device="tablet"]) [data-ui~="main"] {
+  -webkit-mask-image: linear-gradient(to bottom, #000 calc(100% - 14px), transparent);
+  mask-image: linear-gradient(to bottom, #000 calc(100% - 14px), transparent);
+}
+
+/* A strip that used the old sidebar grey (a code form's side panel, a locked
+   form's bar): part clear on the field now. */
+html .bg-sidebar:not(.glass-chrome) { background-color: rgb(var(--c-sidebar) / 0.55); }
+
+/* ── A form's sheet ───────────────────────────────────────────────────────────
+   Filling in a form (screens/builtforms/FillPage, components/formkit/FormRenderer):
+   a card with the heading on top, the questions in the middle with a step list
+   down the side when the sheet is wide enough, and the buttons along the foot.
+   The list is the form's pages, or the sections of a one-page form. On a narrow
+   sheet (a phone) the pages show as a progress bar instead. */
+.glass-form-sheet { container-type: inline-size; }
+.glass-form-head { padding: 20px 20px 16px; border-bottom: 1px solid rgb(var(--c-hairline)); }
+.glass-form-pad { padding: 20px; }
+.glass-form-main { min-width: 0; padding: 20px; }
+.glass-form-note { padding: 12px 20px; }
+.glass-form-foot {
+  padding: 14px 20px;
+  border-top: 1px solid rgb(var(--c-hairline));
+  border-radius: 0 0 var(--r-card) var(--r-card);
+  background-color: rgb(var(--c-surface) / 0.5);
+}
+.glass-form-foot + .glass-form-note { padding-top: 0; background-color: rgb(var(--c-surface) / 0.5); border-radius: 0 0 var(--r-card) var(--r-card); }
+.glass-form-foot:has(+ .glass-form-note) { border-radius: 0; }
+.glass-form-steps { display: none; }
+.glass-form-steps ol { display: flex; flex-direction: column; gap: 4px; margin: 0; padding: 0; list-style: none; }
+@container (min-width: 600px) {
+  .glass-form-head { padding: 24px 32px 18px; }
+  .glass-form-pad, .glass-form-main { padding: 26px 32px 30px; }
+  .glass-form-foot { padding: 16px 32px; }
+  .glass-form-note { padding-left: 32px; padding-right: 32px; }
+}
+@container (min-width: 820px) {
+  .glass-form-body[data-steps] { display: grid; grid-template-columns: 224px minmax(0, 1fr); }
+  .glass-form-body[data-steps] > .glass-form-steps { display: block; padding: 22px 12px; border-right: 1px solid rgb(var(--c-hairline)); }
+  /* The list keeps you company down a long page. */
+  .glass-form-body[data-steps] > .glass-form-steps > ol { position: sticky; top: 16px; }
+  .glass-form-body[data-steps] .glass-form-progress { display: none; }
+}
+
+.glass-step {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  min-height: 40px;
+  padding: 7px 10px;
+  border-radius: var(--r-input);
+  text-align: left;
+  font-size: var(--fs-label);
+  font-weight: 600;
+  line-height: 1.25;
+  color: rgb(var(--c-muted));
+  transition: background-color 0.15s, color 0.15s, box-shadow 0.15s;
+}
+.glass-step:not(:disabled):hover { background-color: rgb(var(--glass-hover)); color: rgb(var(--c-ink)); }
+.glass-step:disabled { cursor: default; }
+.glass-step[data-state="done"] { color: rgb(var(--c-ink)); }
+.glass-step[data-state="current"] {
+  background-color: rgb(var(--glass-sel));
+  color: rgb(var(--c-ink));
+  box-shadow: var(--sh-raised);
+}
+.glass-step-n {
+  display: grid;
+  place-items: center;
+  flex: none;
+  width: 24px;
+  height: 24px;
+  border-radius: 999px;
+  background-color: rgb(var(--c-ink) / 0.08);
+  font-size: 12px;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+}
+.glass-step[data-state="current"] .glass-step-n { background-color: rgb(var(--c-brand)); color: rgb(var(--c-on-brand, 255 255 255)); }
+/* Done: the brand green, with a dark tick (white on it would be too faint). */
+.glass-step[data-state="done"] .glass-step-n { background-color: rgb(156 186 92); color: rgb(29 36 64); }
+html:is([data-device="phone"], [data-device="tablet"]) .glass-step { min-height: 44px; }
+@media (prefers-reduced-motion: reduce) {
+  .glass-step { transition: none; }
+}
+
+/* ── The front door ───────────────────────────────────────────────────────────
+   Sign-in, the first-sign-in welcome, Connect Claude: straight on the colour
+   field on a phone, a glass sheet from a tablet up. */
+@media (min-width: 768px) {
+  .glass-door {
+    border: 1px solid rgb(var(--glass-edge));
+    border-radius: var(--r-sheet);
+    background-color: rgb(var(--c-surface) / 0.78);
+    -webkit-backdrop-filter: blur(30px) saturate(160%);
+    backdrop-filter: blur(30px) saturate(160%);
+    box-shadow: var(--sh-modal);
+  }
+}
+
+/* A code form page that painted its whole screen white (h-screen bg-surface):
+   the colour field shows through instead. A full-screen overlay (fixed) stays solid. */
+html .h-screen.bg-surface:not(.fixed) { background-color: transparent; }
+
+/* A code form's own step list (the shared Wizard component): the current step
+   is a lit tile, as in a basic form's sheet. */
+html nav[aria-label="Steps"] > [aria-current="step"].bg-navsel {
+  background-color: rgb(var(--glass-sel));
+  box-shadow: var(--sh-raised);
+}
+
+/* ── Published code forms ─────────────────────────────────────────────────────
+   A published code form keeps the CSS it was compiled with when it was
+   published: its corners, shadows, weights and font are fixed numbers from the
+   old look. Inside a form's frame (html[data-bp]) these put the same classes on
+   today's tokens, so every published form takes the look without being
+   published again. (A form published after this release compiles to the tokens
+   anyway.) */
+html[data-bp] .rounded-card { border-radius: var(--r-card); }
+html[data-bp] .rounded-panel { border-radius: var(--r-panel); }
+html[data-bp] .rounded-input { border-radius: var(--r-input); }
+html[data-bp] .rounded-t-card { border-top-left-radius: var(--r-card); border-top-right-radius: var(--r-card); }
+html[data-bp] .rounded-b-card { border-bottom-left-radius: var(--r-card); border-bottom-right-radius: var(--r-card); }
+html[data-bp] .rounded-l-input { border-top-left-radius: var(--r-input); border-bottom-left-radius: var(--r-input); }
+html[data-bp] .rounded-r-input { border-top-right-radius: var(--r-input); border-bottom-right-radius: var(--r-input); }
+html[data-bp] .shadow-card { --tw-shadow: var(--sh-card); box-shadow: var(--tw-ring-offset-shadow, 0 0 #0000), var(--tw-ring-shadow, 0 0 #0000), var(--tw-shadow); }
+html[data-bp] .shadow-panel { --tw-shadow: var(--sh-panel); box-shadow: var(--tw-ring-offset-shadow, 0 0 #0000), var(--tw-ring-shadow, 0 0 #0000), var(--tw-shadow); }
+html[data-bp] .shadow-modal { --tw-shadow: var(--sh-modal); box-shadow: var(--tw-ring-offset-shadow, 0 0 #0000), var(--tw-ring-shadow, 0 0 #0000), var(--tw-shadow); }
+html[data-bp] .font-heading { font-family: var(--font-heading); }
+html[data-bp] .font-body { font-family: var(--font-body); }
+html[data-bp] .font-bold { font-weight: var(--fw-bold); }
+html[data-bp] .font-extrabold { font-weight: var(--fw-extrabold); }
+
+/* ── Blur stays with the big glass pieces on a phone or tablet ────────────────
+   The sidebar, the dock and popups are blurred everywhere. The smaller strips
+   that sit over scrolling content (a sticky Save bar, the Forms header) are
+   blurred on a computer only: on an iPad or phone they are simply more solid,
+   so an older device never blurs a strip on every scrolled frame. */
+html:is([data-device="phone"], [data-device="tablet"]) .glass-bar,
+html:is([data-device="phone"], [data-device="tablet"]) .sticky.bg-surface:is(.border-t, .border-b):not([class*="rounded"]):not(tr, th, td, thead) {
+  -webkit-backdrop-filter: none;
+  backdrop-filter: none;
+}
+html:is([data-device="phone"], [data-device="tablet"]) .glass-bar { background-color: rgb(var(--c-appbg) / 0.92); }
+html:is([data-device="phone"], [data-device="tablet"]) .sticky.bg-surface:is(.border-t, .border-b):not([class*="rounded"]):not(tr, th, td, thead) { background-color: rgb(var(--c-surface) / 0.94); }
+
+/* ── A code form's sheet ──────────────────────────────────────────────────────
+   Every code form's page sits in one glass sheet under its title and tabs
+   (apps/AppHostPage.tsx). The frame inside is clear, so the page's own side
+   panel, cards and foot bar read as parts of the sheet. */
+.glass-frame-sheet {
+  overflow: hidden;
+  border: 1px solid rgb(var(--glass-edge));
+  border-radius: var(--r-card);
+  background-color: rgb(var(--c-surface) / 0.55);
+  box-shadow: var(--sh-card);
+}
+
+/* A full-screen layer inside a form (signing, the "Thanks" flash): a glass sheet over the page, not a white slab. */
+html[data-bp] .fixed.inset-0.bg-surface {
+  background-color: rgb(var(--c-surface) / var(--glass-sheet));
+  -webkit-backdrop-filter: blur(30px) saturate(160%);
+  backdrop-filter: blur(30px) saturate(160%);
+}
+
+/* ── Shape ────────────────────────────────────────────────────────────────────
+   Nothing you press is a pill or a circle: buttons and links take the control
+   corner, wherever they are (and however a code form wrote them). Pills are
+   left to counts and status badges, which are not buttons; a switch keeps its
+   track, and a radio its dot. */
+html :is(button, a).rounded-pill:not([role="switch"]) { border-radius: var(--r-input); }
+html :is(button, a).rounded-full:not([role="switch"], [role="radio"], [role="checkbox"]) { border-radius: var(--r-input); }
+
+/* ── Sentence case ────────────────────────────────────────────────────────────
+   Labels and table headings are written in sentence case; the ALL-CAPS utility
+   is switched off, and the smallest of them come up to a readable size. */
+html .uppercase { text-transform: none; letter-spacing: normal; }
+html .uppercase:is(.text-micro, [class*="text-[10px]"], [class*="text-[11px]"]) { font-size: var(--fs-caption); }
+
+/* ── Buttons speak in the text face ───────────────────────────────────────────
+   Montserrat is for headings. A button or link that asked for the heading font
+   (most hand-made ones did) is set in Source Sans 3, semibold. */
+html :is(button, a, [role="button"]).font-heading:not(:is(h1, h2, h3, h4, h5, h6) *) {
+  font-family: var(--font-body);
+  --fw-bold: 700;
+  --fw-extrabold: 700;
+}
+
+/* A main button that can't be pressed yet: pale with grey words, not a washed-out navy with white ones. */
+html :is(.ui-btn-primary, .ui-btn-danger, .ui-btn-success):disabled {
+  opacity: 1;
+  background-color: rgb(var(--c-subtle2));
+  color: rgb(var(--c-muted));
+  --tw-ring-color: transparent;
+  --tw-shadow: inset 0 0 0 1px rgb(var(--c-strongline));
+  box-shadow: var(--tw-shadow);
+}
+
+/* In dark, grey on dark slate vanished (about 2.5:1): a clear tile with a visible rim and paler words. */
+html.dark :is(.ui-btn-primary, .ui-btn-danger, .ui-btn-success):disabled {
+  background-color: rgb(255 255 255 / 0.07);
+  color: rgb(var(--c-ink) / 0.66);
+  --tw-shadow: inset 0 0 0 1px rgb(255 255 255 / 0.22);
+  box-shadow: var(--tw-shadow);
+}
+
+/* A colour swatch (the email look's band and button colours) that is itself dark needs an edge in dark mode. */
+html.dark input[type="color"] { border-radius: 6px; box-shadow: 0 0 0 1px rgb(255 255 255 / 0.3); }
+
+/* ── Tick boxes and radio buttons ─────────────────────────────────────────────
+   The browser's own are bright blue in light and a filled grey disc in dark.
+   These are the app's: a clear box with a field edge, navy when ticked. */
+:where(input:is([type="checkbox"], [type="radio"])) { width: 18px; height: 18px; }
+html input:is([type="checkbox"], [type="radio"]):not(.sr-only, .hidden, .opacity-0, [hidden]) {
+  -webkit-appearance: none;
+  appearance: none;
+  display: inline-grid;
+  flex: none;
+  place-content: center;
+  margin: 0;
+  border: 1.5px solid rgb(var(--c-fieldline));
+  background-color: rgb(var(--c-surface));
+  color: rgb(var(--c-on-brand, 255 255 255));
+  vertical-align: middle;
+  cursor: pointer;
+}
+html input[type="checkbox"]:not(.sr-only, .hidden, .opacity-0, [hidden]) { border-radius: 4px; }
+html input[type="radio"]:not(.sr-only, .hidden, .opacity-0, [hidden]) { border-radius: 50%; }
+html.dark input:is([type="checkbox"], [type="radio"]):not(.sr-only, .hidden, .opacity-0, [hidden]) { background-color: rgb(var(--glass-field)); }
+/* Not `:indeterminate` for radios: a radio in a group with nothing chosen yet matches it, and every empty choice would be drawn filled. */
+html input:is([type="checkbox"], [type="radio"]):checked:not(.sr-only, .hidden, .opacity-0, [hidden]),
+html input[type="checkbox"]:indeterminate:not(.sr-only, .hidden, .opacity-0, [hidden]) {
+  border-color: rgb(var(--c-brand));
+  background-color: rgb(var(--c-brand));
+}
+html input[type="checkbox"]:checked:not(.sr-only, .hidden, .opacity-0, [hidden])::before {
+  content: "";
+  width: 10px;
+  height: 6px;
+  border: solid currentColor;
+  border-width: 0 0 2px 2px;
+  transform: translateY(-1px) rotate(-45deg);
+}
+html input[type="checkbox"]:indeterminate:not(.sr-only, .hidden, .opacity-0, [hidden])::before {
+  content: "";
+  width: 9px;
+  height: 2px;
+  background-color: currentColor;
+}
+html input[type="radio"]:checked:not(.sr-only, .hidden, .opacity-0, [hidden])::before {
+  content: "";
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background-color: currentColor;
+}
+html input:is([type="checkbox"], [type="radio"]):disabled { opacity: 0.5; cursor: default; }
+
+/* ── What dims the page behind a popup ────────────────────────────────────────
+   On a computer the page behind is softly blurred as well as dimmed. Not on a
+   phone or tablet: a blur across the whole screen is the costliest kind. */
+html[data-device="desktop"] .glass-scrim {
+  -webkit-backdrop-filter: blur(5px);
+  backdrop-filter: blur(5px);
+}
+
+/* People's colours in dark mode: full-strength discs glare on the dark glass, so
+   they are quieter there, with a faint edge so the navy default still shows. */
+.dark .avatar {
+  filter: saturate(0.72) brightness(0.94);
+  box-shadow: inset 0 0 0 1px rgb(255 255 255 / 0.16);
+}
+
+/* ── The status pill ──────────────────────────────────────────────────────────
+   One small pill for the site's standing statuses (test site, saving for
+   offline use, offline, viewing as someone, locked to a form): at the foot of
+   the sidebar, beside the dock (iPad) or on its top edge (phone), or floating
+   at the top when neither is on screen (components/shell/StatusPill.tsx). It floats over the page and
+   takes no room. Its colour is the most urgent status's. */
+.status-pill {
+  position: relative;
+  display: inline-flex;
+  align-items: stretch;
+  max-width: 100%;
+  min-height: 30px;
+  border: 1px solid rgb(var(--glass-edge));
+  border-radius: 999px;
+  background-color: rgb(var(--c-surface) / 0.78);
+  -webkit-backdrop-filter: blur(18px) saturate(160%);
+  backdrop-filter: blur(18px) saturate(160%);
+  box-shadow: var(--glass-lit), 0 1px 2px rgb(44 52 84 / 0.08), 0 6px 16px rgb(44 52 84 / 0.12);
+  color: rgb(var(--c-ink));
+  font-size: var(--fs-caption);
+  font-weight: 600;
+  line-height: 1.2;
+}
+.status-pill[data-tone="amber"] { border-color: rgb(var(--st-amber-dot) / 0.5); background-color: rgb(var(--st-amber-bg) / 0.94); }
+.status-pill[data-tone="red"] { border-color: rgb(var(--st-red-dot) / 0.5); background-color: rgb(var(--st-red-bg) / 0.94); }
+.status-pill[data-tone="violet"] { border-color: rgb(var(--st-violet-dot) / 0.5); background-color: rgb(var(--st-violet-bg) / 0.94); }
+.status-pill[data-tone="blue"] { border-color: rgb(var(--st-blue-dot) / 0.4); background-color: rgb(var(--st-blue-bg) / 0.94); }
+.status-pill[data-tone="green"] { border-color: rgb(var(--st-green-dot) / 0.5); background-color: rgb(var(--st-green-bg) / 0.94); }
+.status-pill-main {
+  position: relative;
+  display: flex;
+  min-width: 0;
+  flex: 1 1 auto;
+  align-items: center;
+  gap: 10px;
+  padding: 0 12px;
+  border-radius: 999px;
+  white-space: nowrap;
+}
+/* A finger-sized target around a slim pill. */
+.status-pill-main::after { content: ""; position: absolute; inset: -8px -2px; }
+.status-pill-quick {
+  position: relative;
+  flex: none;
+  padding: 0 12px 0 10px;
+  border-left: 1px solid rgb(var(--c-ink) / 0.14);
+  border-radius: 0 999px 999px 0;
+  color: rgb(var(--c-accent));
+  font-weight: 700;
+  white-space: nowrap;
+}
+.status-pill-quick::after { content: ""; position: absolute; inset: -8px -2px; }
+.status-pill-quick:hover { background-color: rgb(var(--c-ink) / 0.06); }
+.status-pill-quick:disabled { opacity: 0.5; }
+.dark .status-pill-quick { color: #fff; }
+/* In the sidebar it spans the column; folded to icons it is one round dot with a count. */
+.status-pill[data-placement="sidebar"] { display: flex; width: 100%; }
+.status-pill.status-pill-dot { width: 40px; height: 32px; min-height: 32px; }
+.status-pill.status-pill-dot .status-pill-main { justify-content: center; padding: 0; gap: 0; }
+.status-pill-count {
+  position: absolute;
+  top: -5px;
+  right: -3px;
+  display: grid;
+  min-width: 16px;
+  height: 16px;
+  place-items: center;
+  padding: 0 4px;
+  border-radius: 999px;
+  background-color: rgb(var(--c-brand));
+  color: rgb(var(--c-on-brand, 255 255 255));
+  font-size: 10px;
+  font-weight: 700;
+  line-height: 1;
+}
+html:is([data-device="phone"], [data-device="tablet"]) .status-pill { min-height: 32px; font-size: var(--fs-caption); }
+/* What a squeezed pill still says (a count on its own) is hidden until it is squeezed. */
+.status-pill [data-w="tiny"] { display: none; }
+
+/* A phone: a slim pill on the dock's top edge. It fits the 26px between a form's
+   bottom buttons and the dock's icons, so it covers neither; the finger's target
+   reaches a little past it, mostly downwards over the dock's empty rim. */
+html[data-device] .status-pill[data-placement="dock-phone"] { min-height: 26px; }
+.status-pill[data-placement="dock-phone"] .status-pill-main { padding: 0 10px; gap: 8px; }
+.status-pill[data-placement="dock-phone"] :is(.status-pill-main, .status-pill-quick)::after { inset: -2px -2px -7px; }
+
+/* Floating at the top of a phone (locked to a form), it keeps to the right-hand
+   part of the title's row; what doesn't fit in words shows as icons. */
+html[data-device="phone"] .status-pill[data-placement="float"] { max-width: 62vw; }
+/* With the way back on it (Show dock, Stop), the icons say the rest: the form's title needs the room. */
+html[data-device="phone"] .status-pill[data-placement="float"]:has(.status-pill-quick) [data-w] { display: none; }
+
+/* An iPad: the room left of the dock (components/shell/Dock.tsx). With room, the
+   pill sits in it, level with the dock and over no part of the page. Squeezed
+   (portrait, or many pinned forms) it says less. With no room left it rides the
+   dock's top edge, like a phone's. */
+.status-slot {
+  container-type: inline-size;
+  display: flex;
+  min-width: 0;
+  align-self: stretch;
+  align-items: center;
+}
+@container (max-width: 250px) {
+  .status-slot .status-pill:not(:has(.status-pill-quick)) [data-w="long"] { display: none; }
+  .status-slot .status-pill:not(:has(.status-pill-quick)) [data-w="tiny"] { display: inline; }
+  /* Viewing as someone is not a thing to say with an icon alone: it keeps its words and rides the dock's edge. */
+  html[data-device] .status-slot .status-pill:has(.status-pill-quick) {
+    position: absolute;
+    top: -21px;
+    left: 0;
+    max-width: calc(100vw - 24px);
+    min-height: 28px;
+  }
+}
+@container (max-width: 104px) {
+  html[data-device] .status-slot .status-pill {
+    position: absolute;
+    top: -21px;
+    left: 0;
+    max-width: calc(100vw - 24px);
+    min-height: 28px;
+  }
+  .status-slot .status-pill :is(.status-pill-main, .status-pill-quick)::after { inset: -2px -2px -7px; }
+}
+.status-panel { animation: sheet-pop 160ms cubic-bezier(0.22, 1, 0.36, 1) both; }
+@media (prefers-reduced-motion: reduce) {
+  .status-panel { animation: none; }
+}
+
+/* The Admin menu beside the sidebar: its current item is the same lit tile as the sidebar's. */
+@media (min-width: 768px) {
+  [data-ui~="admin-nav"] a[aria-current="page"] {
+    background-color: rgb(var(--glass-sel));
+    box-shadow: var(--sh-raised);
+  }
+}
+
+/* A stat tile's big number sizes itself to the tile, so "81,057" fits six-across as well as two-across. */
+.stat-value { font-size: 24px; }
+@supports (font-size: 1cqw) {
+  .stat-tile { container-type: inline-size; }
+  .stat-value { font-size: clamp(18px, 15cqw, 28px); white-space: nowrap; }
+}
+
+/* A question that still needs an answer: its picker gets the red edge too (the site and resident pickers draw their own boxes). */
+html [data-field-error] :is(select, [role="combobox"], .rounded-input.border-dashed, .rounded-input.border-fieldline) { border-color: rgb(var(--st-red-dot)); }
+
+/* A code form's side column or full-height pane that painted itself white: part of the sheet instead. */
+html[data-bp] .bg-surface:is(.border-r, .border-l):not([class*="rounded"]):not(.fixed) { background-color: rgb(var(--c-surface) / 0.5); }
+html[data-bp] .bg-surface.flex-col.min-h-0:not([class*="rounded"]):not(.fixed):not(.border-r):not(.border-l) { background-color: transparent; }

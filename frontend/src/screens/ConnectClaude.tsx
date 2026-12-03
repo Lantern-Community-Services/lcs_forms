@@ -57,8 +57,8 @@ export function ConnectClaudePage() {
   const problem = !req ? "This link is missing its connection details. Start again from Claude." : error ? errorMessage(error, "This connection link didn't work. Start again from Claude.") : failed;
 
   return (
-    <div className="flex min-h-screen flex-col items-center justify-center bg-surface px-6 md:py-12">
-      <div className="flex w-full max-w-[420px] flex-1 flex-col justify-center bg-surface pt-safe-top md:flex-none md:rounded-card md:border md:border-hairline md:px-8 md:py-10 md:shadow-card md:pt-10">
+    <div className="flex min-h-screen flex-col items-center justify-center px-6 md:py-12">
+      <div className="glass-door flex w-full max-w-[420px] flex-1 flex-col justify-center pt-safe-top md:flex-none md:px-8 md:py-10 md:pt-10">
         <img src="/lcs_logo_color.svg" alt="Lantern Community Services" className="mx-auto h-20 w-auto dark:hidden" />
         <img src="/lcs_logo_white.svg" alt="Lantern Community Services" className="mx-auto hidden h-20 w-auto dark:block" />
 
