@@ -8,6 +8,17 @@ import { dirname } from "node:path";
 const EDGE = process.env.EDGE_PATH ?? "C:\\Program Files (x86)\\Microsoft\\Edge\\Application\\msedge.exe";
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
+/**
+ * A value as a JavaScript literal to paste into code run in the page. JSON alone
+ * leaves characters that can end a script or a line early (<, >, /, U+2028,
+ * U+2029), so they're escaped too (CodeQL: improper code sanitization).
+ */
+const UNSAFE = { "<": "\\u003C", ">": "\\u003E", "/": "\\u002F", "\b": "\\b", "\f": "\\f", "\n": "\\n", "\r": "\\r", "\t": "\\t", "\0": "\\0", "\u2028": "\\u2028", "\u2029": "\\u2029" };
+export function lit(value) {
+  const json = JSON.stringify(value);
+  return json === undefined ? "undefined" : json.replace(/[<>/\b\f\n\r\t\0\u2028\u2029]/g, (c) => UNSAFE[c]);
+}
+
 export const DEVICES = {
   desktop: { width: 1280, height: 800, kind: "desktop", touch: false },
   "ipad-land": { width: 1180, height: 820, kind: "tablet", touch: true },
@@ -76,7 +87,7 @@ export async function launch({ port = 9333, profile }) {
  * words), or `field:Label` (the input, select or textarea a label names).
  */
 const LOCATE = (target) => `(() => {
-  const t = ${JSON.stringify(target)};
+  const t = ${lit(target)};
   const vis = (el) => { const r = el.getBoundingClientRect(); return r.width > 0 && r.height > 0 && getComputedStyle(el).visibility !== "hidden"; };
   const words = (e) => (e.innerText || e.getAttribute("aria-label") || e.getAttribute("placeholder") || "").trim().toLowerCase();
   let el = null;
@@ -177,8 +188,8 @@ export async function openPage(browser, { base, signedOut = false }) {
       await send("Emulation.setEmulatedMedia", { features: [{ name: "prefers-color-scheme", value: dark ? "dark" : "light" }] });
       const init = `
         try {
-          if (window.top === window) window.name = ${JSON.stringify(d.kind === "desktop" ? "" : `lcs-device:${d.kind}`)};
-          localStorage.setItem("ln.dark", ${JSON.stringify(dark ? "1" : "0")});
+          if (window.top === window) window.name = ${lit(d.kind === "desktop" ? "" : `lcs-device:${d.kind}`)};
+          localStorage.setItem("ln.dark", ${lit(dark ? "1" : "0")});
           ${extraInit}
         } catch (e) {}
         // Still frames: nothing mid-animation in a screenshot.
@@ -204,11 +215,11 @@ export async function openPage(browser, { base, signedOut = false }) {
      * load when the app isn't up yet.
      */
     async route(path, { settle = 500, timeout = 20000 } = {}) {
-      const ready = await page.eval(`location.origin === ${JSON.stringify(new URL(base).origin)} && !!document.querySelector('[data-ui~="shell"]')`).catch(() => false);
+      const ready = await page.eval(`location.origin === ${lit(new URL(base).origin)} && !!document.querySelector('[data-ui~="shell"]')`).catch(() => false);
       if (!ready) return page.goto(path, { settle: Math.max(settle, 700), timeout });
       errors.length = 0;
       lastActivity = Date.now();
-      await page.eval(`(() => { history.pushState({}, "", ${JSON.stringify(path)}); dispatchEvent(new PopStateEvent("popstate", { state: {} })); const m = document.querySelector('[data-ui~="main"]'); if (m) m.scrollTop = 0; })()`);
+      await page.eval(`(() => { history.pushState({}, "", ${lit(path)}); dispatchEvent(new PopStateEvent("popstate", { state: {} })); const m = document.querySelector('[data-ui~="main"]'); if (m) m.scrollTop = 0; })()`);
       await page.idle({ settle, timeout });
     },
     /** Network quiet for `settle` ms (and fonts in). */
@@ -234,7 +245,7 @@ export async function openPage(browser, { base, signedOut = false }) {
     async signIn(userId) {
       await send("Page.navigate", { url: base + "/signin" });
       await sleep(1500);
-      const ok = await page.eval(`fetch("/api/auth/dev-login", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ userId: ${JSON.stringify(userId)} }) }).then(r => r.status)`);
+      const ok = await page.eval(`fetch("/api/auth/dev-login", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ userId: ${lit(userId)} }) }).then(r => r.status)`);
       if (ok !== 200) throw new Error("dev sign-in failed: " + ok);
     },
     /** Mark every form's tutorial as skipped for this person, so none starts by itself in the middle of a screenshot. */
@@ -252,7 +263,7 @@ export async function openPage(browser, { base, signedOut = false }) {
       })()`);
     },
     async api(path) {
-      return page.eval(`fetch(${JSON.stringify("/api" + path)}).then(r => r.ok ? r.json() : { __status: r.status })`);
+      return page.eval(`fetch(${lit("/api" + path)}).then(r => r.ok ? r.json() : { __status: r.status })`);
     },
     /** Centre of the first visible element matching a CSS selector, or whose text matches `text:…`. */
     async locate(target) {

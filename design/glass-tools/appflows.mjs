@@ -8,7 +8,7 @@
 import { mkdirSync, writeFileSync } from "node:fs";
 import { dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
-import { DEVICES, launch, openPage } from "./cdp.mjs";
+import { DEVICES, launch, lit, openPage } from "./cdp.mjs";
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), "../..");
 const args = Object.fromEntries(process.argv.slice(2).reduce((acc, a, i, all) => (a.startsWith("--") ? [...acc, [a.slice(2), all[i + 1] && !all[i + 1].startsWith("--") ? all[i + 1] : "1"]] : acc), []));
@@ -29,7 +29,7 @@ await page.signIn(USER);
 console.log("form tutorials quieted:", await page.quietTours());
 
 // ── Helpers that work inside the form's frame ───────────────────────────────
-const q = JSON.stringify;
+const q = lit;
 /** Set a native <select> (by aria-label, or the first one under a label starting with it) to the option whose words include `option` (or its first real option). */
 const pick = (label, option = "") =>
   page.frameEval(`(() => {
