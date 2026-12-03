@@ -34,10 +34,17 @@ export interface ButtonProps
   extends ButtonHTMLAttributes<HTMLButtonElement>,
     VariantProps<typeof buttonVariants> {}
 
+// A height the caller set for phones and iPads too (`min-h-14`, `touch:min-h-[60px]`, `tablet:min-h-16`).
+// The size's own `touch:min-h-*` is a stronger selector than a plain class, so it would win and shrink a
+// taller button back to 44/48px; when the caller sets one, the caller's height is the one that counts.
+const OWN_TOUCH_HEIGHT = /(?:^|\s)(?:(?:touch|tablet|phone):)?!?min-h-/;
+
 export const Button = forwardRef<HTMLButtonElement, ButtonProps>(
-  ({ className, variant, size, ...props }, ref) => (
-    <button ref={ref} className={cn(buttonVariants({ variant, size }), className)} {...props} />
-  )
+  ({ className, variant, size, ...props }, ref) => {
+    let base = buttonVariants({ variant, size });
+    if (className && OWN_TOUCH_HEIGHT.test(className)) base = base.replace(/(?:^|\s)touch:min-h-1[12](?=\s|$)/, "");
+    return <button ref={ref} className={cn(base, className)} {...props} />;
+  }
 );
 Button.displayName = "Button";
 

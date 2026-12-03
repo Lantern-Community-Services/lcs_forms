@@ -148,7 +148,16 @@ export function FormRenderer({
   const visible = useMemo(() => visibleFieldIds(doc, computed, { includeAdminOnly: adminView }), [doc, computed, adminView]);
   // Signatures signed after filing aren't filled in here, but those the answers call for show where they go.
   const signedLater = useMemo(() => (signOffFieldIds(doc).size ? visibleFieldIds(doc, computed, { includeAdminOnly: adminView, includeSignOff: true }) : null), [doc, computed, adminView]);
-  const pages = useMemo(() => pagesOf(doc).filter((p) => !p.pageField || visible.has(p.pageField.id)), [doc, visible]);
+  // A page whose questions the answers have all hidden (and that has no words of its own) is skipped,
+  // rather than shown as an empty step to click Next through.
+  const pages = useMemo(() => {
+    const all = pagesOf(doc).filter((p) => !p.pageField || visible.has(p.pageField.id));
+    const shows = (p: (typeof all)[number]) =>
+      Boolean(p.pageField?.content) ||
+      p.fields.some((f) => (visible.has(f.id) && f.type !== "hidden" && (f.type !== "section" || Boolean(f.content))) || (f.signOff && signedLater?.has(f.id)));
+    const kept = all.filter((p, i) => (i === 0 && doc.settings.requireSite) || shows(p));
+    return kept.length ? kept : all.slice(0, 1);
+  }, [doc, visible, signedLater]);
   const current = pages[Math.min(page, pages.length - 1)] ?? pages[0];
   const last = page >= pages.length - 1;
 
@@ -329,8 +338,9 @@ export function FormRenderer({
       <div className="grid grid-cols-12 gap-x-4 gap-y-5">
         {current.fields.map((f) =>
           visible.has(f.id) && f.type !== "hidden" ? (
-            <div key={f.id} className={cn(widthClass(f), f.cssClass)} data-field={f.id}>
+            <div key={f.id} className={cn(widthClass(f), paired(f) && PAIRED, f.cssClass)} data-field={f.id}>
               <FieldView
+                paired={paired(f)}
                 field={f}
                 value={computed[f.id]}
                 values={computed}
@@ -347,7 +357,7 @@ export function FormRenderer({
               />
             </div>
           ) : f.signOff && signedLater?.has(f.id) ? (
-            <div key={f.id} className={cn(widthClass(f), f.cssClass)} data-field={f.id}>
+            <div key={f.id} className={cn(widthClass(f), paired(f) && "md:row-span-2", f.cssClass)} data-field={f.id}>
               <SignOffSlot field={f} doc={doc} value={computed[f.id]} editing={mode === "edit"} />
             </div>
           ) : null
@@ -402,11 +412,21 @@ function hash(s: string) {
 }
 
 function widthClass(f: Field) {
-  if (f.type === "section" || f.type === "html" || f.type === "repeater" || f.type === "likert") return "col-span-12";
-  if (f.width === "half") return "col-span-12 md:col-span-6";
-  if (f.width === "third") return "col-span-12 md:col-span-4";
-  return "col-span-12";
+  if (!paired(f)) return "col-span-12";
+  return f.width === "half" ? "col-span-12 md:col-span-6" : "col-span-12 md:col-span-4";
 }
+
+/** A half or third field: beside its neighbours from md up. */
+function paired(f: Field) {
+  return (f.width === "half" || f.width === "third") && !["section", "html", "repeater", "likert"].includes(f.type);
+}
+/**
+ * A paired field's label and answer take two rows of the form's grid, shared with the fields beside it
+ * (a subgrid), so the answers line up even when one label wraps to more lines than its neighbour's.
+ * The rows' own gap is 0: the label's margin is the space above its answer. A browser without subgrid
+ * stacks the two as before.
+ */
+const PAIRED = "md:row-span-2 md:grid md:grid-rows-subgrid md:gap-y-0";
 
 function SitePickerRow({ value, onChange, error, slug }: { value: string | null; onChange: (v: string | null, auto?: boolean) => void; error?: string; slug?: string }) {
   const { data: sites } = useSites(false, true, slug);
@@ -450,15 +470,23 @@ interface FieldProps {
   onCodeValidity?: (message: string | null) => void;
 }
 
+/** A description with markup (Gravity Forms imports carry links and lists in them) is drawn as HTML, like a content block. */
+const HAS_MARKUP = /<\/?[a-z][^>]*>/i;
+function Description({ text, className, ctx }: { text: string; className: string; ctx: { values: Values; doc: FormDoc; user: RendererUser | null } }) {
+  if (!HAS_MARKUP.test(text)) return <p className={className}>{text}</p>;
+  return <div className={cn("prose-form", className)} dangerouslySetInnerHTML={{ __html: renderTemplate(text, { ...ctx, html: true }) }} />;
+}
+
 /** Label + control + help + error for one field. */
-export function FieldView(props: FieldProps) {
-  const { field: f, error } = props;
+export function FieldView(props: FieldProps & { paired?: boolean }) {
+  const { field: f, error, paired: inPair } = props;
+  const ctx = { values: props.values, doc: props.doc, user: props.user };
   if (f.type === "section") {
     return (
       <div className="border-b border-hairline pb-2 pt-3">
         {/* A section heading directly under the page's h1: no level skipped for screen readers. */}
         <h2 className="font-heading text-lead font-extrabold text-ink">{f.label}</h2>
-        {f.description && <p className="mt-0.5 text-label text-muted">{f.description}</p>}
+        {f.description && <Description text={f.description} className="mt-0.5 text-label text-muted" ctx={ctx} />}
         {f.content && <div className="prose-form mt-1 text-body text-ink" dangerouslySetInnerHTML={{ __html: renderTemplate(f.content, { values: props.values, doc: props.doc, user: props.user, html: true }) }} />}
       </div>
     );
@@ -468,12 +496,18 @@ export function FieldView(props: FieldProps) {
   }
   const inputId = `f_${f.id}`;
   const labelled = !["consent"].includes(f.type);
+  // Two parts: what's asked (label, help) and the answer (control, error). Beside other fields
+  // (`paired`) they sit in the two rows the cell shares with its neighbours.
   return (
-    <div data-field-error={error ? true : undefined}>
-      {labelled && <FieldLabel label={f.label} required={f.required && f.type !== "calculation"} htmlFor={inputId} />}
-      {f.description && f.type !== "consent" && <p className="-mt-0.5 mb-2 text-label text-muted">{f.description}</p>}
-      <FieldControl {...props} inputId={inputId} />
-      {error && <FieldError message={error} />}
+    <div data-field-error={error ? true : undefined} className={cn(inPair && PAIRED)}>
+      <div>
+        {labelled && <FieldLabel label={f.label} required={f.required && f.type !== "calculation"} htmlFor={inputId} />}
+        {f.description && f.type !== "consent" && <Description text={f.description} className="-mt-0.5 mb-2 text-label text-muted" ctx={ctx} />}
+      </div>
+      <div className="min-w-0">
+        <FieldControl {...props} inputId={inputId} />
+        {error && <FieldError message={error} />}
+      </div>
     </div>
   );
 }
@@ -545,14 +579,14 @@ function FieldControl(props: FieldProps & { inputId: string }) {
       return (
         <div className="flex items-center gap-2">
           {f.prefix && <span className="text-body font-semibold text-muted">{f.prefix}</span>}
-          <Input id={inputId} type="number" inputMode="decimal" value={text} min={f.min} max={f.max} step={f.step ?? "any"} placeholder={f.placeholder} onChange={(e) => onChange(e.target.value === "" ? "" : Number(e.target.value))} disabled={disabled} className={cn("min-h-[44px] max-w-[220px] md:min-h-9", invalid)} />
+          <Input id={inputId} type="number" inputMode="decimal" value={text} min={f.min} max={f.max} step={f.step ?? "any"} placeholder={f.placeholder} onChange={(e) => onChange(e.target.value === "" ? "" : Number(e.target.value))} disabled={disabled} className={cn("min-h-[44px] md:min-h-9", !paired(f) && "max-w-[220px]", invalid)} />
           {f.suffix && <span className="text-body text-muted">{f.suffix}</span>}
         </div>
       );
     case "date":
-      return <Input id={inputId} type="date" value={text} min={resolveDate(f.minDate)} max={resolveDate(f.maxDate)} onChange={(e) => onChange(e.target.value)} disabled={disabled} className={cn("min-h-[44px] max-w-[220px] md:min-h-9", invalid)} />;
+      return <Input id={inputId} type="date" value={text} min={resolveDate(f.minDate)} max={resolveDate(f.maxDate)} onChange={(e) => onChange(e.target.value)} disabled={disabled} className={cn("min-h-[44px] md:min-h-9", !paired(f) && "max-w-[220px]", invalid)} />;
     case "time":
-      return <Input id={inputId} type="time" value={text} onChange={(e) => onChange(e.target.value)} disabled={disabled} className={cn("min-h-[44px] max-w-[180px] md:min-h-9", invalid)} />;
+      return <Input id={inputId} type="time" value={text} onChange={(e) => onChange(e.target.value)} disabled={disabled} className={cn("min-h-[44px] md:min-h-9", !paired(f) && "max-w-[180px]", invalid)} />;
     case "select":
       return <Select id={inputId} value={text} onChange={(e) => onChange(e.target.value)} disabled={disabled} placeholder={f.placeholder ?? "Choose…"} options={(f.choices ?? []).map((c) => ({ value: c.value, label: c.label }))} className={cn("min-h-[44px] md:min-h-9", invalid)} />;
     case "multiselect":
@@ -660,7 +694,11 @@ function ChoiceList({ field: f, value, onChange, disabled }: { field: Field; val
   const known = new Set((f.choices ?? []).map((c) => c.value));
   const other = picked.find((v) => !known.has(v));
   const [otherOn, setOtherOn] = useState(other !== undefined);
-  const cols = f.columns === 3 ? "sm:grid-cols-3" : f.columns === 2 ? "sm:grid-cols-2" : "";
+  // Short answers in columns (Yes / No, Yes / No / N/A) stay side by side on a phone too; stacked they
+  // made a checklist form twice as long. Longer ones stack until there's room.
+  const choices = f.choices ?? [];
+  const short = choices.length > 1 && choices.every((c) => c.label.length <= (f.columns === 3 ? 8 : 14));
+  const cols = f.columns === 3 ? (short ? "grid-cols-3" : "sm:grid-cols-3") : f.columns === 2 ? (short ? "grid-cols-2" : "sm:grid-cols-2") : "";
   const toggle = (v: string) => {
     if (!multi) return onChange(picked[0] === v ? "" : v);
     const on = picked.includes(v);
@@ -719,7 +757,11 @@ function MultiSelect({ field: f, value, onChange, disabled }: { field: Field; va
           {value.map((v) => (
             <span key={v} className="inline-flex items-center gap-1 rounded-pill bg-navsel px-2.5 py-1 text-label font-semibold text-ink">
               {label(v)}
-              {!disabled && <button type="button" aria-label={`Remove ${label(v)}`} onClick={() => onChange(value.filter((x) => x !== v))}><X className="h-3 w-3" /></button>}
+              {!disabled && (
+                <button type="button" aria-label={`Remove ${label(v)}`} onClick={() => onChange(value.filter((x) => x !== v))} className="-my-1 -mr-1.5 grid h-7 w-7 place-items-center rounded-input text-muted hover:bg-rowhover hover:text-ink touch:-my-2 touch:h-9 touch:w-9">
+                  <X className="h-3.5 w-3.5" />
+                </button>
+              )}
             </span>
           ))}
         </div>
@@ -727,7 +769,7 @@ function MultiSelect({ field: f, value, onChange, disabled }: { field: Field; va
       {choices.length > 8 && (
         <div className="relative border-b border-hairline">
           <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted" />
-          <input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Search…" className="w-full bg-transparent py-2 pl-9 pr-3 text-body text-ink outline-none" />
+          <input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Search…" aria-label="Search the choices" className="min-h-10 w-full bg-transparent py-2 pl-9 pr-3 text-body text-ink outline-none touch:min-h-11" />
         </div>
       )}
       {/* Finger-sized rows on a phone or iPad; the box ends part-way through a row, which is what says it scrolls. */}
@@ -805,19 +847,19 @@ function Repeater(props: FieldProps) {
         const computedRow = applyCalculations({ fields: subs }, row);
         return (
           <div key={i} className="rounded-card border border-hairline bg-subtle/50 p-3">
-            <div className="mb-2 flex items-center justify-between">
-              <span className="text-micro font-bold uppercase tracking-[0.04em] text-muted">#{i + 1}</span>
+            {(rows.length > 1 || (!disabled && rows.length > min)) && <div className="-mt-1 mb-2 flex min-h-9 items-center justify-between touch:min-h-11">
+              <span className="text-caption font-semibold text-muted">{rows.length > 1 ? `${i + 1} of ${rows.length}` : ""}</span>
               {!disabled && rows.length > min && (
-                <button type="button" onClick={() => onChange(rows.filter((_, j) => j !== i))} className="rounded p-1 text-muted hover:bg-rowhover hover:text-status-redText" aria-label={`Remove row ${i + 1}`}>
+                <button type="button" onClick={() => onChange(rows.filter((_, j) => j !== i))} className="-mr-1.5 grid h-9 w-9 place-items-center rounded-input text-muted hover:bg-rowhover hover:text-status-redText touch:h-11 touch:w-11" aria-label={`Remove row ${i + 1}`} title="Remove">
                   <Trash2 className="h-4 w-4" />
                 </button>
               )}
-            </div>
+            </div>}
             <div className="grid grid-cols-12 gap-3">
               {subs.map((sf) =>
                 vis.has(sf.id) && sf.type !== "hidden" ? (
-                  <div key={sf.id} className={widthClass(sf)}>
-                    <FieldView {...props} field={sf} value={computedRow[sf.id]} values={computedRow} error={errors[`${f.id}.${i}.${sf.id}`]} onChange={(v) => setRow(i, sf.id, v)} />
+                  <div key={sf.id} className={cn(widthClass(sf), paired(sf) && PAIRED)}>
+                    <FieldView {...props} paired={paired(sf)} field={sf} value={computedRow[sf.id]} values={computedRow} error={errors[`${f.id}.${i}.${sf.id}`]} onChange={(v) => setRow(i, sf.id, v)} />
                   </div>
                 ) : null
               )}
@@ -890,7 +932,7 @@ function FileInput({ field: f, value, onChange, disabled, slug, keepOffline }: {
               )}
               <span className="text-micro text-muted">{formatBytes(file.size)}</span>
               {!disabled && (
-                <button type="button" onClick={() => onChange(value.filter((x) => x.id !== file.id))} className="rounded p-1 text-muted hover:text-status-redText" aria-label={`Remove ${file.name}`}>
+                <button type="button" onClick={() => onChange(value.filter((x) => x.id !== file.id))} className="-my-1.5 -mr-2 grid h-8 w-8 shrink-0 place-items-center rounded-input text-muted hover:bg-rowhover hover:text-status-redText touch:h-11 touch:w-11" aria-label={`Remove ${file.name}`}>
                   <X className="h-4 w-4" />
                 </button>
               )}
@@ -1025,13 +1067,14 @@ function ResidentPicker({ siteCode, highAcuityOnly, value, onChange, disabled, n
   const { data, isLoading } = useTenants(siteCode ?? undefined, "active", Boolean(siteCode) && open && !disabled);
   if (value?.id && !open) {
     return (
-      <div className="flex min-h-[44px] items-center gap-2 rounded-input border border-navy bg-navsel px-3 py-2 text-body text-ink">
+      <div className="flex min-h-[44px] items-center gap-2 rounded-input border border-navy bg-navsel px-3 py-1.5 text-body text-ink md:min-h-9 touch:min-h-11">
         <span className="min-w-0 flex-1 truncate font-semibold">{value.name}{value.unit ? <span className="font-normal text-muted"> · {value.unit}</span> : null}</span>
         {!disabled && <button type="button" onClick={() => { setOpen(true); setShowList(true); onChange(undefined); }} className="text-label font-semibold text-accent">Change</button>}
       </div>
     );
   }
-  if (!siteCode) return <p className="rounded-input border border-dashed border-strongline px-3 py-2.5 text-label text-muted">{needsSite}</p>;
+  // One height with the site box above it: 36px on a computer, 44px on a phone or iPad.
+  if (!siteCode) return <p className="flex min-h-[44px] items-center rounded-input border border-dashed border-strongline px-3 py-1.5 text-label text-muted md:min-h-9 touch:min-h-11">{needsSite}</p>;
   const needle = q.trim().toLowerCase();
   const people = (data?.items ?? []).filter((t) => t.movedIn !== false).filter((t) => !highAcuityOnly || t.highAcuity).filter((t) => !needle || t.displayName.toLowerCase().includes(needle) || `${t.firstName} ${t.lastName}`.toLowerCase().includes(needle) || (t.unit ?? "").toLowerCase().includes(needle) || (t.formerNames ?? []).some((n) => n.toLowerCase().includes(needle)));
   return (
@@ -1049,7 +1092,7 @@ function ResidentPicker({ siteCode, highAcuityOnly, value, onChange, disabled, n
           autoFocus={showList}
           role="combobox"
           aria-expanded={showList}
-          className="min-h-[44px] w-full bg-transparent py-2.5 pl-9 pr-9 text-body text-ink outline-none"
+          className="min-h-[42px] w-full bg-transparent py-1.5 pl-9 pr-9 text-body text-ink outline-none md:min-h-[34px] touch:min-h-[42px]"
         />
         <ChevronDown className={cn("pointer-events-none absolute right-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted transition-transform", showList && "rotate-180")} />
       </div>

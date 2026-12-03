@@ -88,8 +88,10 @@ export function DateRangeBar({ from, to, preset, onChange, className }: {
 }) {
   const today = todayKey();
   return (
-    <div className={cn("flex flex-col gap-2", className)}>
-      <div className="chiprow -mx-4 flex gap-1.5 px-4 md:mx-0 md:flex-wrap md:px-0" role="group" aria-label="Date range">
+    <div className={cn("flex min-w-0 flex-col gap-2", className)}>
+      {/* The six presets wrap onto a second line on a phone: as a sideways scroller that ran to the
+          screen's edge, a code form's card cut it off at "Last mon…" with nothing to say there was more. */}
+      <div className="flex flex-wrap gap-1.5" role="group" aria-label="Date range">
         {PRESETS.map((p) => (
           <button
             key={p.key}
