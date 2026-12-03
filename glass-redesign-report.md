@@ -17,7 +17,8 @@ Worth opening first: Home, Roster, a resident, All forms, Calendar, a basic form
 
 **The look, everywhere.** Glass is now the site's only design. It is built into the site's own colours, type and shapes, so every screen and every form takes it without being styled one by one.
 
-- A soft colour field (sky, teal, green and navy pools) behind everything; a deep navy field in dark mode.
+- A soft colour field (sky, teal, green and navy pools) behind everything in light mode.
+- Dark mode is a true dark (reworked 2026-12-03): a neutral graphite page (#0c0d0f) with no navy cast and only one faint glow in the top corner; cards, sidebar and popups are solid and step lighter as they rise (page, sidebar, card #18191c, popups #1f2024); edges are faint white lines; primary buttons are a steel blue (#3d6a9a) between the brand navy and sky; links the brand sky. Each theme keeps the same page and brings its button colour, link colour and a tint on selected rows. Text contrast at computer size: no dark-mode text under WCAG AA.
 - On a computer, a floating see-through sidebar. On an iPad or phone, a floating glass dock.
 - Cards are part-clear panels with a lit edge. Page headers, toolbars and footers sit on the field: no solid white bands.
 - Tabs and filters are a clear track with the current one as a white lit tile: section tabs (Roster, Caseload), a form's tabs, the form builder and code editor, and rows that switch a view (Notifications, People, Dev log).

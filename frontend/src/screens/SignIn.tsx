@@ -28,7 +28,7 @@ import { useAuthConfig } from "@/lib/queries";
 
 /** Lantern brand navy — pinned, not the themeable `--c-brand` token. */
 const BRAND_NAVY =
-  "bg-[#2c3453] hover:bg-[#232945] active:bg-[#1a2038] focus-visible:outline-[#2c3453] dark:bg-[#5c68a0] dark:hover:bg-[#6975ad] dark:active:bg-[#525e96] dark:focus-visible:outline-[#aab6ea]";
+  "bg-[#2c3453] hover:bg-[#232945] active:bg-[#1a2038] focus-visible:outline-[#2c3453] dark:bg-[#3d6a9a] dark:hover:bg-[#4777a8] dark:active:bg-[#365f8b] dark:focus-visible:outline-[#78b8d4]";
 
 /** Where "stay signed in on this phone" is remembered between visits. */
 const STAY_SIGNED_IN_KEY = "ln.staySignedIn";
@@ -212,10 +212,10 @@ export function SignInPage() {
             <span
               aria-hidden="true"
               className={`flex h-[22px] w-[22px] flex-none items-center justify-center rounded-[4px] transition-colors peer-focus-visible:outline peer-focus-visible:outline-2 peer-focus-visible:outline-offset-2 peer-focus-visible:outline-[#2c3453] ${
-                staySignedIn ? "bg-[#2c3453] dark:bg-[#bccfff]" : "border border-strongline"
+                staySignedIn ? "bg-[#2c3453] dark:bg-[#78b8d4]" : "border border-strongline"
               }`}
             >
-              {staySignedIn && <Check className="h-3.5 w-3.5 text-white dark:text-[#232a3a]" strokeWidth={3.2} />}
+              {staySignedIn && <Check className="h-3.5 w-3.5 text-white dark:text-[#0c0d0f]" strokeWidth={3.2} />}
             </span>
             <span className="text-body text-ink">
               Stay signed in on this phone <span className="text-muted">· unlock with Face ID</span>
@@ -227,7 +227,7 @@ export function SignInPage() {
             type="button"
             onClick={() => void start(true)}
             disabled={redirecting}
-            className="mt-2.5 min-h-[44px] w-full text-center text-body font-semibold text-[#2c3453] hover:underline disabled:opacity-50 dark:text-[#bccfff] md:mt-3 md:min-h-0 md:text-label"
+            className="mt-2.5 min-h-[44px] w-full text-center text-body font-semibold text-[#2c3453] hover:underline disabled:opacity-50 dark:text-[#78b8d4] md:mt-3 md:min-h-0 md:text-label"
           >
             Use a different account
           </button>

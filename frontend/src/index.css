@@ -40,6 +40,7 @@
   --c-appbg: 237 242 246;      /* the page under the colour field */
   --c-surface: 255 255 255;
   --c-sidebar: 255 255 255;    /* the see-through sidebar and dock are this, part clear */
+  --c-raised: 255 255 255;     /* what floats: dialogs, sheets, menus, popups (a step lighter in dark) */
   --c-ink: 30 35 54;
   /* Secondary text: 4.5:1 or better on a card, and on the strongest part of the colour field. */
   --c-muted: 72 84 104;
@@ -176,75 +177,76 @@ html[data-device="phone"] {
   --r-card: 12px;
 }
 
+/* Dark mode: a true dark. Neutral graphite with no navy cast and no coloured
+   haze: each layer that rises is a step lighter (page → sidebar → card →
+   popup), edges are faint white lines, and colour is kept for what means
+   something (buttons, links, statuses). Contrast notes are against the card. */
 .dark {
-  /* Brand fills (primary buttons, switches) lifted so they stand 3:1 off the
-     dark page and still carry white text at 5:1. */
-  --c-brand: 92 104 160;
-  --c-brand-600: 82 94 148;
-  --c-brand-700: 72 84 136;
-  --c-fieldline: 104 116 142;
+  /* Brand fills (primary buttons, switches): a steel blue between the brand
+     navy and sky. White on it 5.6:1; it stands 3.4:1 off the page. */
+  --c-brand: 61 106 154;
+  --c-brand-600: 54 95 139;
+  --c-brand-700: 47 84 124;
+  --c-fieldline: 100 103 112;  /* 3:1 against a card */
   --st-green-fill: 46 112 60;  --st-red-fill: 178 64 50;     --st-amber-fill: 150 98 20;
 
-  --c-appbg: 10 14 22;
-  --c-surface: 22 28 42;
-  --c-sidebar: 20 26 40;
-  --c-ink: 236 240 247;
-  --c-muted: 178 187 204;   /* grey words hold 4.5:1 on the field's brightest pool as well as on a card */
-  --c-hairline: 40 48 66;
-  --c-divider: 46 55 75;
-  --c-rowhover: 30 37 54;
-  --c-navsel: 40 54 80;
+  --c-appbg: 12 13 15;      /* #0c0d0f */
+  --c-sidebar: 21 22 25;
+  --c-surface: 24 25 28;    /* #18191c */
+  --c-raised: 31 32 36;     /* dialogs, menus, popups */
+  --c-ink: 233 235 239;     /* not pure white: no glare on the near-black */
+  --c-muted: 152 157 167;   /* 6.4:1 on a card, 5.5:1 on the darkest grey tile */
+  --c-hairline: 40 41 46;
+  --c-divider: 46 47 53;
+  --c-rowhover: 31 32 36;
+  --c-navsel: 34 44 53;     /* a selected chip or row: the card with a breath of the brand sky */
 
-  --c-subtle: 28 35 51;
-  --c-subtle2: 34 42 60;
-  --c-strongline: 66 78 104;
+  --c-subtle: 30 31 35;
+  --c-subtle2: 37 38 43;
+  --c-strongline: 72 74 81;
 
-  --c-accent: 132 198 222;
+  --c-accent: 120 184 212;  /* links: the brand sky, 8:1 on a card */
 
-  /* The same four pools, deeper: strong enough that the field reads as lit navy
-     (not flat black) all the way down the page, with the cards clear enough to show it. */
+  /* The field is all but gone: one faint glow of the theme's colour in the
+     top corner, so the page is not dead flat. No pools down the page. */
   --field:
-    radial-gradient(1100px 700px at 0% 0%, rgb(var(--field-b) / 0.44), transparent 62%),
-    radial-gradient(900px 700px at 100% 10%, rgb(var(--field-a) / 0.24), transparent 62%),
-    radial-gradient(1000px 800px at 30% 108%, rgb(var(--field-c) / 0.2), transparent 62%),
-    radial-gradient(900px 700px at 92% 92%, rgb(86 100 168 / 0.36), transparent 62%),
-    radial-gradient(1200px 900px at 55% 50%, rgb(var(--field-b) / 0.1), transparent 70%);
-  --field-1:
-    radial-gradient(1100px 700px at 9vw 9vh, rgb(var(--field-b) / 0.44), transparent 62%),
-    radial-gradient(1000px 800px at 39vw 117vh, rgb(var(--field-c) / 0.2), transparent 62%),
-    radial-gradient(1200px 900px at 64vw 59vh, rgb(var(--field-b) / 0.1), transparent 70%);
-  --field-2:
-    radial-gradient(900px 700px at 109vw 19vh, rgb(var(--field-a) / 0.24), transparent 62%),
-    radial-gradient(900px 700px at 101vw 101vh, rgb(86 100 168 / 0.36), transparent 62%);
+    radial-gradient(1100px 700px at 0% 0%, rgb(var(--field-b) / 0.09), transparent 65%),
+    radial-gradient(900px 600px at 100% 0%, rgb(var(--field-a) / 0.04), transparent 65%);
+  --field-1: radial-gradient(1100px 700px at 9vw 9vh, rgb(var(--field-b) / 0.09), transparent 65%);
+  --field-2: radial-gradient(900px 600px at 109vw 9vh, rgb(var(--field-a) / 0.04), transparent 65%);
 
-  --glass-chrome: 0.56;
-  --glass-card: 0.62;
-  --glass-sheet: 0.9;
-  --glass-edge: 255 255 255 / 0.13;
-  --glass-lit: inset 0 1px 0 rgb(255 255 255 / 0.13);
-  --glass-sel: 140 160 205 / 0.24;
-  --glass-hover: 255 255 255 / 0.06;
-  --glass-field: 14 19 30 / 0.55;
-  --scrim: 0 0 0 / 0.55;
+  /* Surfaces are solid (on a near-black page see-through only muddies them);
+     the sidebar, dock and popups keep a little clearness for the blur over
+     scrolling content. */
+  --glass-chrome: 0.86;
+  --glass-card: 1;
+  --glass-sheet: 0.97;
+  --glass-edge: 255 255 255 / 0.075;
+  --glass-lit: inset 0 1px 0 rgb(255 255 255 / 0.04);
+  --glass-sel: 255 255 255 / 0.085;
+  --glass-hover: 255 255 255 / 0.045;
+  --glass-field: 12 13 15 / 0.55;   /* inputs: a shade under the card, so a field reads as set in */
+  --scrim: 0 0 0 / 0.62;
 
-  --sh-card: var(--glass-lit), 0 1px 2px rgb(0 0 0 / 0.3), 0 8px 24px rgb(0 0 0 / 0.28);
-  --sh-panel: var(--glass-lit), 0 16px 44px rgb(0 0 0 / 0.5);
-  --sh-modal: var(--glass-lit), 0 30px 80px rgb(0 0 0 / 0.6);
-  --sh-chrome: var(--glass-lit), 0 12px 40px rgb(0 0 0 / 0.4);
-  --sh-raised: 0 1px 2px rgb(0 0 0 / 0.3), 0 4px 12px rgb(0 0 0 / 0.25);
+  /* Shadows barely show on near-black: height comes from the lighter surface and its edge. */
+  --sh-card: var(--glass-lit), 0 1px 2px rgb(0 0 0 / 0.35);
+  --sh-panel: var(--glass-lit), 0 12px 32px rgb(0 0 0 / 0.55);
+  --sh-modal: var(--glass-lit), 0 24px 64px rgb(0 0 0 / 0.65);
+  --sh-chrome: var(--glass-lit), 0 8px 28px rgb(0 0 0 / 0.45);
+  --sh-raised: 0 1px 2px rgb(0 0 0 / 0.4);
 
   /* Muted, low-luminance status fills so nothing glares; text lightened per hue. */
-  --st-amber-bg: 58 47 22;    --st-amber-text: 232 192 121; --st-amber-dot: 217 147 39;
-  --st-blue-bg: 26 44 62;     --st-blue-text: 160 205 226;  --st-blue-dot: 90 150 189;
-  --st-violet-bg: 42 37 69;   --st-violet-text: 195 182 232; --st-violet-dot: 146 128 200;
-  --st-green-bg: 30 48 26;    --st-green-text: 176 210 122; --st-green-dot: 132 170 78;
-  --st-red-bg: 58 32 28;      --st-red-text: 232 155 143;   --st-red-dot: 217 112 94;
-  --st-neutral-bg: 40 48 68;  --st-neutral-text: 172 181 198;
+  --st-amber-bg: 54 43 22;    --st-amber-text: 232 192 121; --st-amber-dot: 217 147 39;
+  --st-blue-bg: 25 41 56;     --st-blue-text: 160 205 226;  --st-blue-dot: 90 150 189;
+  --st-violet-bg: 40 36 62;   --st-violet-text: 195 182 232; --st-violet-dot: 146 128 200;
+  --st-green-bg: 30 45 27;    --st-green-text: 176 210 122; --st-green-dot: 132 170 78;
+  --st-red-bg: 56 31 28;      --st-red-text: 236 160 148;   --st-red-dot: 217 112 94;
+  --st-neutral-bg: 38 39 44;  --st-neutral-text: 172 176 186;
 
-  --c-teal: 107 170 196;  --c-teal-tint: 22 44 54;  --c-teal-tintborder: 44 84 100;
+  --c-teal: 107 170 196;  --c-teal-tint: 22 40 48;  --c-teal-tintborder: 42 78 92;
 
-  --c-aibanner-bg: 46 42 26;  --c-aibanner-border: 74 67 38;  --c-aibanner-text: 221 201 138;
-  --c-aging-bg: 51 38 28;     --c-aging-border: 122 74 42;    --c-aging-text: 217 154 106;
+  --c-aibanner-bg: 44 40 25;  --c-aibanner-border: 72 65 38;  --c-aibanner-text: 221 201 138;
+  --c-aging-bg: 50 37 28;     --c-aging-border: 122 74 42;    --c-aging-text: 217 154 106;
 
   /* Chart tokens — dark steps, validated against the dark surface (#171d2b).
      Note these are NOT lighter than their light-mode counterparts: the dark
@@ -261,8 +263,8 @@ html[data-device="phone"] {
   --chart-seq-4: #4a93cc;
   --chart-seq-5: #6fb2e0;
 
-  --chart-grid: 42 51 70;
-  --chart-empty: 26 32 47;
+  --chart-grid: 44 46 52;
+  --chart-empty: 30 31 35;
 }
 
 /* Headings: the brand's Montserrat at 600, wherever they are (and whatever weight class they carry). */
@@ -292,22 +294,23 @@ html:not(.dark)[data-theme="forest"] {
   --field-a: 150 206 160; --field-b: 22 120 70; --field-c: 206 214 120; --field-d: 14 62 32;
 }
 
-/* Dark mode is a separate switch, so each theme also has a dark version: the
-   colour field takes the theme's colours, deep, and the accent is lightened to
-   read on dark. Lantern's dark version is .dark itself. */
+/* Dark mode is a separate switch, so each theme also has a dark version. The
+   page stays the same neutral graphite in every theme; a theme brings its
+   button colour, a lightened link colour, a tint on selected rows and the
+   faint glow in the corner. Lantern's dark version is .dark itself. */
 html.dark[data-theme="ocean"] {
   --c-brand: 20 128 158; --c-brand-600: 16 110 138; --c-brand-700: 12 94 118;
-  --c-navsel: 18 56 66; --c-rowhover: 22 38 46; --c-accent: 125 206 228;
+  --c-navsel: 24 47 54; --c-accent: 125 206 228;
   --field-a: 94 196 222; --field-b: 14 116 144; --field-c: 120 206 196; --field-d: 12 74 110;
 }
 html.dark[data-theme="plum"] {
   --c-brand: 150 66 158; --c-brand-600: 128 56 135; --c-brand-700: 106 46 112;
-  --c-navsel: 58 34 64; --c-rowhover: 36 28 44; --c-accent: 220 176 226;
+  --c-navsel: 46 34 50; --c-accent: 220 176 226;
   --field-a: 205 160 224; --field-b: 150 70 160; --field-c: 244 178 196; --field-d: 68 25 72;
 }
 html.dark[data-theme="forest"] {
   --c-brand: 30 128 68; --c-brand-600: 26 110 58; --c-brand-700: 22 92 48;
-  --c-navsel: 24 56 36; --c-rowhover: 24 38 30; --c-accent: 140 210 160;
+  --c-navsel: 28 45 34; --c-accent: 140 210 160;
   --field-a: 150 206 160; --field-b: 22 120 70; --field-c: 206 214 120; --field-d: 14 62 32;
 }
 
