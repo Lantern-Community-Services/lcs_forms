@@ -247,6 +247,83 @@ html[data-bp] .p-\[3px\].rounded-input.border.bg-surface > button > .bg-white\/2
   color: rgb(var(--st-amber-text));
 }
 
+/* The library's two-way switch (A resident / Someone on staff; Petty Cash's
+   Funds / Signing / Codes): its chosen tile was the card colour on a grey
+   track, which in dark is darker than the track and reads as pressed in. */
+html[data-bp] .grid.grid-flow-col.rounded-card.border.bg-subtle.p-1 {
+  border-color: transparent;
+  border-radius: calc(var(--r-input) + 4px);
+  background-color: rgb(var(--glass-hover));
+  box-shadow: inset 0 0 0 1px rgb(var(--glass-edge)), inset 0 0 0 1px rgb(var(--c-ink) / 0.05);
+}
+html[data-bp] .grid.grid-flow-col.rounded-card.border.bg-subtle.p-1 > button[aria-pressed="true"] {
+  background-color: rgb(var(--glass-sel));
+  box-shadow: var(--sh-raised);
+}
+
+/* A code form's own foot bar that the page scrolls under (Cancel / Next, Save
+   funds, File assessment): the page dissolves into a blurred glass bar. No hard
+   top line, and nothing ghosting through a half-clear slab. One small bar is
+   cheap to blur, so this holds on a phone and an iPad too. */
+html[data-bp] .sticky.bottom-0.bg-surface.border-t:not(tr, th) {
+  padding-top: 18px;
+  border-top-color: transparent;
+  background-color: rgb(var(--c-surface) / 0.8);
+  -webkit-backdrop-filter: blur(14px) saturate(150%);
+  backdrop-filter: blur(14px) saturate(150%);
+  -webkit-mask-image: linear-gradient(to bottom, transparent, #000 14px);
+  mask-image: linear-gradient(to bottom, transparent, #000 14px);
+}
+/* On a phone a code form has the whole width, straight on the field: its bars
+   take the field's colour, and its header and foot bands are clear with a faint
+   rule (a pale band from edge to edge reads as a slab). */
+html[data-bp][data-device="phone"] .sticky.bottom-0.bg-surface.border-t:not(tr, th) { background-color: rgb(var(--c-appbg) / 0.8); }
+html[data-bp][data-device="phone"] .bg-surface:is(.border-t, .border-b):is(footer, header, .flex-none, .shrink-0):not(.sticky):not([class*="rounded"]):not(tr, th, td, thead) {
+  border-color: rgb(var(--c-ink) / 0.08);
+  background-color: transparent;
+}
+
+/* ── "There's more this way" ───────────────────────────────────────────────────
+   A tab track or a row of chips too long for the screen fades at the end that
+   has more, so a cut-off word ("Notifica") reads as "keep going", not a mistake.
+   The fade follows the scroll position; where nothing overflows there is no
+   scroll timeline and nothing fades. Browsers without scroll timelines show the
+   plain cut, as before. */
+@property --more-l { syntax: "<length>"; inherits: false; initial-value: 0px; }
+@property --more-r { syntax: "<length>"; inherits: false; initial-value: 0px; }
+@keyframes more-this-way {
+  0% { --more-l: 0px; --more-r: 30px; }
+  4%, 96% { --more-l: 30px; --more-r: 30px; }
+  100% { --more-l: 30px; --more-r: 0px; }
+}
+@supports (animation-timeline: scroll()) {
+  html :is(.glass-tabs, .chiprow),
+  html[data-bp] [role="tablist"],
+  html[data-bp] .overflow-x-auto:not(:has(> table)) {
+    animation: more-this-way linear both;
+    animation-timeline: scroll(self inline);
+    -webkit-mask-image: linear-gradient(to right, transparent, #000 var(--more-l), #000 calc(100% - var(--more-r)), transparent);
+    mask-image: linear-gradient(to right, transparent, #000 var(--more-l), #000 calc(100% - var(--more-r)), transparent);
+  }
+}
+/* A table wider than its card scrolls sideways: a soft shadow at the edge that
+   has more columns (it stays with the card; the pale covers ride with the table
+   and hide it at either end). Works everywhere, and costs nothing to scroll. */
+html .overflow-x-auto:has(> table) {
+  background:
+    linear-gradient(to right, rgb(var(--c-surface) / 0.9) 30%, rgb(var(--c-surface) / 0)) left center / 40px 100% no-repeat local,
+    linear-gradient(to left, rgb(var(--c-surface) / 0.9) 30%, rgb(var(--c-surface) / 0)) right center / 40px 100% no-repeat local,
+    radial-gradient(farthest-side at 0 50%, rgb(var(--c-ink) / 0.2), transparent) left center / 14px 100% no-repeat scroll,
+    radial-gradient(farthest-side at 100% 50%, rgb(var(--c-ink) / 0.2), transparent) right center / 14px 100% no-repeat scroll;
+}
+.dark .overflow-x-auto:has(> table) {
+  background:
+    linear-gradient(to right, rgb(var(--c-surface) / 0.9) 30%, rgb(var(--c-surface) / 0)) left center / 40px 100% no-repeat local,
+    linear-gradient(to left, rgb(var(--c-surface) / 0.9) 30%, rgb(var(--c-surface) / 0)) right center / 40px 100% no-repeat local,
+    radial-gradient(farthest-side at 0 50%, rgb(0 0 0 / 0.55), transparent) left center / 14px 100% no-repeat scroll,
+    radial-gradient(farthest-side at 100% 50%, rgb(0 0 0 / 0.55), transparent) right center / 14px 100% no-repeat scroll;
+}
+
 /* ── The page meets the dock ──────────────────────────────────────────────────
    On a phone or tablet the dock floats under the page. The page's last few
    pixels dissolve instead of ending in a hard line above it. */
@@ -449,6 +526,17 @@ html :is(.ui-btn-primary, .ui-btn-danger, .ui-btn-success):disabled {
   box-shadow: var(--tw-shadow);
 }
 
+/* In dark, grey on dark slate vanished (about 2.5:1): a clear tile with a visible rim and paler words. */
+html.dark :is(.ui-btn-primary, .ui-btn-danger, .ui-btn-success):disabled {
+  background-color: rgb(255 255 255 / 0.07);
+  color: rgb(var(--c-ink) / 0.66);
+  --tw-shadow: inset 0 0 0 1px rgb(255 255 255 / 0.22);
+  box-shadow: var(--tw-shadow);
+}
+
+/* A colour swatch (the email look's band and button colours) that is itself dark needs an edge in dark mode. */
+html.dark input[type="color"] { border-radius: 6px; box-shadow: 0 0 0 1px rgb(255 255 255 / 0.3); }
+
 /* ── Tick boxes and radio buttons ─────────────────────────────────────────────
    The browser's own are bright blue in light and a filled grey disc in dark.
    These are the app's: a clear box with a field edge, navy when ticked. */
@@ -617,8 +705,16 @@ html[data-device="phone"] .status-pill[data-placement="float"]:has(.status-pill-
   align-items: center;
 }
 @container (max-width: 250px) {
-  .status-slot .status-pill [data-w="long"] { display: none; }
-  .status-slot .status-pill [data-w="tiny"] { display: inline; }
+  .status-slot .status-pill:not(:has(.status-pill-quick)) [data-w="long"] { display: none; }
+  .status-slot .status-pill:not(:has(.status-pill-quick)) [data-w="tiny"] { display: inline; }
+  /* Viewing as someone is not a thing to say with an icon alone: it keeps its words and rides the dock's edge. */
+  html[data-device] .status-slot .status-pill:has(.status-pill-quick) {
+    position: absolute;
+    top: -21px;
+    left: 0;
+    max-width: calc(100vw - 24px);
+    min-height: 28px;
+  }
 }
 @container (max-width: 104px) {
   html[data-device] .status-slot .status-pill {

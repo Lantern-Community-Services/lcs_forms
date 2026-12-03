@@ -74,15 +74,16 @@ export function Dock({ device, launcherOpen, onToggleLauncher, onCloseLauncher }
   const inForms = (pathname === "/forms" || pathname.startsWith("/f/") || pathname.startsWith("/apps/")) && !(caseNav.board && lit(caseNav.to));
   const pinLit = pins.some((p) => isInternalForm(p.form.url) && lit(p.form.url));
 
-  const home = <DockLink key="home" tour="dock-home" to="/home" end label="Home" Icon={Home} active={!launcherOpen && pathname === "/home"} phone={phone} onClick={onCloseLauncher} />;
+  // With the launcher or the account menu open, that is the lit item: the page under it steps back.
+  const home = <DockLink key="home" tour="dock-home" to="/home" end label="Home" Icon={Home} active={!launcherOpen && !menuOpen && pathname === "/home"} phone={phone} onClick={onCloseLauncher} />;
   const rosterItem = roster && (
-    <DockLink key="roster" tour="dock-roster" to={ROSTER_URL} label="Roster" Icon={Contact} active={!launcherOpen && lit(ROSTER_URL)} count={reviewCount} phone={phone} onClick={onCloseLauncher} />
+    <DockLink key="roster" tour="dock-roster" to={ROSTER_URL} label="Roster" Icon={Contact} active={!launcherOpen && !menuOpen && lit(ROSTER_URL)} count={reviewCount} phone={phone} onClick={onCloseLauncher} />
   );
   const caseloadItem = caseload && (
-    <DockLink key="caseload" to={caseNav.to} label={caseNav.board ? "Cases" : "Caseload"} Icon={ClipboardList} active={!launcherOpen && lit(caseNav.to)} phone={phone} onClick={onCloseLauncher} />
+    <DockLink key="caseload" to={caseNav.to} label={caseNav.board ? "Cases" : "Caseload"} Icon={ClipboardList} active={!launcherOpen && !menuOpen && lit(caseNav.to)} phone={phone} onClick={onCloseLauncher} />
   );
   const calendarItem = calendar && (
-    <DockLink key="calendar" tour="dock-calendar" to="/calendar" label="Calendar" Icon={CalendarDays} active={!launcherOpen && pathname.startsWith("/calendar")} phone={phone} onClick={onCloseLauncher} />
+    <DockLink key="calendar" tour="dock-calendar" to="/calendar" label="Calendar" Icon={CalendarDays} active={!launcherOpen && !menuOpen && pathname.startsWith("/calendar")} phone={phone} onClick={onCloseLauncher} />
   );
   const all = (
     // In a form (or on Forms) "All forms" is where you are, unless that form has its own pin.
@@ -91,7 +92,7 @@ export function Dock({ device, launcherOpen, onToggleLauncher, onCloseLauncher }
   const account = (
     <DockAccount key="account" active={menuOpen || (!launcherOpen && (pathname === "/profile" || ["/notifications", "/help", "/admin"].some((p) => pathname.startsWith(p))))} open={menuOpen} phone={phone} onClick={() => { onCloseLauncher(); setMenuOpen((o) => !o); }} />
   );
-  const pinItems = pins.map((p) => <DockPin key={p.form.id} pin={p} active={!launcherOpen && isInternalForm(p.form.url) && lit(p.form.url)} phone={phone} onClick={onCloseLauncher} />);
+  const pinItems = pins.map((p) => <DockPin key={p.form.id} pin={p} active={!launcherOpen && !menuOpen && isInternalForm(p.form.url) && lit(p.form.url)} phone={phone} onClick={onCloseLauncher} />);
 
   return (
     <nav
@@ -113,7 +114,7 @@ export function Dock({ device, launcherOpen, onToggleLauncher, onCloseLauncher }
           edge at its left end: under a form's buttons, over the dock's rim, clear of the icons and their badges. */}
       {phone ? (
         !launcherOpen && !menuOpen && (
-          <div className="pointer-events-none absolute inset-x-3 -top-[9px] z-[46] flex justify-start [&>*]:pointer-events-auto">
+          <div className="pointer-events-none absolute inset-x-3 -top-[11px] z-[46] flex justify-start [&>*]:pointer-events-auto">
             <StatusPill placement="dock-phone" />
           </div>
         )
@@ -184,7 +185,8 @@ function Badge({ count }: { count: number }) {
   return (
     <span
       aria-label={`${count} to review`}
-      className="absolute right-[calc(50%-22px)] top-1 flex h-[17px] min-w-[17px] items-center justify-center rounded-pill bg-status-amberBg px-1 text-micro font-bold text-status-amberText"
+      // Off the icon's shoulder, not on top of it: "99+" used to hide half the glyph.
+      className="absolute left-[calc(50%+5px)] top-0.5 flex h-[17px] min-w-[17px] items-center justify-center rounded-pill bg-status-amberBg px-1 text-micro font-bold text-status-amberText"
     >
       {count > 99 ? "99+" : count}
     </span>
@@ -220,7 +222,7 @@ function DockAccount({ active, open, onClick, phone }: { active: boolean; open: 
     <button type="button" onClick={onClick} aria-expanded={open} aria-haspopup="dialog" data-tour="dock-account" data-ui="dock-item" data-active={active ? "" : undefined} className={itemClass(active, phone)}>
       <span className="relative">
         <Avatar name={user?.name ?? "?"} color={user?.avatarColor} size={26} />
-        <UnreadBubble count={unread} urgent={urgent} className="-right-2.5 -top-1.5" />
+        <UnreadBubble count={unread} urgent={urgent} className="-right-3.5 -top-2" />
       </span>
       <span className="max-w-full truncate">Profile</span>
     </button>

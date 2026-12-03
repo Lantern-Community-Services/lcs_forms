@@ -17,6 +17,7 @@ const here = dirname(fileURLToPath(import.meta.url));
 const root = resolve(here, "../..");
 const args = Object.fromEntries(process.argv.slice(2).reduce((acc, a, i, all) => (a.startsWith("--") ? [...acc, [a.slice(2), all[i + 1] && !all[i + 1].startsWith("--") ? all[i + 1] : "1"]] : acc), []));
 const BASE = args.base ?? "http://localhost:5233";
+if (!/^http:\/\/(localhost|127\.0\.0\.1):\d+$/.test(BASE)) throw new Error("Local only: " + BASE); // never the Azure dev site or production
 const OUT = resolve(root, args.out ?? "glass-shots");
 const devices = (args.devices ?? "desktop,ipad-land,ipad-port,phone").split(",");
 const themes = (args.themes ?? "light,dark").split(",");

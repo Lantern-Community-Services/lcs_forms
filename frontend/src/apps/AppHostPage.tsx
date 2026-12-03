@@ -159,7 +159,7 @@ export function AppHostPage() {
          page sits straight on the colour field. Full screen, the frame still clears the status bar and the home
          indicator: a frame can't read the safe areas itself, so the host pads them here. */
       <div
-        className={cn("mx-auto flex min-h-0 w-full flex-1 flex-col", HEADER_WIDTH[headerWidth], sheet && (desktop ? "px-7 pb-5" : "px-3 pb-1"))}
+        className={cn("mx-auto flex min-h-0 w-full flex-1 flex-col", HEADER_WIDTH[headerWidth], sheet && (desktop ? "px-7 pb-5" : "px-3 pb-1 md:px-7"))}
         style={fullScreen ? { paddingTop: "var(--safe-top)", paddingBottom: "var(--safe-bottom)" } : undefined}
       >
         <div className={cn("min-h-0 flex-1", sheet && "glass-frame-sheet")}>

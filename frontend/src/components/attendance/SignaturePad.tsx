@@ -117,8 +117,9 @@ export const SignaturePad = forwardRef<SignaturePadHandle, { className?: string;
       onPointerUp={onUp}
       onPointerCancel={onUp}
       onPointerLeave={onUp}
-      // Paper for dark ink in both themes (a signature is saved as drawn): white in light, a dimmed paper tone in dark.
-      className={cn("touch-none rounded-input border border-fieldline bg-white dark:bg-[#d7dee8]", className)}
+      // White paper and dark ink, always: that is what gets saved. In dark mode the pad is only *shown* turned
+      // inside out (a dark field, pale ink) so it doesn't glare; the picture underneath is unchanged.
+      className={cn("touch-none rounded-input border border-fieldline bg-white dark:border-[#46506a] dark:[filter:invert(0.9)_hue-rotate(180deg)]", className)}
     />
   );
 });

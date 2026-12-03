@@ -202,7 +202,10 @@ export function StatusPill({
       if (!r) return;
       const width = Math.min(340, window.innerWidth - 16);
       const left = Math.max(8, Math.min(placement === "float" ? r.right - width : r.left, window.innerWidth - width - 8));
-      setAt(placement === "float" ? { top: r.bottom + 8, left, width } : { bottom: window.innerHeight - r.top + 8, left, width });
+      // Beside the dock the pill sits lower than the dock's top edge: the panel opens above the dock, not across its corner.
+      const dock = placement.startsWith("dock") ? document.querySelector('[data-ui~="dock-bar"]')?.getBoundingClientRect() : null;
+      const above = dock ? Math.min(r.top, dock.top) : r.top;
+      setAt(placement === "float" ? { top: r.bottom + 8, left, width } : { bottom: window.innerHeight - above + 8, left, width });
     };
     place();
     window.addEventListener("resize", place);

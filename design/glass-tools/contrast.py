@@ -61,7 +61,11 @@ for jf in sorted(glob.glob(os.path.join(root, "*", "*.json"))):
     png = jf[:-5] + ".png"
     if not os.path.exists(png):
         continue
-    img = Image.open(png).convert("RGB")
+    try:
+        img = Image.open(png).convert("RGB")
+    except Exception:
+        print("unreadable picture, skipped:", png, file=sys.stderr)
+        continue
     screen = os.path.relpath(jf, root).replace("\\", "/")[:-5]
     for t in json.load(open(jf, encoding="utf-8")):
         if t.get("disabled"):

@@ -58,7 +58,7 @@ export function FormTabsHeader({
           {/* On a phone the tabs alone don't say which form this is (Entries, Notifications…). */}
           {/* Locked for a resident, the status pill floats at this row's right end: the title stops short of it
               (--status-float-w), and with no tabs under it a long name takes a second line. */}
-          <p className={cn("pl-4 pr-[max(1rem,var(--status-float-w,0px))] font-heading text-lead font-extrabold text-ink md:hidden", showTabs ? "truncate pt-1" : "line-clamp-2 py-2")}>{title}</p>
+          <p className={cn("line-clamp-2 pl-4 pr-[max(1rem,var(--status-float-w,0px))] font-heading text-lead font-extrabold leading-tight text-ink md:hidden", showTabs ? "pt-1" : "py-2")}>{title}</p>
         </div>
         <div className="min-w-0 px-3 [grid-area:tabs] md:px-0">
           {showTabs ? (

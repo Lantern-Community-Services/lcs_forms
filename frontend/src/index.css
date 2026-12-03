@@ -192,17 +192,20 @@ html[data-device="phone"] {
 
   --c-accent: 132 198 222;
 
+  /* The same four pools, deeper: strong enough that the field reads as lit navy
+     (not flat black) all the way down the page, with the cards clear enough to show it. */
   --field:
-    radial-gradient(900px 600px at 0% 0%, rgb(var(--field-b) / 0.34), transparent 60%),
-    radial-gradient(800px 600px at 100% 12%, rgb(var(--field-a) / 0.15), transparent 60%),
-    radial-gradient(900px 700px at 35% 110%, rgb(var(--field-c) / 0.14), transparent 60%),
-    radial-gradient(600px 500px at 88% 96%, rgb(var(--field-d) / 0.3), transparent 60%);
+    radial-gradient(1100px 700px at 0% 0%, rgb(var(--field-b) / 0.5), transparent 62%),
+    radial-gradient(900px 700px at 100% 10%, rgb(var(--field-a) / 0.24), transparent 62%),
+    radial-gradient(1000px 800px at 30% 108%, rgb(var(--field-c) / 0.2), transparent 62%),
+    radial-gradient(900px 700px at 92% 92%, rgb(86 100 168 / 0.36), transparent 62%),
+    radial-gradient(1200px 900px at 55% 50%, rgb(var(--field-b) / 0.1), transparent 70%);
 
-  --glass-chrome: 0.6;
-  --glass-card: 0.72;
+  --glass-chrome: 0.56;
+  --glass-card: 0.62;
   --glass-sheet: 0.9;
-  --glass-edge: 255 255 255 / 0.08;
-  --glass-lit: inset 0 1px 0 rgb(255 255 255 / 0.08);
+  --glass-edge: 255 255 255 / 0.13;
+  --glass-lit: inset 0 1px 0 rgb(255 255 255 / 0.13);
   --glass-sel: 140 160 205 / 0.24;
   --glass-hover: 255 255 255 / 0.06;
   --glass-field: 14 19 30 / 0.55;

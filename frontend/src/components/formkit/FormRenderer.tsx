@@ -730,14 +730,15 @@ function MultiSelect({ field: f, value, onChange, disabled }: { field: Field; va
           <input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Search…" className="w-full bg-transparent py-2 pl-9 pr-3 text-body text-ink outline-none" />
         </div>
       )}
-      <ul className="max-h-56 overflow-y-auto p-1">
+      {/* Finger-sized rows on a phone or iPad; the box ends part-way through a row, which is what says it scrolls. */}
+      <ul className="max-h-56 overflow-y-auto p-1 touch:max-h-[242px]">
         {shown.map((c) => {
           const on = value.includes(c.value);
           const full = !on && Boolean(f.maxSelections && value.length >= f.maxSelections);
           return (
             <li key={c.value}>
-              <label className={cn("flex min-h-[38px] cursor-pointer items-center gap-2.5 rounded px-2 text-body text-ink hover:bg-rowhover", full && "opacity-50")}>
-                <input type="checkbox" checked={on} disabled={disabled || full} onChange={() => onChange(on ? value.filter((x) => x !== c.value) : [...value, c.value])} className="h-4 w-4 accent-[rgb(var(--c-brand))]" />
+              <label className={cn("flex min-h-[38px] cursor-pointer items-center gap-2.5 rounded px-2 text-body text-ink hover:bg-rowhover touch:min-h-11 touch:gap-3", full && "opacity-50")}>
+                <input type="checkbox" checked={on} disabled={disabled || full} onChange={() => onChange(on ? value.filter((x) => x !== c.value) : [...value, c.value])} className="h-[18px] w-[18px] accent-[rgb(var(--c-brand))] touch:h-5 touch:w-5" />
                 {c.label}
               </label>
             </li>

@@ -67,7 +67,8 @@ export function useDeckPose() {
  * that has to fit a short screen can let it shrink, and `swipe-deck` (a size
  * container, see index.css) tightens the card to match.
  */
-export const DECK_CLASS = "swipe-deck relative mx-auto h-[392px] w-full max-w-[420px] select-none";
+// On a phone or an iPad on its side the deck gives up some height, so the three buttons under it sit above the dock without scrolling.
+export const DECK_CLASS = "swipe-deck relative mx-auto h-[392px] w-full max-w-[420px] select-none touch:h-[clamp(334px,calc(100dvh-508px),392px)]";
 
 /**
  * One card in a swipe deck: the drag physics, the stamps that fade in as it
@@ -223,7 +224,7 @@ export function SwipeCard({
       </span>
 
       <div
-        className="swipe-card-body flex h-full flex-col items-center px-6 pb-5 pt-10 text-center"
+        className="swipe-card-body flex h-full flex-col items-center px-6 pb-5 pt-10 text-center touch:pb-3 touch:pt-7"
         // Pulled down, the contents dim and settle 16px lower, so the stamp
         // gets clear space above the avatar instead of sitting on it.
         style={{ opacity: 1 - skipOpacity * 0.4, transform: `translateY(${skipOpacity * 16}px)`, ...(pose && !dragging ? { transition: "opacity 220ms ease-out, transform 220ms ease-out" } : undefined) }}
@@ -237,7 +238,7 @@ export function SwipeCard({
 /** The coloured box under the name on a card: where the person stands. `tone` gives its background and text colour. */
 export function SwipeNote({ tone, icon, title, children }: { tone: string; icon: React.ReactNode; title: React.ReactNode; children: React.ReactNode }) {
   return (
-    <div className={cn("swipe-note mt-5 w-full rounded-card px-4 py-3 text-left", tone)}>
+    <div className={cn("swipe-note mt-5 w-full rounded-card px-4 py-3 text-left touch:mt-3 touch:py-2.5", tone)}>
       <p className="flex items-center gap-2 text-body font-bold">{icon} {title}</p>
       <p className="mt-1 text-label opacity-90">{children}</p>
     </div>

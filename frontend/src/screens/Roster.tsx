@@ -684,8 +684,9 @@ const RosterRow = memo(function RosterRow({
           <Avatar name={t.displayName} color={tintFor(t.id)} size={34} className="hidden md:inline-flex lg:hidden" />
           <Avatar name={t.displayName} color={tintFor(t.id)} size={30} className="hidden lg:inline-flex" />
           <span className="min-w-0">
-            <span className="flex items-center gap-1.5">
-              <span className="truncate text-body-lg font-semibold text-ink lg:text-body">{t.displayName}</span>
+            {/* On a phone the tags drop under the name rather than cutting it short ("Emeka Ok…"). */}
+            <span className="flex flex-wrap items-center gap-x-1.5 gap-y-0.5 lg:flex-nowrap">
+              <span className="max-w-full truncate text-body-lg font-semibold text-ink lg:text-body">{t.displayName}</span>
               {t.highAcuity && <HighAcuityFlag />}
               {tab !== "archived" && t.movedIn === false && <span className="shrink-0 rounded-pill bg-status-amberBg px-1.5 py-px text-micro font-bold text-status-amberText">Not moved in</span>}
               {tab !== "archived" && t.awaySince && <span className="shrink-0 rounded-pill bg-subtle2 px-1.5 py-px text-micro font-bold text-ink" title={t.awayReason ?? undefined}>Away</span>}

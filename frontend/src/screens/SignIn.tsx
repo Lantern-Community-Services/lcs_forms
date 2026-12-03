@@ -28,7 +28,7 @@ import { useAuthConfig } from "@/lib/queries";
 
 /** Lantern brand navy — pinned, not the themeable `--c-brand` token. */
 const BRAND_NAVY =
-  "bg-[#2c3453] hover:bg-[#232945] active:bg-[#1a2038] focus-visible:outline-[#2c3453]";
+  "bg-[#2c3453] hover:bg-[#232945] active:bg-[#1a2038] focus-visible:outline-[#2c3453] dark:bg-[#5c68a0] dark:hover:bg-[#6975ad] dark:active:bg-[#525e96] dark:focus-visible:outline-[#aab6ea]";
 
 /** Where "stay signed in on this phone" is remembered between visits. */
 const STAY_SIGNED_IN_KEY = "ln.staySignedIn";

@@ -227,7 +227,7 @@ export function CalendarPage() {
             aria-selected={view === v}
             onClick={() => go({ view: v })}
             className={cn(
-              "min-h-[34px] px-3 text-label font-semibold md:min-h-[30px] touch:min-h-[40px]",
+              "min-h-[34px] px-2.5 text-label font-semibold md:min-h-[30px] md:px-3 touch:min-h-[40px]",
               view === v ? "text-accent dark:text-white" : "text-muted hover:text-ink"
             )}
           >

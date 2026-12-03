@@ -407,9 +407,28 @@ const flows = {
   async "petty-cash"() {
     // A fund has to be switched on for a site, and a past quarter opened, before a report is due.
     await open("/apps/petty-cash/settings");
-    const on = await page.frameEval(`(() => { const s = document.querySelector('[role="switch"]'); return s ? s.getAttribute("aria-checked") : null; })()`);
-    if (on === "false") await clickNth('[role="switch"]', 0);
-    const first = await page.frameEval(`(() => { const lab = [...document.querySelectorAll("label, p, span")].find((l) => /^first quarter filed here/i.test((l.innerText || "").trim())); for (let up = lab; up; up = up.parentElement) { const i = up.querySelector("input"); if (i) { i.scrollIntoView({ block: "center" }); const r = i.getBoundingClientRect(); return { x: r.left + r.width / 2, y: r.top + r.height / 2, value: i.value }; } } return null; })()`);
+    // --fund N: which site's fund to use (each set of pictures files its own site's report).
+    const N = Number(args.fund ?? 0);
+    const fund = await page.frameEval(`(() => {
+      const sw = [...document.querySelectorAll('[role="switch"]')][${N}];
+      if (!sw) return null;
+      let row = sw;
+      for (let up = sw; up && up !== document.body; up = up.parentElement) { row = up; if ((up.innerText || "").trim().split("\\n").length > 1 && up.querySelectorAll('[role="switch"]').length === 1) break; }
+      return { on: sw.getAttribute("aria-checked"), site: (row.innerText || "").trim().split("\\n")[0] };
+    })()`);
+    if (!fund) throw new Error("no fund #" + N);
+    if (fund.on === "false") await clickNth('[role="switch"]', N);
+    await page.wait(500);
+    const first = await page.frameEval(`(() => {
+      const sw = [...document.querySelectorAll('[role="switch"]')][${N}];
+      for (let up = sw; up && up !== document.body; up = up.parentElement) {
+        if (up.querySelectorAll('[role="switch"]').length > 1) break;
+        const lab = [...up.querySelectorAll("label, p, span")].find((l) => /^first quarter filed here/i.test((l.innerText || "").trim()));
+        if (!lab) continue;
+        for (let box = lab; box && box !== up.parentElement; box = box.parentElement) { const i = box.querySelector("input"); if (i) { i.scrollIntoView({ block: "center" }); const r = i.getBoundingClientRect(); return { x: r.left + r.width / 2, y: r.top + r.height / 2, value: i.value }; } }
+      }
+      return null;
+    })()`);
     if (first && first.value !== "Q1 FY27") {
       const { box } = await page.appFrame();
       await page.clickAt(box.x + first.x, box.y + first.y);
@@ -421,7 +440,18 @@ const flows = {
     await page.wait(1200);
     await open("/apps/petty-cash/file");
     await snap("reports-due");
-    await page.frameClick("text:Start");
+    // This site's Start, not just the first on the page (another size may be filing its own at the same time).
+    const start = await page.frameEval(`(() => {
+      const site = ${q(fund.site)};
+      const btns = [...document.querySelectorAll("button, a")].filter((b) => /^start\b/i.test((b.innerText || "").trim()) && b.getBoundingClientRect().width > 0);
+      const mine = btns.find((b) => { for (let up = b.parentElement, n = 0; up && n < 6; up = up.parentElement, n++) { if ((up.innerText || "").includes(site)) return up.querySelectorAll("button, a").length < 8; } return false; }) ?? (btns.length === 1 ? btns[0] : null);
+      if (!mine) return null;
+      mine.scrollIntoView({ block: "center" });
+      const r = mine.getBoundingClientRect();
+      return { x: r.left + r.width / 2, y: r.top + r.height / 2 };
+    })()`);
+    if (!start) throw new Error("no Start for " + fund.site);
+    { const { box } = await page.appFrame(); await page.clickAt(box.x + start.x, box.y + start.y); }
     await until("Let's file");
     await snap("welcome");
     await page.frameClick("text:Let's start");
