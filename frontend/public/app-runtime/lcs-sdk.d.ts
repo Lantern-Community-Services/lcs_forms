@@ -650,7 +650,7 @@ declare module "@lcs/ui" {
   export function Avatar(props: { name: string; color?: string | null; size?: number; className?: string }): React.JSX.Element;
   export function Spinner(props: { className?: string }): React.JSX.Element;
   export function LoadingState(props: { label?: string }): React.JSX.Element;
-  export function EmptyState(props: { title: string; hint?: string; icon?: React.ReactNode }): React.JSX.Element;
+  export function EmptyState(props: { title: string; hint?: string; icon?: React.ReactNode; /** What to do next: a button or link under the hint. */ action?: React.ReactNode }): React.JSX.Element;
   /** Standard page container and header, as on every screen of the app. */
   export function Page(props: { className?: string; children: React.ReactNode }): React.JSX.Element;
   export function PageHeader(props: { title: string; subtitle?: string; actions?: React.ReactNode }): React.JSX.Element;

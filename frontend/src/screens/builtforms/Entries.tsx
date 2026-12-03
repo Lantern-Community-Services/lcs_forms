@@ -121,7 +121,21 @@ export function BuiltFormEntriesPage() {
     // A form that doesn't ask for its site up front takes the entry's site from its first Site
     // question (backend forms/entries.ts), which the Site column already shows.
     const entrySite = doc && !doc.settings.requireSite ? doc.fields.find((f) => f.type === "site") : undefined;
-    return (doc?.fields ?? []).filter((f) => f !== entrySite && isInputField(f) && !["signature", "file", "code", "repeater", "likert", "hidden", "consent"].includes(f.type)).slice(0, 4);
+    const fields = (doc?.fields ?? []).filter((f) => f !== entrySite && isInputField(f) && !["signature", "file", "code", "repeater", "likert", "hidden", "consent"].includes(f.type));
+    // Questions every entry answers come first: one that only shows for some answers ("Explain why"),
+    // or sits on a page or in a section that does, is blank in most rows. They fill in only when a
+    // form hasn't four of the others.
+    const sometimes = new Set<string>();
+    let pageIf = false;
+    let sectionIf = false;
+    for (const f of doc?.fields ?? []) {
+      const own = Boolean(f.conditional?.rules?.length);
+      if (f.type === "page") { pageIf = own; sectionIf = false; continue; }
+      if (f.type === "section") { sectionIf = own; continue; }
+      if (own || pageIf || sectionIf) sometimes.add(f.id);
+    }
+    const chosen = new Set([...fields.filter((f) => !sometimes.has(f.id)), ...fields.filter((f) => sometimes.has(f.id))].slice(0, 4));
+    return fields.filter((f) => chosen.has(f));
   }, [data?.doc]);
   const siteOptions = data?.sites ?? [];
   const hasSites = siteOptions.length > 0 || data?.items.some((e) => e.site);

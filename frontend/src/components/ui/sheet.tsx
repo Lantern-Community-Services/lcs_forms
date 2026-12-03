@@ -43,7 +43,8 @@ SheetContent.displayName = "SheetContent";
 export function SheetHeader({ title, action }: { title: string; action?: React.ReactNode }) {
   return (
     <div className="flex flex-none items-center gap-2 border-b border-hairline py-3 pl-5 pr-3">
-      <DialogPrimitive.Title className="min-w-0 flex-1 truncate text-title-sm font-heading font-extrabold text-ink">{title}</DialogPrimitive.Title>
+      {/* Two lines before it ends in "…": one cut "Who's on file for Hillside…" to "Who's on fi…" on a phone. */}
+      <DialogPrimitive.Title className="line-clamp-2 min-w-0 flex-1 text-title-sm font-heading font-extrabold leading-tight text-ink" title={title}>{title}</DialogPrimitive.Title>
       {action ?? (
         <DialogPrimitive.Close
           aria-label="Close"

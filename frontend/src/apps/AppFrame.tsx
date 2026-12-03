@@ -10,7 +10,7 @@ import { Dialog, DialogContent, DialogFooter, DialogHeader } from "@/components/
 import { Button, buttonVariants } from "@/components/ui/button";
 import { ExternalLink } from "lucide-react";
 import type { Site, Tenant } from "@/lib/types";
-import { runtimeApi, shareApi, submitAppEntry, type AppRuntime } from "./api";
+import { runtimeApi, shareApi, submitAppEntry, type AppRuntime, type PageWidth } from "./api";
 import { entryDeviceKind, forcedDevice } from "@/lib/device";
 import { mobileBrowser, printPdf } from "@/lib/exportPipeline";
 import { discard, enqueue, localFile, onQueueChange, queueStatus, retryFailed, saveLocalFile } from "./queue";
@@ -120,19 +120,24 @@ const noClose = (s: string, tag: "script" | "style") => s.replace(new RegExp(`</
 /** The page's code for this kind of device: its own view (form.json "views") when it has one. */
 export const codeKey = (runtime: AppRuntime, page: string, kind: DeviceKind) => (runtime.code[`${page}@${kind}`] !== undefined ? `${page}@${kind}` : page);
 
-function srcDoc(runtime: AppRuntime, key: string, base: { js: string; css: string }, device: DeviceInfo) {
+/** A page narrower than its frame: its content's column (AppHostPage), the frame itself staying full width. */
+const COLUMN_PX: Record<PageWidth, number | null> = { narrow: 760, tablet: 1024, wide: 1240, full: null };
+
+function srcDoc(runtime: AppRuntime, key: string, base: { js: string; css: string }, device: DeviceInfo, column?: PageWidth) {
   const code = noClose(runtime.code[key] ?? "", "script");
   const theme = themeSnapshot();
   const esc = (s: string) => s.replace(/&/g, "&amp;").replace(/"/g, "&quot;");
   // A scrolling page keeps the scrollbar's space, so content that grows or shrinks doesn't shift the width.
   const fullHeight = runtime.pages.find((p) => p.id === key.split("@")[0])?.fullHeight;
   const gutter = fullHeight || device.kind !== "desktop" ? "" : "html{scrollbar-gutter:stable}";
+  const px = column ? COLUMN_PX[column] : null;
+  const columnCss = px ? `#root{max-width:${px}px;margin-left:auto;margin-right:auto}` : "";
   return `<!doctype html><html class="${esc(theme.className)}" data-theme="${esc(theme.dataTheme)}" data-device="${device.kind}" data-orientation="${device.orientation}" data-bp="${device.breakpoints.join(" ")}" style="${esc(theme.style)}"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline' https://fonts.googleapis.com; font-src https://fonts.gstatic.com data:; img-src https: data: blob:; media-src data: blob:">
 <link rel="stylesheet" href="${FONTS_URL}">
 <style>${noClose(base.css, "style")}</style>
-<style>html,body{height:100%;margin:0;background:transparent}body{color:rgb(var(--c-ink));font-family:var(--font-body)}#root{min-height:100%}${gutter}${noClose(runtime.css, "style")}</style>
+<style>html,body{height:100%;margin:0;background:transparent}body{color:rgb(var(--c-ink));font-family:var(--font-body)}#root{min-height:100%}${gutter}${columnCss}${noClose(runtime.css, "style")}</style>
 <script>${noClose(base.js, "script")}</script>
 </head><body><div id="root"></div><script>${code}</script></body></html>`;
 }
@@ -149,6 +154,7 @@ export function AppFrame({
   onConsole,
   className,
   shareToken,
+  column,
 }: {
   runtime: AppRuntime;
   slug: string;
@@ -163,6 +169,8 @@ export function AppFrame({
   className?: string;
   /** Opened through this share link, not signed in: see GUEST_CALLS. */
   shareToken?: string;
+  /** Draw the page in a centred column this wide inside a wider frame (a code form's sheet on a computer). */
+  column?: PageWidth;
 }) {
   const ref = useRef<HTMLIFrameElement>(null);
   const toast = useToast();
@@ -198,7 +206,7 @@ export function AppFrame({
   }, []);
   const key = codeKey(runtime, page, device.kind);
   // The document only changes with the code; size and orientation are sent live.
-  const doc = useMemo(() => (base ? srcDoc(runtime, key, base, device) : ""), [runtime.hash, key, base]); // eslint-disable-line react-hooks/exhaustive-deps
+  const doc = useMemo(() => (base ? srcDoc(runtime, key, base, device, column) : ""), [runtime.hash, key, base, column]); // eslint-disable-line react-hooks/exhaustive-deps
   const latest = useRef({ runtime, params, page, onNavigate, onSetParams, onFocus, onConsole, device });
   latest.current = { runtime, params, page, onNavigate, onSetParams, onFocus, onConsole, device };
 
