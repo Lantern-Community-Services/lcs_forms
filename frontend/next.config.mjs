@@ -31,6 +31,11 @@ const nextConfig = {
     // Browser uploads go in 4 MB parts (lib/upload.ts); this leaves room for an
     // MCP key's import calls (the backend takes up to 25 MB from a key).
     proxyClientMaxBodySize: "30mb",
+    // The same rewrite gave up on the backend after 30 s (Next's default) and answered a
+    // bare 500, while the backend kept working: Claude reading a long invoice
+    // (/api/apps/:slug/ai/invoice) takes 25–60 s. Wait up to 225 s, just under Azure App
+    // Service's 230 s front-end limit; the Anthropic client itself gives up at 180 s.
+    proxyTimeout: 225_000,
   },
   // Self-contained server bundle for the Docker image (frontend/Dockerfile).
   output: "standalone",
