@@ -681,16 +681,36 @@ declare module "@lcs/sdk" {
     brand: string;
     /** "15.5 oz", or "" when it isn't known. */
     size: string;
-    /** The product's photo as a data URL (JPEG, PNG, WebP or GIF, up to 4 MB), or null. Shrink it before keeping it. */
+    /** photos[0].image: the best photo as a data URL (JPEG, PNG, WebP or GIF, up to 4 MB), or null. Shrink it before keeping it. */
     image: string | null;
-    /** Who the photo is from, to show beside it ("Open Food Facts", "UPCitemdb (store photo)"). */
+    /** Who photos[0] is from, to show beside it ("UPCitemdb (store photo)", "Open Food Facts"). */
     imageCredit: string;
+    /**
+     * Up to 4 photos to choose from: up to 3 store photos (the package on white, best stores first), then Open
+     * Food Facts' (a photo someone took). Pick with a canvas if you like (a white border, not a placeholder).
+     */
+    photos: ProductPhoto[];
     source: "openfoodfacts" | "upcitemdb" | null;
+    /**
+     * Seconds until store photos can be asked for again; 0 when they were checked. The free store-photo source
+     * allows 6 lookups a minute and 100 a day for the site: when it's over, the answer has only Open Food Facts'
+     * name and photo (or found: false). Looking up many barcodes in a row, wait this long and ask again.
+     */
+    retryAfter: number;
+  }
+
+  export interface ProductPhoto {
+    /** data:image/...;base64,... */
+    image: string;
+    /** Who it's from, to show beside it. */
+    credit: string;
+    /** A store's product photo (usually the package on white), not a photo someone took. */
+    store: boolean;
   }
 
   /**
-   * Products by barcode, from public product databases (Open Food Facts, then UPCitemdb), looked up by the
-   * site. Only the barcode number leaves the site.
+   * Products by barcode, from public product databases (Open Food Facts for the name, UPCitemdb for store
+   * photos), looked up by the site. Only the barcode number leaves the site.
    */
   export const products: {
     /** Is looking up barcodes switched on for this site (and not for a share-link guest)? */
