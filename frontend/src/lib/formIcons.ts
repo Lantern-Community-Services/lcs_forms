@@ -6,6 +6,7 @@ import {
   type LucideIcon,
 } from "lucide-react";
 import type { PermissionKey } from "./types";
+import { ICON_GROUPS, iconGroupOf } from "./formIconGroups";
 
 /**
  * Icons a form category or a form can wear: all of Lucide (lucide.dev, free,
@@ -65,26 +66,24 @@ export function useFormIconSet(): readonly FormIconDef[] | null {
 }
 
 /**
- * One icon outside the core set, loaded on its own: formIconLoaders.ts maps each key
- * to that icon's module, so a card fetches about a kilobyte instead of the whole set
- * (the map itself is a small chunk, fetched once). Shared per key, like the set.
+ * One icon outside the core set, loaded with its group: formIconGroups/ splits the
+ * set into small groups (a few KB each, picked by a hash of the key), so a card
+ * fetches one of those instead of the whole set. Each group is fetched once.
  */
-const single = new Map<string, Promise<LucideIcon>>();
+const groups = new Map<number, Promise<Record<string, LucideIcon>>>();
 function loadOneIcon(key: string): Promise<LucideIcon> {
   const set = byKey.get(key);
   if (set) return Promise.resolve(set.Icon);
-  let p = single.get(key);
+  const g = iconGroupOf(key);
+  let p = groups.get(g);
   if (!p) {
-    p = import("./formIconLoaders").then(async ({ FORM_ICON_LOADERS }) => {
-      const load = FORM_ICON_LOADERS[key];
-      // Not in the set at all (an old or mistyped key): the folder, as ever.
-      return load ? (await load()).default : Folder;
-    });
+    p = ICON_GROUPS[g]().then((m) => m.ICONS);
     // A failed fetch (offline, first run) is tried again the next time something asks.
-    p.catch(() => single.delete(key));
-    single.set(key, p);
+    p.catch(() => groups.delete(g));
+    groups.set(g, p);
   }
-  return p;
+  // Not in the set at all (an old or mistyped key): the folder, as ever.
+  return p.then((icons) => icons[key] ?? Folder);
 }
 
 /** One component per key, so a card keeps the same element type across renders. */
