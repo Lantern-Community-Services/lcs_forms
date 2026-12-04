@@ -63,16 +63,41 @@ declare global {
  * the database on every request, so a change in Admin → People applies on the
  * person's next tap rather than when their week-long session expires.
  */
+interface PersonRow {
+  id: string; name: string; email: string; status: string; roleKey: string; title: string | null;
+  calendarEditor: boolean; rosterEditor: boolean; clientInfoAccess: boolean; globalAdmin: boolean; viewAsEnabled: boolean;
+  sites: string | null;
+  groupOverrides: string | null;
+}
+
+/**
+ * The person, their approved sites and their staff-group changes in ONE database round trip.
+ * Every signed-in request runs this, and Prisma's findUnique with the two relations took three
+ * (about 40 ms each on Azure SQL). The relations come back as JSON from FOR JSON PATH.
+ */
+async function loadPerson(id: string) {
+  const rows = await prisma.$queryRaw<PersonRow[]>`
+    SELECT u.[id], u.[name], u.[email], u.[status], u.[roleKey], u.[title],
+      u.[calendarEditor], u.[rosterEditor], u.[clientInfoAccess], u.[globalAdmin], u.[viewAsEnabled],
+      (SELECT s.[siteId] FROM [dbo].[UserSite] s WHERE s.[userId] = u.[id] AND s.[approved] = 1 FOR JSON PATH) AS [sites],
+      (SELECT g.[groupId], g.[include] FROM [dbo].[StaffGroupMember] g WHERE g.[userId] = u.[id] FOR JSON PATH) AS [groupOverrides]
+    FROM [dbo].[User] u WHERE u.[id] = ${id}`;
+  const r = rows[0];
+  if (!r) return null;
+  const sites = (r.sites ? JSON.parse(r.sites) : []) as { siteId: string }[];
+  const groupOverrides = (r.groupOverrides ? JSON.parse(r.groupOverrides) : []) as { groupId: string; include: boolean | number }[];
+  return {
+    ...r,
+    calendarEditor: Boolean(r.calendarEditor), rosterEditor: Boolean(r.rosterEditor), clientInfoAccess: Boolean(r.clientInfoAccess),
+    globalAdmin: Boolean(r.globalAdmin), viewAsEnabled: Boolean(r.viewAsEnabled),
+    sites,
+    groupOverrides: groupOverrides.map((g) => ({ groupId: g.groupId, include: Boolean(g.include) })),
+  };
+}
+
 /** An active person as the request would see them (role, permissions, sites), or null. Also used for work queued on their behalf. */
 export async function currentUserById(id: string): Promise<CurrentUser | null> {
-  const user = await prisma.user.findUnique({
-    where: { id },
-    select: {
-      id: true, name: true, email: true, status: true, roleKey: true, title: true, calendarEditor: true, rosterEditor: true, clientInfoAccess: true, globalAdmin: true, viewAsEnabled: true,
-      sites: { where: { approved: true }, select: { siteId: true } },
-      groupOverrides: { select: { groupId: true, include: true } },
-    },
-  });
+  const user = await loadPerson(id);
   if (!user || user.status !== "active") return null;
   // Who sees which limited form is held in memory; never answer before it's loaded.
   await accessReady();

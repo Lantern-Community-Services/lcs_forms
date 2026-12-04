@@ -1,6 +1,6 @@
 import { prisma } from "../prisma.js";
 import { addDays, day, listTasks, todayNY, ymd } from "./checklist.js";
-import { caseLeadChoices } from "./clientProfile.js";
+import { caseLeadChoicesBySite } from "./clientProfile.js";
 import { displayName } from "./roster.js";
 
 /**
@@ -151,11 +151,11 @@ export async function caseloadTasks(leadId: string, siteIds: string[] | null) {
 
 /**
  * Who can be picked as a case lead at the viewer's sites (clientProfile's
- * caseLeadChoices for each), with how many residents each leads there now.
+ * caseLeadChoices for each, in one go), with how many residents each leads there now.
  */
 export async function leadChoices(siteIds: string[] | null) {
   const sites = await viewerSites(siteIds);
-  const lists = await Promise.all(sites.map((s) => caseLeadChoices(s.id)));
+  const lists = await caseLeadChoicesBySite(sites.map((s) => s.id));
   const people = new Map<string, { id: string; name: string; title: string | null }>();
   for (const list of lists) for (const u of list) people.set(u.id, u);
   const counts = await prisma.tenantProfile.groupBy({
@@ -179,7 +179,7 @@ export async function unassigned(sites: { id: string; code: string; name: string
       where: { status: "active", siteId: { in: supportive.map((s) => s.id) }, OR: [{ profile: { is: null } }, { profile: { is: { caseLeadId: null } } }] },
       select: { id: true, firstName: true, lastName: true, preferredName: true, unit: true, siteId: true, movedIn: true, moveInDate: true, awaySince: true },
     }),
-    Promise.all(supportive.map((s) => caseLeadChoices(s.id))),
+    caseLeadChoicesBySite(supportive.map((s) => s.id)),
   ]);
   const collator = new Intl.Collator("en", { numeric: true, sensitivity: "base" });
   return supportive.map((s, i) => ({
