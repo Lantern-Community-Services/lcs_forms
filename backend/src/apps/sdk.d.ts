@@ -670,6 +670,39 @@ declare module "@lcs/sdk" {
     readReceipt(file: FileRef, opts?: { codes?: { code: string; label: string }[]; from?: string; to?: string }): Promise<ReceiptReading>;
   };
 
+  /** What products.lookup found for a barcode. */
+  export interface ProductInfo {
+    /** false: neither database knows this barcode (store brands and food-service packs often aren't there). */
+    found: boolean;
+    /** The barcode, digits only. */
+    barcode: string;
+    /** As the database has it ("Black Beans", "Jif Creamy Peanut Butter - 16oz"): may be short, long or in capitals. */
+    name: string;
+    brand: string;
+    /** "15.5 oz", or "" when it isn't known. */
+    size: string;
+    /** The product's photo as a data URL (JPEG, PNG, WebP or GIF, up to 4 MB), or null. Shrink it before keeping it. */
+    image: string | null;
+    /** Who the photo is from, to show beside it ("Open Food Facts", "UPCitemdb (store photo)"). */
+    imageCredit: string;
+    source: "openfoodfacts" | "upcitemdb" | null;
+  }
+
+  /**
+   * Products by barcode, from public product databases (Open Food Facts, then UPCitemdb), looked up by the
+   * site. Only the barcode number leaves the site.
+   */
+  export const products: {
+    /** Is looking up barcodes switched on for this site (and not for a share-link guest)? */
+    available(): boolean;
+    /**
+     * What a barcode is: name, brand, size and a photo. Takes 1-5 seconds; online only (throws offline, or when
+     * the databases don't answer). Use it for a barcode your form doesn't know yet: show the photo and name and
+     * let the person confirm. Never link a barcode unseen. Credit the photo (imageCredit) where you show it.
+     */
+    lookup(barcode: string): Promise<ProductInfo>;
+  };
+
   /** files.url as a hook: undefined while loading. */
   export function useFileUrl(ref: FileRef | string | null | undefined): string | undefined;
 
