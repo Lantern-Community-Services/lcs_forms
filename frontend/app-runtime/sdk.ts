@@ -18,6 +18,7 @@ interface AppContext {
   today: string;
   device: Device;
   ai?: { receipts?: boolean };
+  products?: boolean;
 }
 
 export interface Device {
@@ -185,6 +186,11 @@ export const ai = {
     }),
   identifyProduct: (photo: FileRef, opts: { choices: { id: string; name: string; detail?: string }[] }) =>
     call("ai.identifyProduct", { fileId: photo?.fileId, choices: opts?.choices ?? [] }),
+};
+
+export const products = {
+  available: () => Boolean(ctx?.products),
+  lookup: (barcode: string) => call("products.lookup", { barcode: String(barcode ?? "") }),
 };
 
 export const local = {

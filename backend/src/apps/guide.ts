@@ -85,6 +85,9 @@ Admins pass every role check.
 - Barcodes: device.scanBarcode() opens the camera scanner and gives { code, format } (or null); device.scanBarcodes() keeps it
   open for several items and gives [{ code, format, count }]. Pass known: { code: name } to show names as items are read.
   A Bluetooth scanner and typing the number work inside the scanner too. Offline as well.
+  products.lookup(code) asks public product databases what a barcode is: { found, name, brand, size, image (a data URL),
+  imageCredit }. Online only; check products.available(). Show it and let the person confirm; credit the photo; shrink the
+  image (canvas) before keeping it, or files.upload() it, never into entry data.
 - Signatures: <SignaturePad>, then files.upload(pngBlob, { shrink: false }) and keep the FileRef in the entry; show it
   with useFileUrl(ref). Never put a data: URL (a signature or photo) inside entry data: it's 50–250 KB, and every
   list, report and limit check then reads it from the database.

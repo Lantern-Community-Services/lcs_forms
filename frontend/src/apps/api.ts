@@ -59,6 +59,8 @@ export interface AppRuntime {
   offlineActions?: string[];
   /** Optional platform features switched on for this site (ai.available() in the SDK). */
   ai?: { receipts: boolean };
+  /** Barcode lookups from public product databases (products.lookup in the SDK). */
+  products?: boolean;
   /** form.json "tutorial": the guided tutorial, all of it (lib/tour/formTours.ts picks this person's steps). */
   tutorial?: FormTutorial | null;
 }
@@ -252,6 +254,7 @@ export const runtimeApi = {
   readInvoice: (slug: string, draft: boolean, body: { fileIds: string[]; sites?: { code: string; name: string; address?: string }[]; categories?: string[] }) =>
     readWithAi(slug, draft, "invoice", body),
   identifyProduct: (slug: string, draft: boolean, body: { fileId: string; choices: { id: string; name: string; detail?: string }[] }) => readWithAi(slug, draft, "product", body),
+  productLookup: (slug: string, draft: boolean, barcode: string) => api.post(`/apps/${slug}/products/lookup${q(draft)}`, { barcode }),
   action: async (slug: string, draft: boolean, name: string, args: unknown) => {
     const res = await fetch(`${API_BASE}/apps/${slug}/actions/${encodeURIComponent(name)}${q(draft)}`, {
       method: "POST",

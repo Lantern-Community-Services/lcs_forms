@@ -233,6 +233,8 @@ export function AppFrame({
       device: l.device,
       // Off for share-link guests: the reading is billed to the site and needs a signed-in person.
       ai: { receipts: Boolean(l.runtime.ai?.receipts) && !shareToken },
+      // Barcode lookups (products.lookup): signed-in people only, like the readings.
+      products: Boolean(l.runtime.products) && !shareToken,
     };
   };
 
@@ -485,6 +487,11 @@ export function AppFrame({
         const fileId = String(body?.fileId ?? "");
         if (fileId.startsWith("local:")) throw new Error("That photo is still on this device. Try again once it has uploaded.");
         return runtimeApi.identifyProduct(slug, draft, { fileId, choices: Array.isArray(body?.choices) ? body.choices : [] });
+      },
+      "products.lookup": async (body: { barcode?: string }) => {
+        if (!latest.current.runtime.products || shareToken) throw new Error("Looking up barcodes isn't switched on here.");
+        if (!isOnline()) throw new Error("You're offline. Barcodes can be looked up once the connection is back.");
+        return runtimeApi.productLookup(slug, draft, String(body?.barcode ?? "").slice(0, 40));
       },
       "actions.call": async (name: string, args: unknown) => {
         // form.json offline.actions: ones that only read. Their last answer is
