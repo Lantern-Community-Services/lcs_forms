@@ -138,13 +138,23 @@ notificationsRouter.delete(
   })
 );
 
-/** One notification, for /notifications/:id (an email's link), which marks it read and opens its page. */
+/** A path of this site, never another site's address ("//host", "/\host"). */
+const sitePath = (link: string | null) => (link && /^\/(?![/\\])/.test(link) ? link : null);
+
+/**
+ * One notification, for /notifications/:id (an email's link), which marks it read and opens its page.
+ * An email that was forwarded brings someone else to this link: they get only where it points
+ * (forwarded: true), never its title or text, and that page checks what they may see as always.
+ */
 notificationsRouter.get(
   "/:id",
   asyncHandler(async (req, res) => {
     const n = await prisma.notification.findFirst({ where: { id: req.params.id, userId: req.user!.userId } });
-    if (!n) throw notFound("That notification isn't yours, or it's been cleared.");
-    res.json(shapeNotification(n));
+    if (n) return void res.json(shapeNotification(n));
+    const other = await prisma.notification.findUnique({ where: { id: req.params.id }, select: { link: true } });
+    const link = sitePath(other?.link ?? null);
+    if (!link) throw notFound("That notification isn't yours, or it's been cleared.");
+    res.json({ forwarded: true, link });
   })
 );
 

@@ -242,7 +242,8 @@ function NotificationRow({ n }: { n: AppNotification }) {
 
 /**
  * /notifications/:id — where a notification email's link lands: mark it read,
- * then go to its page (or the list, when it has none).
+ * then go to its page (or the list, when it has none). From a forwarded email
+ * (someone else's), it goes to the page, which decides what they may see.
  */
 export function NotificationOpenPage() {
   const { id } = useParams();
@@ -251,6 +252,8 @@ export function NotificationOpenPage() {
   const { setRead } = useNotificationActions();
   useEffect(() => {
     if (!data) return;
+    // A forwarded email's link: someone else's notification, so just go where it points.
+    if ("forwarded" in data) return void navigate(data.link, { replace: true });
     if (!data.read) setRead.mutate({ id: data.id, read: true });
     navigate(data.link ?? "/notifications", { replace: true });
   }, [data]); // eslint-disable-line react-hooks/exhaustive-deps
