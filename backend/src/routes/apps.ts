@@ -22,6 +22,7 @@ import { readAppFile, uploadAppFile } from "../apps/files.js";
 import { fileBytes } from "../services/fileStore.js";
 import { allowReading, readReceipt, ReceiptError, receiptReaderReady } from "../services/receiptReader.js";
 import { identifyProduct, readInvoice } from "../services/invoiceReader.js";
+import { LookupError, lookupProduct, productLookupReady } from "../services/productLookup.js";
 import { fillMetaFields } from "../forms/fillMeta.js";
 import { noteActionFailure } from "../services/devlog.js";
 import {
@@ -243,6 +244,7 @@ appsRouter.get(
       tutorial: app.manifest.tutorial ?? null,
       // Optional platform features this site has switched on.
       ai: { receipts: receiptReaderReady() },
+      products: productLookupReady(),
     });
   })
 );
@@ -422,6 +424,29 @@ appsRouter.post(
       if (e instanceof ReceiptError) return res.status(e.status).json({ error: e.message });
       console.error("[product] failed", e);
       res.status(502).json({ error: "The photo couldn't be read just now. Pick the item by hand." });
+    }
+  })
+);
+
+/**
+ * What a barcode is, from public product databases (products.lookup): name, brand, size and a photo as a
+ * data URL. Only the number leaves the site (services/productLookup.ts). Signed-in people only.
+ */
+appsRouter.post(
+  "/:slug/products/lookup",
+  asyncHandler(async (req, res) => {
+    const body = z.object({ barcode: z.string().min(1).max(40) }).parse(req.body);
+    if (!productLookupReady()) return res.status(503).json({ error: "Looking up barcodes is switched off on this site." });
+    const app = await appFor(req);
+    requireOpen(app, req.user!);
+    if (req.user!.guest) return res.status(403).json({ error: "Sign in to look up barcodes." });
+    if (!allowReading(`lookup:${req.user!.userId}`, 600)) return res.status(429).json({ error: "That's a lot of lookups in an hour. Wait a little, then try again." });
+    try {
+      res.json(await lookupProduct(body.barcode));
+    } catch (e) {
+      if (e instanceof LookupError) return res.status(e.status).json({ error: e.message });
+      console.error("[product-lookup] failed", e);
+      res.status(502).json({ error: "The barcode couldn't be looked up just now. Take a photo instead." });
     }
   })
 );

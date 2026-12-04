@@ -117,8 +117,11 @@ export function useNotificationList(filter: NotificationFilter) {
   });
 }
 
+/** Someone else's notification, reached from a forwarded email: only where it points. */
+export interface ForwardedNotification { forwarded: true; link: string }
+
 export function useNotification(id: string | undefined) {
-  return useQuery({ queryKey: notificationKeys.one(id ?? ""), queryFn: () => api.get<AppNotification>(`/notifications/${id}`), enabled: Boolean(id), retry: false });
+  return useQuery({ queryKey: notificationKeys.one(id ?? ""), queryFn: () => api.get<AppNotification | ForwardedNotification>(`/notifications/${id}`), enabled: Boolean(id), retry: false });
 }
 
 /** Mark read / unread, delete, mark all read, clear read: each refreshes the list and the bell. */
