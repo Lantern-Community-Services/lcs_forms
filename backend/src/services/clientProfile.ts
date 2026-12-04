@@ -90,6 +90,19 @@ export async function caseLeadChoices(siteId: string) {
   });
 }
 
+/** caseLeadChoices for several sites in one go (two queries, not one per site), in the order given. */
+export async function caseLeadChoicesBySite(siteIds: string[]) {
+  if (!siteIds.length) return [];
+  const people = await prisma.user.findMany({
+    where: { status: "active", roleKey: { not: "arete_staff" }, sites: { some: { siteId: { in: siteIds }, approved: true } } },
+    select: { id: true, name: true, title: true, sites: { where: { siteId: { in: siteIds }, approved: true }, select: { siteId: true } } },
+    orderBy: { name: "asc" },
+  });
+  return siteIds.map((siteId) =>
+    people.filter((u) => u.sites.some((s) => s.siteId === siteId)).map((u) => ({ id: u.id, name: u.name, title: u.title }))
+  );
+}
+
 function sameValue(a: ClientValue | undefined, b: ClientValue | undefined): boolean {
   return JSON.stringify(a ?? null) === JSON.stringify(b ?? null);
 }
