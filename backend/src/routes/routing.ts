@@ -7,7 +7,7 @@ import { requirePermission } from "../auth/middleware.js";
 import { actorOf } from "../services/audit.js";
 import { ROLES } from "../services/permissions.js";
 import {
-  emailableFields, eventsOf, loadRouting, planRoutes, rerouteEntry, resetRouting, routeEmailPreview, routingForm, routingLog, saveRouting,
+  emailableFields, eventsOf, loadRouting, manifestOf, planRoutes, rerouteEntry, resetRouting, routeEmailPreview, routingForm, routingLog, saveRouting,
 } from "../services/routing.js";
 import { routeSchema } from "../forms/routingSchema.js";
 import { loadReports, reportSchema, saveReports, sendReport } from "../services/emailReports.js";
@@ -87,6 +87,8 @@ routingRouter.get(
     const form = await routingForm(req.params.form);
     res.json({
       form: { id: form.id, slug: form.slug, title: form.title, kind: form.kind, status: form.status, url: form.kind === "code" ? `/apps/${form.slug}` : `/f/${form.slug}` },
+      // A code form's tabs, for a summary report's button to open one.
+      pages: form.kind === "code" ? (manifestOf(form)?.pages ?? []).filter((p) => !p.hidden).map((p) => ({ id: p.id, label: p.label })) : [],
       events: eventsOf(form),
       // The answers a route may put in its email (Lantern addresses only).
       emailFields: emailableFields(form),

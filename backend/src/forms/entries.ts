@@ -1,4 +1,5 @@
 import { formulaSafe } from "../services/spreadsheetSafe.js";
+import { excelRow } from "../services/excelSafe.js";
 import crypto from "node:crypto";
 import type { BuiltForm, FormEntry, Prisma, Tenant } from "@prisma/client";
 import ExcelJS from "exceljs";
@@ -1013,9 +1014,9 @@ export async function exportEntries(
   const wb = new ExcelJS.Workbook();
   wb.creator = "Lantern Forms";
   const ws = wb.addWorksheet("Entries", { views: [{ state: "frozen", ySplit: 1 }] });
-  ws.addRow(header);
+  ws.addRow(excelRow(header));
   ws.getRow(1).font = { bold: true };
-  for (const r of data) ws.addRow(r);
+  for (const r of data) ws.addRow(excelRow(r));
   if (clinical) {
     ws.addRow([]);
     const notice = ws.addRow([PART2_NOTICE]);

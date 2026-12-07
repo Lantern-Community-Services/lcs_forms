@@ -2,6 +2,7 @@ import ExcelJS from "exceljs";
 import PDFDocument from "pdfkit";
 import { z } from "zod";
 import { stamp, TZ } from "../services/exportCommon.js";
+import { excelText, headerNames, sheetNamer, structuredRef, tableNamer } from "../services/excelSafe.js";
 import { drawDocument, exportDocument } from "./exportDocuments.js";
 
 /**
@@ -67,6 +68,11 @@ export const exportSpec = z
         name: z.string().trim().min(1).max(31),
         columns: z.array(column).min(1).max(40),
         rows: z.array(z.record(z.unknown())).max(20_000),
+        /**
+         * Excel only: a Total row under the table, summing each number column. Excel keeps it
+         * to the rows showing, so filtering the sheet (one site, one meal type) re-totals it.
+         */
+        totals: z.boolean().optional(),
       })
     )
     .max(12),
@@ -165,61 +171,136 @@ function csv(spec: ExportSpec): Buffer {
   return Buffer.concat([Buffer.from([0xef, 0xbb, 0xbf]), Buffer.from(lines.join("\r\n") + "\r\n", "utf8")]);
 }
 
+type Cell = string | number | Date | null;
+/** ExcelJS writes totalsRowResult as the total's cached value (so it shows before Excel recalculates); its types leave it out. */
+type TableCol = ExcelJS.TableColumnProperties & { totalsRowResult?: number };
+
+/** A value as an Excel cell: New York wall-clock times, text Excel can hold, dates Excel can show. */
+function xlsxCell(r: Record<string, unknown>, c: Col): Cell {
+  const v = value(r, c);
+  if (v instanceof Date) {
+    // Excel has no time zones: write New York wall-clock time (a date is noon UTC, the same day there).
+    const at = c.type === "datetime" ? (() => {
+      const ny = new Date(v.toLocaleString("en-US", { timeZone: TZ }));
+      return new Date(Date.UTC(ny.getFullYear(), ny.getMonth(), ny.getDate(), ny.getHours(), ny.getMinutes()));
+    })() : v;
+    // Excel's dates start in 1900; anything earlier (or absurdly late) is written as it was given.
+    const y = at.getUTCFullYear();
+    return y >= 1900 && y <= 9999 ? at : excelText(String(r[c.key]));
+  }
+  return typeof v === "string" ? excelText(safe(v)) : v;
+}
+
+/** Characters wide enough for a column's name (and its filter button) and most of what's in it, within limits. */
+function autoWidth(c: Col, header: string, cells: Cell[]) {
+  if (c.width) return c.width;
+  if (c.type === "date") return Math.max(14, header.length + 4);
+  if (c.type === "datetime") return Math.max(20, header.length + 4);
+  const lengths = cells.slice(0, 500).map((v) => (v === null ? 0 : typeof v === "number" ? v.toLocaleString("en-US").length : String(v).length));
+  // The 90th-longest-in-a-hundred, so one long note doesn't make the whole column wide.
+  const sorted = lengths.sort((a, b) => a - b);
+  const typical = sorted.length ? sorted[Math.floor((sorted.length - 1) * 0.9)] : 0;
+  return Math.min(c.type === "number" ? 18 : 50, Math.max(8, header.length + 4, typical + 2));
+}
+
 async function xlsx(spec: ExportSpec, by: string, at: Date): Promise<Buffer> {
   const wb = new ExcelJS.Workbook();
   wb.creator = "Lantern Forms";
   wb.created = at;
-  const note = `${spec.subtitle ? `${spec.subtitle} · ` : ""}exported ${stamp(at)} by ${by}`;
-  if (spec.stats?.length) {
-    const ws = wb.addWorksheet("Summary");
-    ws.getCell("A1").value = spec.title;
-    ws.getCell("A1").font = { bold: true, size: 14 };
-    ws.getCell("A2").value = note;
-    ws.getCell("A2").font = { italic: true, color: { argb: "FF6A7189" } };
-    ws.getColumn(1).width = 34;
-    ws.getColumn(2).width = 18;
-    spec.stats.forEach((s, i) => {
-      ws.getCell(`A${i + 4}`).value = s.label;
-      ws.getCell(`B${i + 4}`).value = s.value;
-      ws.getCell(`B${i + 4}`).font = { bold: true };
-    });
+  wb.title = excelText(spec.title);
+  // Totals are formulas: have Excel work them out when the file opens.
+  wb.calcProperties.fullCalcOnLoad = true;
+  const sheetName = sheetNamer();
+  const tableName = tableNamer();
+  const note = excelText(`${spec.subtitle ? `${spec.subtitle} · ` : ""}exported ${stamp(at)} by ${by}`);
+  const title = excelText(spec.title);
+  // Named first so a page's own sheet called "Summary" becomes "Summary (2)" rather than clashing.
+  const summary = spec.stats?.length ? wb.addWorksheet(sheetName("Summary")) : null;
+  const names = spec.sheets.map((s, si) => sheetName(s.name, `Sheet ${si + 1}`));
+
+  if (summary) {
+    summary.getCell("A1").value = title;
+    summary.getCell("A1").font = { bold: true, size: 14 };
+    summary.getCell("A2").value = note;
+    summary.getCell("A2").font = { italic: true, color: { argb: "FF6A7189" } };
+    summary.getColumn(1).width = 34;
+    summary.getColumn(2).width = 18;
+    let row = 4;
+    for (const s of spec.stats ?? []) {
+      summary.getCell(`A${row}`).value = excelText(s.label);
+      summary.getCell(`B${row}`).value = typeof s.value === "number" ? s.value : excelText(s.value);
+      summary.getCell(`B${row}`).font = { bold: true };
+      row++;
+    }
+    // What's in the workbook, each a link to its sheet.
+    if (names.length) {
+      row++;
+      summary.getCell(`A${row}`).value = "In this workbook";
+      summary.getCell(`A${row}`).font = { bold: true };
+      row++;
+      names.forEach((name, i) => {
+        summary.getCell(`A${row}`).value = { text: name, hyperlink: `'${name.replace(/'/g, "''")}'!A1` };
+        summary.getCell(`A${row}`).font = { color: { argb: "FF2A78D6" }, underline: true };
+        summary.getCell(`B${row}`).value = `${spec.sheets[i].rows.length.toLocaleString("en-US")} ${spec.sheets[i].rows.length === 1 ? "row" : "rows"}`;
+        summary.getCell(`B${row}`).font = { color: { argb: "FF6A7189" } };
+        row++;
+      });
+    }
   }
-  const used = new Set<string>();
+
   spec.sheets.forEach((sheet, si) => {
-    let name = sheet.name.replace(/[\\/?*[\]:]/g, " ").slice(0, 31) || `Sheet ${si + 1}`;
-    while (used.has(name.toLowerCase())) name = `${name.slice(0, 28)} ${si + 1}`;
-    used.add(name.toLowerCase());
+    const name = names[si];
     const ws = wb.addWorksheet(name, { views: [{ state: "frozen", ySplit: 3 }] });
-    ws.getCell("A1").value = spec.sheets.length > 1 ? `${spec.title} · ${sheet.name}` : spec.title;
+    ws.getCell("A1").value = spec.sheets.length > 1 ? excelText(`${spec.title} · ${sheet.name}`) : title;
     ws.getCell("A1").font = { bold: true, size: 14 };
-    ws.getCell("A2").value = `${sheet.rows.length} rows · ${note}`;
+    ws.getCell("A2").value = `${sheet.rows.length.toLocaleString("en-US")} ${sheet.rows.length === 1 ? "row" : "rows"} · ${note}`;
     ws.getCell("A2").font = { italic: true, color: { argb: "FF6A7189" } };
+
+    const headers = headerNames(sheet.columns.map((c) => c.label));
+    const cells = sheet.rows.map((r) => sheet.columns.map((c) => xlsxCell(r, c)));
     sheet.columns.forEach((c, i) => {
       const col = ws.getColumn(i + 1);
-      col.width = c.width ?? (c.type === "number" ? 12 : c.type === "datetime" ? 20 : c.type === "date" ? 14 : 22);
+      const values = cells.map((row) => row[i]);
+      col.width = autoWidth(c, headers[i], values);
       if (c.type === "date") col.numFmt = "mmm d, yyyy";
       if (c.type === "datetime") col.numFmt = "mmm d, yyyy h:mm AM/PM";
+      if (c.type === "number") col.numFmt = values.some((v) => typeof v === "number" && !Number.isInteger(v)) ? "#,##0.00" : "#,##0";
     });
+
+    // An Excel table: a filter and sort button on every column. A totals row sums the number columns
+    // with SUBTOTAL(109, …), which counts only the rows a filter leaves showing.
+    const table = tableName(name);
+    const totals = Boolean(sheet.totals) && cells.length > 0;
     ws.addTable({
-      name: `T${si + 1}`,
+      name: table,
       ref: "A3",
       headerRow: true,
+      totalsRow: totals,
       style: { theme: "TableStyleMedium2", showRowStripes: true },
-      columns: sheet.columns.map((c) => ({ name: c.label, filterButton: true })),
-      rows: sheet.rows.length
-        ? sheet.rows.map((r) =>
-            sheet.columns.map((c) => {
-              const v = value(r, c);
-              if (v instanceof Date && c.type === "datetime") {
-                // Excel has no time zones: write New York wall-clock time.
-                const ny = new Date(v.toLocaleString("en-US", { timeZone: TZ }));
-                return new Date(Date.UTC(ny.getFullYear(), ny.getMonth(), ny.getDate(), ny.getHours(), ny.getMinutes()));
-              }
-              return typeof v === "string" ? safe(v) : v;
-            })
-          )
-        : [sheet.columns.map(() => null)],
+      columns: sheet.columns.map((c, i): TableCol => {
+        const col: TableCol = { name: headers[i], filterButton: true };
+        if (!totals) return col;
+        if (i === 0) return { ...col, totalsRowLabel: "Total" };
+        if (c.type !== "number") return col;
+        const sum = cells.reduce((n, row) => n + (typeof row[i] === "number" ? (row[i] as number) : 0), 0);
+        // A plain name can use Excel's own "sum"; one with ' # [ ] needs them escaped in its formula.
+        return /['#[\]]/.test(headers[i])
+          ? { ...col, totalsRowFunction: "custom" as const, totalsRowFormula: `SUBTOTAL(109,${table}[${structuredRef(headers[i])}])`, totalsRowResult: sum }
+          : { ...col, totalsRowFunction: "sum" as const, totalsRowResult: sum };
+      }),
+      // An Excel table needs at least one row.
+      rows: cells.length ? cells : [sheet.columns.map(() => null)],
     });
+    if (totals) ws.getRow(3 + cells.length + 1).font = { bold: true };
+
+    // On paper: one page wide, the header row on every page.
+    ws.pageSetup.orientation = sheet.columns.length > 5 ? "landscape" : "portrait";
+    ws.pageSetup.fitToPage = true;
+    ws.pageSetup.fitToWidth = 1;
+    ws.pageSetup.fitToHeight = 0;
+    // ExcelJS writes the sheet's name into the print titles unescaped: only when it has no apostrophe.
+    if (!name.includes("'")) ws.pageSetup.printTitlesRow = "3:3";
+    ws.headerFooter.oddFooter = "&L&8Confidential&R&8Page &P of &N";
   });
   return Buffer.from(await wb.xlsx.writeBuffer());
 }
