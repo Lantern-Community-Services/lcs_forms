@@ -13,6 +13,8 @@ import { useAuthConfig } from "@/lib/queries";
 /**
  * Sign-in is Microsoft Entra ID only — one button, no form. The backend owns
  * the OAuth round trip; a failed attempt comes back here as ?error=<reason>.
+ * The button always opens Microsoft's account picker, because one device is
+ * often shared by several staff.
  *
  * Deliberately theme-independent: this screen is the front door, seen before
  * anyone's preferences are loaded, so it always wears the Lantern brand rather
@@ -94,7 +96,7 @@ export function SignInPage() {
     writeStorage(STAY_SIGNED_IN_KEY, next ? "1" : "0");
   }
 
-  async function start(selectAccount = false) {
+  async function start() {
     setMessage(null);
     // Leaving for Microsoft with no connection strands a home-screen app on a
     // browser error page with no way back, so check first.
@@ -104,7 +106,9 @@ export function SignInPage() {
     }
     setRedirecting(true);
     signInWithMicrosoft(params.get("returnTo") ?? undefined, {
-      selectAccount,
+      // Always Microsoft's account picker: several people share one device, so
+      // going straight through would sign the next person in as the last one.
+      selectAccount: true,
       // Only the screen that offers the choice gets to make it.
       staySignedIn: phone ? staySignedIn : undefined,
     });
@@ -137,13 +141,6 @@ export function SignInPage() {
           <h1 className="mt-[26px] text-center text-title font-heading font-extrabold text-ink md:mt-6">
             Sign in to Lantern Forms
           </h1>
-          {/* There is no Lantern Forms password to have forgotten. Google
-              Workspace partners come through the same button: Entra federates
-              their address to Google. */}
-          <p className="mt-2 text-center text-label text-muted">
-            Use your work account. Partner staff on Google Workspace: enter your work email and
-            Microsoft will send you on to Google.
-          </p>
 
           {message ? (
             <div
@@ -221,16 +218,6 @@ export function SignInPage() {
               Stay signed in on this phone <span className="text-muted">· unlock with Face ID</span>
             </span>
           </label>
-
-          {/* For the few people signed into more than one work account. */}
-          <button
-            type="button"
-            onClick={() => void start(true)}
-            disabled={redirecting}
-            className="mt-2.5 min-h-[44px] w-full text-center text-body font-semibold text-[#2c3453] hover:underline disabled:opacity-50 dark:text-[#78b8d4] md:mt-3 md:min-h-0 md:text-label"
-          >
-            Use a different account
-          </button>
         </div>
 
         {/* On a phone this holds the bottom edge instead of trailing the button,
