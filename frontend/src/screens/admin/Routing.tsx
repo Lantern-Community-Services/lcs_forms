@@ -70,6 +70,8 @@ interface Route {
   /** Needs attention now: red in the bell, pinned on their list, emailed at once. */
   urgent?: boolean;
   subject?: string;
+  /** Replies to its emails go to whoever filed the entry. */
+  replyToSubmitter?: boolean;
   /** What the people on it have to do, shown in the email. */
   whatToDo?: string;
   /** Answers shown in the email, to Lantern addresses only (RoutingView.emailFields). */
@@ -500,9 +502,21 @@ function RouteCard({ route, event, roles, sites, formId, emailFields, onChange, 
         {!route.template && (
           <Row label="Subject">
             <Input value={route.subject ?? ""} onChange={(e) => set({ subject: e.target.value || undefined })} placeholder="The form's own subject" className="max-w-[420px]" aria-label="Subject" />
-            <p className="mt-1 text-caption text-muted">Optional. Can use {"{form}"}, {"{site}"}, {"{title}"} and {"{date}"}. Never put a resident's name here: it's the email subject.</p>
+            <p className="mt-1 text-caption text-muted">
+              Optional. Can use {"{form}"}, {"{site}"}, {"{title}"} and {"{date}"}, and an answer that can go in an email by its id, like {"{employee_name}"}. Never put a resident's name here: it's the email subject.
+            </p>
           </Row>
         )}
+
+        <Row label="Replies">
+          <label className="flex items-start gap-2 pt-1 text-label text-ink">
+            <Switch checked={route.replyToSubmitter ?? false} onCheckedChange={(v) => set({ replyToSubmitter: v || undefined })} className="mt-0.5" aria-label="Replies go to whoever filed it" />
+            <span>
+              Replies go to whoever filed it
+              <span className="block text-caption text-muted">For emails to outside addresses, like a partner's helpdesk: when they answer, it goes to the person who filled in the form.</span>
+            </span>
+          </label>
+        </Row>
 
         <EmailParts
           whatToDo={route.whatToDo}
