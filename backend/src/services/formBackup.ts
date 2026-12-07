@@ -142,12 +142,14 @@ interface SiteForm {
 
 /**
  * Code-form collections the backup keeps: the platform's own settings for the
- * form (routing, schedule, who sees entries, sharing) and the ones its
- * form.json marks "backup": true (lists and settings an admin edits). The
- * rest hold whatever the form's code stores there, residents' details
- * included, so they stay in the site's database.
+ * form (routing, who sees entries, sharing) and the ones its form.json marks
+ * "backup": true (lists and settings an admin edits). The rest hold whatever
+ * the form's code stores there, residents' details included, so they stay in
+ * the site's database. Not "__schedule" either: that's only the scheduler's
+ * "already ran today" marks (apps/schedule.ts), which changed the backup every
+ * time a scheduled action ran.
  */
-const PLATFORM_COLLECTIONS = ["__routing", "__schedule", "access", "sharing"];
+const PLATFORM_COLLECTIONS = ["__routing", "access", "sharing"];
 
 function backedUpCollections(files: Snapshot): Set<string> {
   const out = new Set(PLATFORM_COLLECTIONS);
@@ -169,6 +171,46 @@ interface HeldForm {
   updatedAt: Date;
 }
 
+/** Every collection name any code form here had backed up, at the last full read (for siteStamp). */
+let keptCollections: string[] = [...PLATFORM_COLLECTIONS].sort();
+
+const stampOf = (d: Date | null | undefined) => d?.getTime() ?? 0;
+
+/** The records of these collections (any form): how many, and when one last changed. */
+async function recordsStamp(collections: string[]) {
+  const r = await prisma.formRecord.aggregate({ where: { collection: { in: collections } }, _count: { _all: true }, _max: { updatedAt: true } });
+  return [collections, r._count._all, stampOf(r._max.updatedAt)];
+}
+
+/**
+ * What changes whenever anything readSite reads could have changed: how many forms,
+ * published versions, kept collection records, catalog cards and components there are
+ * and when each last changed, and the roster names (which decide what's held). A handful
+ * of small queries instead of reading every form and version in full. JSON.stringify it
+ * to compare; the records' part is [RECORDS].
+ */
+const RECORDS = 2;
+async function siteStamp(): Promise<unknown[]> {
+  const [forms, versions, records, categories, cards, components, names] = await Promise.all([
+    prisma.builtForm.aggregate({ _count: { _all: true }, _max: { updatedAt: true } }),
+    prisma.builtFormVersion.aggregate({ _count: { _all: true }, _max: { createdAt: true } }),
+    recordsStamp(keptCollections),
+    prisma.formCategory.aggregate({ _count: { _all: true }, _max: { updatedAt: true } }),
+    prisma.formLink.aggregate({ _count: { _all: true }, _max: { updatedAt: true } }),
+    prisma.uiComponent.aggregate({ _count: { _all: true }, _max: { updatedAt: true } }),
+    rosterNames(),
+  ]);
+  return [
+    [forms._count._all, stampOf(forms._max.updatedAt)],
+    [versions._count._all, stampOf(versions._max.createdAt)],
+    records,
+    [categories._count._all, stampOf(categories._max.updatedAt)],
+    [cards._count._all, stampOf(cards._max.updatedAt)],
+    [components._count._all, stampOf(components._max.updatedAt)],
+    crypto.createHash("sha256").update([...names].sort().join("\n")).digest("hex"),
+  ];
+}
+
 /** Every form on this site, and the site's own files (under sites/<site>/, without sync.json). */
 async function readSite(): Promise<{ forms: Map<string, SiteForm>; files: Snapshot; held: Map<string, HeldForm>; names: Set<string> }> {
   const prefix = `sites/${backupSite()}`;
@@ -186,6 +228,7 @@ async function readSite(): Promise<{ forms: Map<string, SiteForm>; files: Snapsh
   const catName = new Map(categories.map((c) => [c.id, c.name]));
   const cardOf = new Map(cards.map((c) => [c.id, c]));
   const out = new Map<string, SiteForm>();
+  const kept = new Set(PLATFORM_COLLECTIONS);
 
   for (const f of forms) {
     const kind: Kind = f.kind === "code" ? "code" : "basic";
@@ -224,6 +267,7 @@ async function readSite(): Promise<{ forms: Map<string, SiteForm>; files: Snapsh
     for (const v of mine) if (!namesIn(v.schema, names, 1).length) files[`${base}/versions/v${v.version}.json`] = json(JSON.parse(v.schema));
     if (kind === "code") {
       const keep = backedUpCollections((JSON.parse(f.liveSchema ?? f.draftSchema) as { files: Snapshot }).files);
+      for (const name of keep) kept.add(name);
       const byCollection = new Map<string, { id: string; data: unknown; updatedByName: string | null }[]>();
       for (const r of records.filter((r) => r.formId === f.id && keep.has(r.collection))) {
         byCollection.set(r.collection, [...(byCollection.get(r.collection) ?? []), { id: r.docId, data: JSON.parse(r.data), updatedByName: r.updatedByName }]);
@@ -257,6 +301,7 @@ async function readSite(): Promise<{ forms: Map<string, SiteForm>; files: Snapsh
         .map((k) => ({ title: k.title, url: k.url, description: k.description, keywords: k.keywords, badge: k.badge, icon: k.icon, roles: k.roles ? k.roles.split(",") : [], active: k.active })),
     }))
   );
+  keptCollections = [...kept].sort();
   return { forms: out, files, held, names };
 }
 
@@ -640,6 +685,8 @@ export async function pullForm(view: RepoView, key: string, actor: Actor, ctx: P
 // ── The server's schedule ────────────────────────────────────────────────
 
 const EVERY_MS = 10 * 60_000;
+/** The timer reads the whole site at least this often, even when nothing seems to have changed. */
+const FULL_AT_LEAST_MS = 6 * 60 * 60_000;
 
 export type JobAction = "sync" | "keep" | "remove" | "backup";
 
@@ -669,6 +716,8 @@ export interface BackupStatus {
   site: string;
   running: boolean;
   lastCheckedAt: string | null;
+  /** When it last read every form and compared it with the backup (the timer skips that when nothing changed). */
+  lastFullCheckAt: string | null;
   lastCommitAt: string | null;
   lastCommitUrl: string | null;
   lastError: string | null;
@@ -683,6 +732,7 @@ export interface BackupStatus {
 const state = {
   running: false,
   lastCheckedAt: null as string | null,
+  lastFullCheckAt: null as string | null,
   lastCommitAt: null as string | null,
   lastCommitUrl: null as string | null,
   lastError: null as string | null,
@@ -725,13 +775,56 @@ function needConfig() {
   if (!backupConfigured()) throw badRequest("The form backup isn't set up on this server (FORM_BACKUP_REPO and FORM_BACKUP_TOKEN).");
 }
 
-/** Compare with the backup and save what changed here. Inside exclusive(). */
-async function backupOnce(by?: string) {
+/**
+ * What the last full run that succeeded saw: siteStamp() before it read the site, and the
+ * branch's head after it saved. While both are the same, nothing here or in the backup has
+ * changed, so the timer needn't read every form and version again (each run used to: about
+ * 10 s of queries and a minute of CPU on Azure dev, every 10 minutes).
+ */
+let lastGood: { site: string; head: string; at: number } | null = null;
+
+/** The next timer run reads the whole site (after the test-site reset rewrites forms in place). */
+export function forgetBackupCheck() {
+  lastGood = null;
+}
+
+/** The backup branch's head commit, or null when it can't be read (the full run then says why). */
+async function branchHead(): Promise<string | null> {
+  const ref = await gh<{ object?: { sha: string } }>("GET", `/git/ref/heads/${encodeURIComponent(env.formBackup.branch)}`);
+  return ref.status === 200 && ref.data.object ? ref.data.object.sha : null;
+}
+
+/** Nothing changed since the last full run, here or in the backup: the timer can skip this one. */
+async function unchanged(): Promise<boolean> {
+  if (!lastGood || Date.now() - lastGood.at >= FULL_AT_LEAST_MS || Object.keys(state.baseOverride).length) return false;
   try {
+    const [site, head] = await Promise.all([siteStamp(), branchHead()]);
+    return JSON.stringify(site) === lastGood.site && head === lastGood.head;
+  } catch {
+    return false; // the full run says what's wrong
+  }
+}
+
+/**
+ * Compare with the backup and save what changed here. Inside exclusive().
+ * `skipIfUnchanged` (the timer): don't read the whole site when nothing changed since the last run.
+ */
+async function backupOnce(by?: string, opts: { skipIfUnchanged?: boolean } = {}) {
+  if (opts.skipIfUnchanged && (await unchanged())) {
+    state.lastCheckedAt = new Date().toISOString();
+    return backupStatus();
+  }
+  try {
+    // Before reading the site, so a change made while this runs is seen by the next run.
+    const kept = keptCollections.join("\n");
+    const site = await siteStamp();
     const view = await githubView();
     const plan = await planBackup(view, state.baseOverride);
-    state.lastCheckedAt = new Date().toISOString();
+    // Reading the site can add collections to watch (always on a server's first run): their part now.
+    if (keptCollections.join("\n") !== kept) site[RECORDS] = await recordsStamp(keptCollections);
+    state.lastCheckedAt = state.lastFullCheckAt = new Date().toISOString();
     const r = await commitToGitHub(view.head, plan.writes, plan.message);
+    lastGood = { site: JSON.stringify(site), head: r.commit, at: Date.now() };
     state.forms = plan.forms;
     state.baseOverride = {};
     if (r.changed) {
@@ -741,6 +834,7 @@ async function backupOnce(by?: string) {
     }
     state.lastError = null;
   } catch (err) {
+    lastGood = null;
     state.lastError = err instanceof Error ? err.message : String(err);
     console.error("[backup] form backup failed:", state.lastError);
   }
@@ -905,10 +999,16 @@ export async function removeFromBackup(key: string, actor: Actor) {
   });
 }
 
+/** What the timer runs: a backup that skips reading the site when nothing changed. Waits for it. */
+export async function runScheduledBackup() {
+  needConfig();
+  return exclusive(() => backupOnce(undefined, { skipIfUnchanged: true }));
+}
+
 export function startFormBackup() {
   if (!backupConfigured()) return false;
   const tick = () => {
-    if (!state.running) void exclusive(() => backupOnce());
+    if (!state.running) void runScheduledBackup();
   };
   setTimeout(tick, 30_000).unref();
   setInterval(tick, EVERY_MS).unref();
