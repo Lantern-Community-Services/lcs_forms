@@ -16,7 +16,7 @@ const templateShape = z
   .object({
     name: z.string().describe("What it's called where people pick it, e.g. “HR request”"),
     description: z.string().optional().describe("When to use it, one line"),
-    kind: z.enum(["message", "report", "system"]).optional().describe('"message" (default for a new one): routes and code forms. "report": weekly summary reports. "system": the site\'s own emails (can only be changed, not made). Leave it out when changing one.'),
+    kind: z.enum(["message", "report", "system"]).optional().describe('"message" (default for a new one): routes and code forms. "report": summary reports (weekly or monthly). "system": the site\'s own emails (can only be changed, not made). Leave it out when changing one.'),
     subject: z.string().optional().describe("The email subject (and the in-app title). Message tags: {title} {form} {site} {at_site} {for_site} {event} {date}. Report tags: {report} {form} {site} {count} {date}. Never answers or resident details."),
     heading: z.string().optional().describe("The big line at the top of the email. Default: the subject."),
     intro: z.string().optional().describe("A line under the heading, e.g. “A request came in on “{form}”{for_site}.”"),

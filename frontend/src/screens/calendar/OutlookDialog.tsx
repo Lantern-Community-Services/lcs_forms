@@ -27,6 +27,7 @@ const REMINDERS = [
  * invite from whoever added the event (Outlook emails it), or added quietly to
  * their calendar with their own Microsoft sign-in, no email. Opens by itself the first time someone visits the calendar; after
  * that it's the Outlook button. Saving nothing is an answer too ("None for me").
+ * Each save also cleans up their Outlook a few minutes later: what they don't get any more comes out.
  */
 export function OutlookDialog({ open, onClose }: { open: boolean; onClose: () => void }) {
   const toast = useToast();
@@ -54,7 +55,15 @@ export function OutlookDialog({ open, onClose }: { open: boolean; onClose: () =>
     save.mutate(body, {
       onSuccess: () => {
         const any = body.everySite || body.siteIds.length > 0;
-        toast(any ? (data?.enabled ? "Saved. Your Outlook updates in a minute or two." : "Saved.") : "Saved. Nothing will be added to your Outlook.");
+        toast(
+          !data?.enabled
+            ? any ? "Saved." : "Saved. Nothing will be added to your Outlook."
+            : any
+              ? "Saved. Your Outlook updates in a few minutes."
+              : data.canWriteMine
+                ? "Saved. What Lantern Forms added to your Outlook comes out in a few minutes."
+                : "Saved. What Lantern Forms added to your Outlook comes out the next time you sign in with Microsoft."
+        );
         onClose();
       },
       onError: (e) => toast(errorMessage(e, "Couldn't save. Try again."), "error"),

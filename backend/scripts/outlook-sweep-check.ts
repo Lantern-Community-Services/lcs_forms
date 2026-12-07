@@ -1,0 +1,322 @@
+/**
+ * Checks the clean-up of someone's own Outlook after they answer the "Add to my Outlook" popup
+ * (services/outlookSync.ts sweepOutlook, run by the queue when User.calendarSweepAt is due):
+ *   - someone who turned it off ("None for me") loses every quiet copy the app wrote, past
+ *     events' and ones it lost track of included, and the app's invites Exchange left there as
+ *     "Canceled: ...";
+ *   - meetings they sent for others, invites still on, and anything else of theirs stay;
+ *   - someone still following keeps their copies (past events' too), losing only lost ones;
+ *   - nothing happens before it's due; without a sign-in it waits for one; a failure is tried later;
+ *   - Exchange refusing the date filter falls back to the whole calendar, page by page;
+ *   - the calendar_sweep migration queues one for exactly the people who chose "None for me".
+ * Against a throwaway database and a fake Graph kept in memory: any other network call fails
+ * the check, so nothing leaves this computer.
+ *
+ *   DATABASE_URL=<throwaway db> npx tsx scripts/outlook-sweep-check.ts --db <its name>
+ *
+ * --db must repeat the database's name, on localhost, so this can't be pointed at a real one by
+ * accident. Exits non-zero on the first failed check.
+ */
+import { readFileSync } from "node:fs";
+
+const arg = (name: string) => {
+  const i = process.argv.indexOf(`--${name}`);
+  return i > 0 ? process.argv[i + 1] : undefined;
+};
+const url = process.env.DATABASE_URL ?? "";
+const dbName = /database=([^;]+)/i.exec(url)?.[1];
+if (!dbName || dbName !== arg("db") || !/sqlserver:\/\/(localhost|127\.0\.0\.1)[:;]/i.test(url)) {
+  console.error("Refusing: pass --db <name> matching DATABASE_URL's database, on localhost (a throwaway database).");
+  process.exit(2);
+}
+
+const { prisma } = await import("../src/prisma.js");
+const { runQueue, useGraphForTests, EXTENSION } = await import("../src/services/outlookSync.js");
+
+let passed = 0;
+function check(cond: unknown, what: string): asserts cond {
+  if (!cond) {
+    console.error(`✗ ${what}`);
+    process.exit(1);
+  }
+  passed++;
+  console.log(`✓ ${what}`);
+}
+
+// ── A fake Graph: each person's calendar, in memory ─────────────────────────
+
+const EXT_ID = `Microsoft.OutlookServices.OpenTypeExtension.${EXTENSION}`;
+type Ext = { extensionName: string; calendarEventId: string; kind?: string };
+type Item = {
+  id: string;
+  subject: string;
+  createdDateTime: string;
+  isOrganizer: boolean;
+  isCancelled: boolean;
+  isOnlineMeeting: boolean;
+  attendees: unknown[];
+  bodyPreview: string;
+  extensions: Ext[];
+};
+const calendars = new Map<string, Map<string, Item>>();
+const calendarOf = (userId: string) => {
+  if (!calendars.has(userId)) calendars.set(userId, new Map());
+  return calendars.get(userId)!;
+};
+const calls: { userId: string; method: string; path: string }[] = [];
+let n = 0;
+/** Exchange answering 400 to the createdDateTime filter, or 500 to any list, for these people. */
+const refuseDateFilter = new Set<string>();
+const failLists = new Set<string>();
+/** Items per page the fake hands back, whatever $top asks, so paging is exercised. */
+const PAGE = 3;
+
+const OUR_BODY = "Open it in Lantern Forms for the details.From the Lantern Forms calendar. Changes made in Outlook aren't kept; change it in Lantern Forms.";
+function put(userId: string, it: Partial<Item> & { subject: string }): Item {
+  n++;
+  const item: Item = {
+    id: `item-${n}`,
+    createdDateTime: "2026-11-15T12:00:00Z",
+    isOrganizer: true,
+    isCancelled: false,
+    isOnlineMeeting: false,
+    attendees: [],
+    bodyPreview: "",
+    extensions: [],
+    ...it,
+  };
+  calendarOf(userId).set(item.id, item);
+  return item;
+}
+const tag = (calendarEventId: string, kind?: "meeting" | "copy"): Ext[] => [{ extensionName: EXTENSION, calendarEventId, ...(kind ? { kind } : {}) }];
+const shown = (it: Item) => ({ ...it, extensions: it.extensions.map((e) => ({ id: EXT_ID, ...e })) });
+const json = (status: number, body?: unknown) =>
+  new Response(body === undefined ? null : JSON.stringify(body), { status, headers: { "Content-Type": "application/json" } });
+
+const fakeGraph = (async (input: string | URL | Request, init?: RequestInit) => {
+  const href = String(input);
+  const method = (init?.method ?? "GET").toUpperCase();
+  const userId = String((init?.headers as Record<string, string>)?.Authorization ?? "").replace("Bearer token-", "");
+  const u = new URL(href);
+  if (u.origin !== "https://graph.microsoft.com" || !u.pathname.startsWith("/v1.0/me/")) throw new Error(`Unexpected network call: ${method} ${href}`);
+  const path = u.pathname.slice("/v1.0/me".length);
+  calls.push({ userId, method, path: `${path}${u.search}` });
+  const cal = calendarOf(userId);
+  const body = init?.body ? JSON.parse(String(init.body)) : undefined;
+  let m: RegExpExecArray | null;
+
+  if (method === "GET" && path === "/events") {
+    if (failLists.has(userId)) return json(500, { error: { message: "Something went wrong" } });
+    const filter = u.searchParams.get("$filter");
+    const expand = u.searchParams.get("$expand") ?? "";
+    if (!expand.includes(`id eq '${EXT_ID}'`)) return json(400, { error: { message: `Unexpected list query: ${u.search}` } });
+    let since = "";
+    if (filter !== null) {
+      const f = /^createdDateTime ge (\d{4}-\d\d-\d\dT\d\d:\d\d:\d\dZ)$/.exec(filter);
+      if (!f) return json(400, { error: { message: `Unexpected filter: ${filter}` } });
+      if (refuseDateFilter.has(userId)) return json(400, { error: { code: "ErrorInvalidProperty", message: "The property 'createdDateTime' does not support filtering." } });
+      since = f[1];
+    }
+    const all = [...cal.values()].filter((x) => x.createdDateTime >= since);
+    const skip = Number(u.searchParams.get("$skip") ?? 0);
+    const value = all.slice(skip, skip + PAGE).map(shown);
+    const next = new URL(href);
+    next.searchParams.set("$skip", String(skip + PAGE));
+    return json(200, { value, ...(skip + PAGE < all.length ? { "@odata.nextLink": next.toString() } : {}) });
+  }
+  if (method === "POST" && path === "/events") {
+    const it = put(userId, { subject: body.subject, attendees: body.attendees ?? [], extensions: (body.extensions ?? []).map((e: Ext) => ({ extensionName: e.extensionName, calendarEventId: e.calendarEventId, kind: e.kind })) });
+    return json(201, shown(it));
+  }
+  if ((m = /^\/events\/([^/]+)$/.exec(path))) {
+    const it = cal.get(decodeURIComponent(m[1]));
+    if (!it) return json(404, { error: { message: "Not found" } });
+    if (method === "GET") return json(200, { id: it.id, extensions: u.searchParams.get("$expand")?.includes(EXT_ID) ? shown(it).extensions : undefined });
+    if (method === "PATCH") {
+      Object.assign(it, { subject: body.subject ?? it.subject });
+      return json(200, shown(it));
+    }
+    if (method === "DELETE") {
+      cal.delete(it.id);
+      return json(204);
+    }
+  }
+  throw new Error(`Unexpected Graph call: ${method} ${href}`);
+}) as typeof fetch;
+
+/** Who has a Microsoft sign-in the app can use. */
+const signedIn = new Set<string>();
+useGraphForTests(fakeGraph, async (userId) => (signedIn.has(userId) ? `token-${userId}` : null));
+
+// ── The people, a site, the events ──────────────────────────────────────────
+
+const stamp = Date.now().toString(36);
+const site = await prisma.site.create({ data: { code: `sweep-${stamp}`, name: `Sweep Hall ${stamp}` } });
+const person = (name: string, data: Record<string, unknown> = {}) =>
+  prisma.user.create({ data: { name, email: `${name.toLowerCase().replace(/\W+/g, ".")}.${stamp}@example.org`, roleKey: "admin", status: "active", calendarSyncSetAt: new Date(), ...data } });
+// Turned it off ("None for me"): nothing followed. Signed in with Microsoft.
+const mike = await person("Mike Off");
+// Still follows the site.
+const pat = await person("Pat Following", { calendarFollows: { create: { siteId: site.id } } });
+// Turned it off, but signed out of Microsoft.
+const nora = await person("Nora Signed Out");
+// Never answered the popup: the migration leaves them be.
+const una = await person("Una Unasked", { calendarSyncSetAt: null });
+signedIn.add(mike.id);
+signedIn.add(pat.id);
+
+const event = (title: string, date: string, data: Record<string, unknown> = {}) =>
+  prisma.calendarEvent.create({
+    data: {
+      title, allSites: false, startDate: date, startTime: "10:00", endDate: date, endTime: "11:00",
+      firstDate: date, lastDate: date, createdByName: "Someone", sites: { create: { siteId: site.id } },
+      // Sent to Outlook long ago: only what a test marks is re-sent.
+      outlookDirty: false, ...data,
+    },
+  });
+const inDays = (d: number) => new Date(Date.now() + d * 86_400_000).toISOString().slice(0, 10);
+const past = await event("Coffee & Talk (last month)", "2026-11-10");
+const pastLost = await event("Arts & Crafts (last month)", "2026-11-12");
+const upcoming = await event("Games Galore", inDays(7));
+const weekly = await event("Weekly huddle", inDays(-30), { recurrence: JSON.stringify({ freq: "weekly", interval: 1, weekdays: [1], end: { kind: "never" } }), lastDate: null });
+
+/** A quiet copy in someone's calendar, tracked by the app (CalendarCopy) or not (lost track of). */
+async function copy(userId: string, ev: { id: string; title: string }, tracked: boolean, kind: "copy" | undefined = "copy") {
+  const it = put(userId, { subject: ev.title, bodyPreview: OUR_BODY, extensions: tag(ev.id, kind) });
+  if (tracked) await prisma.calendarCopy.create({ data: { eventId: ev.id, userId, mailbox: "x@example.org", outlookEventId: it.id, hash: "h" } });
+  return it;
+}
+
+// Mike's calendar, as "None for me" left it.
+const m = {
+  pastCopy: await copy(mike.id, past, true),
+  pastLost: await copy(mike.id, pastLost, false),
+  upcomingCopy: await copy(mike.id, upcoming, true),
+  upcomingLost: await copy(mike.id, upcoming, false),
+  weeklyCopy: await copy(mike.id, weekly, true),
+  legacyCopy: await copy(mike.id, past, false, undefined),
+  meetingHeSent: put(mike.id, { subject: "Audit walkthrough", isOnlineMeeting: true, attendees: [{}], bodyPreview: OUR_BODY, extensions: tag("evt-he-sent", "meeting") }),
+  legacyMeetingHeSent: put(mike.id, { subject: "Budget huddle", attendees: [{}], bodyPreview: OUR_BODY, extensions: tag("evt-he-sent-2") }),
+  cancelledInvite: put(mike.id, { subject: "Canceled: FY27 RD1 Internal Audit - Leeward", isOrganizer: false, isCancelled: true, bodyPreview: OUR_BODY }),
+  cancelledByRemoval: put(mike.id, { subject: "Canceled: Staff meeting", isOrganizer: false, isCancelled: true, bodyPreview: "Removed from the Lantern Forms calendar. Join the Teams meeting Open it in Lantern Forms for the details." }),
+  cancelledTaggedInvite: put(mike.id, { subject: "Canceled: Weekly huddle", isOrganizer: false, isCancelled: true, bodyPreview: "", extensions: tag(weekly.id, "meeting") }),
+  inviteStillOn: put(mike.id, { subject: "Board meeting", isOrganizer: false, bodyPreview: OUR_BODY }),
+  someoneElsesCancelled: put(mike.id, { subject: "Canceled: Lunch with the auditors", isOrganizer: false, isCancelled: true, bodyPreview: "Sorry, need to move this." }),
+  ownAppointment: put(mike.id, { subject: "Dentist", bodyPreview: "Bring the insurance card" }),
+  oldOwnAppointment: put(mike.id, { subject: "Before the app", createdDateTime: "2026-06-01T09:00:00Z" }),
+};
+// Pat's: still following the site.
+const p = {
+  pastCopy: await copy(pat.id, past, true),
+  upcomingCopy: await copy(pat.id, upcoming, true),
+  lost: await copy(pat.id, upcoming, false),
+  cancelledInvite: put(pat.id, { subject: "Canceled: Coffee & Talk", isOrganizer: false, isCancelled: true, bodyPreview: OUR_BODY }),
+};
+// Nora's: one copy she shouldn't have.
+const noraCopy = await copy(nora.id, past, true);
+
+const has = (userId: string, it: Item) => calendarOf(userId).has(it.id);
+const sweepAt = async (userId: string) => (await prisma.user.findUniqueOrThrow({ where: { id: userId }, select: { calendarSweepAt: true } })).calendarSweepAt;
+const due = (userIds: string[], at = new Date(Date.now() - 1000)) => prisma.user.updateMany({ where: { id: { in: userIds } }, data: { calendarSweepAt: at } });
+const lists = (userId: string) => calls.filter((c) => c.userId === userId && c.method === "GET" && c.path.startsWith("/events?"));
+const filterOf = (c: { path: string }) => new URL(`https://graph.microsoft.com${c.path}`).searchParams.get("$filter");
+
+// ── 0. The migration queues a clean-up for those who chose "None for me" ───
+
+const sql = readFileSync(new URL("../prisma/migrations/20261207180000_calendar_sweep/migration.sql", import.meta.url), "utf8");
+const exec = /EXEC\('(.*)'\);/.exec(sql)?.[1]?.replace(/''/g, "'");
+check(exec, "the migration has its UPDATE");
+await prisma.user.updateMany({ where: { id: { in: [mike.id, pat.id, nora.id, una.id] } }, data: { calendarSweepAt: null } });
+await prisma.$executeRawUnsafe(exec);
+check((await sweepAt(mike.id)) && (await sweepAt(nora.id)), "it queues one for people who turned it off");
+check(!(await sweepAt(pat.id)) && !(await sweepAt(una.id)), "not for someone still following, nor someone never asked");
+await prisma.user.updateMany({ where: { id: { in: [mike.id, pat.id, nora.id, una.id] } }, data: { calendarSweepAt: null } });
+
+// ── 1. Not due yet: the popup's save re-sends events first, nothing swept ──
+
+await due([mike.id], new Date(Date.now() + 2 * 60_000));
+await prisma.calendarEvent.update({ where: { id: upcoming.id }, data: { outlookDirty: true } });
+await runQueue();
+check(
+  !(await prisma.calendarCopy.findFirst({ where: { userId: mike.id, eventId: upcoming.id } })) &&
+    (await prisma.calendarOutlookTrash.count({ where: { ownerId: mike.id, outlookEventId: m.upcomingCopy.id } })) === 1,
+  "the upcoming event's re-send lets go of his tracked copy, to be deleted on the next pass (as before)"
+);
+check(has(mike.id, m.pastCopy) && has(mike.id, m.cancelledInvite) && has(mike.id, m.upcomingLost), "nothing else is touched before the clean-up is due");
+check(Boolean(await sweepAt(mike.id)), "and it's still waiting");
+
+// ── 2. Due: Mike's Outlook is cleaned up ───────────────────────────────────
+
+await due([mike.id]);
+await runQueue();
+check(!(await sweepAt(mike.id)), "done, nothing left due");
+check(!has(mike.id, m.upcomingCopy), "the upcoming event's copy is gone");
+check(!has(mike.id, m.pastCopy), "a past event's copy he wouldn't get now comes out");
+check(!(await prisma.calendarCopy.findFirst({ where: { userId: mike.id, eventId: past.id } })), "and the app forgets it");
+check(!has(mike.id, m.pastLost) && !has(mike.id, m.upcomingLost), "copies the app lost track of come out, past and upcoming");
+check(!has(mike.id, m.legacyCopy), "a copy tagged before kinds were comes out");
+check(has(mike.id, m.weeklyCopy), "an ongoing series' tracked copy is left to the event's own re-send");
+check(!has(mike.id, m.cancelledInvite) && !has(mike.id, m.cancelledByRemoval) && !has(mike.id, m.cancelledTaggedInvite), "the app's cancelled invites come out");
+check(has(mike.id, m.meetingHeSent) && has(mike.id, m.legacyMeetingHeSent), "meetings he sent for others stay (removing one would call it off)");
+check(has(mike.id, m.inviteStillOn), "an invite that wasn't cancelled stays");
+check(has(mike.id, m.someoneElsesCancelled) && has(mike.id, m.ownAppointment) && has(mike.id, m.oldOwnAppointment), "his own things stay, cancelled or not");
+const mikeLists = lists(mike.id);
+check(mikeLists.length > 1 && mikeLists.every((c) => filterOf(c) === "createdDateTime ge 2026-10-01T00:00:00Z"), "it looks only since the app began writing, page by page");
+check(!calls.some((c) => c.userId === mike.id && c.method === "DELETE" && [m.meetingHeSent, m.inviteStillOn, m.ownAppointment].some((x) => c.path === `/events/${x.id}`)), "no delete was even tried on what stays");
+
+// ── 3. Someone still following: keeps their copies, loses only lost ones ──
+
+await due([pat.id]);
+refuseDateFilter.add(pat.id);
+await runQueue();
+check(!(await sweepAt(pat.id)), "Pat's clean-up is done");
+check(has(pat.id, p.pastCopy) && has(pat.id, p.upcomingCopy), "copies of events Pat still gets stay, past ones included");
+check(!has(pat.id, p.lost) && !has(pat.id, p.cancelledInvite), "a lost copy and a cancelled invite come out");
+const patLists = lists(pat.id);
+check(patLists.some((c) => filterOf(c) !== null) && patLists.some((c) => filterOf(c) === null), "Exchange refusing the date filter: the whole calendar is looked through instead");
+
+// ── 4. No sign-in: waits for one; a failure is tried again later ───────────
+
+await due([nora.id]);
+let r = await runQueue();
+check(Boolean(await sweepAt(nora.id)) && has(nora.id, noraCopy) && r.waiting >= 1, "without her sign-in Nora's clean-up waits");
+signedIn.add(nora.id);
+failLists.add(nora.id);
+r = await runQueue();
+const later = await sweepAt(nora.id);
+check(r.failed >= 1 && later && later.getTime() > Date.now() + 50 * 60_000, "a clean-up that fails is put off an hour");
+check(has(nora.id, noraCopy), "and nothing was deleted");
+failLists.delete(nora.id);
+await due([nora.id]);
+await runQueue();
+check(!(await sweepAt(nora.id)) && !has(nora.id, noraCopy), "once she can be reached, it's done");
+
+// ── 5. Asked for again while running: not lost ─────────────────────────────
+
+await due([mike.id]);
+const resaved = new Date(Date.now() + 2 * 60_000);
+const before = calls.length;
+// The popup saved again between the queue reading who's due and finishing: simulated by
+// changing it after the run reads it, via the first Graph call of Mike's clean-up.
+let bumped = false;
+const realFetch = fakeGraph;
+useGraphForTests(
+  (async (input: string | URL | Request, init?: RequestInit) => {
+    if (!bumped && String((init?.headers as Record<string, string>)?.Authorization ?? "").endsWith(mike.id)) {
+      bumped = true;
+      await prisma.user.update({ where: { id: mike.id }, data: { calendarSweepAt: resaved } });
+    }
+    return realFetch(input, init);
+  }) as typeof fetch,
+  async (userId) => (signedIn.has(userId) ? `token-${userId}` : null)
+);
+await runQueue();
+check(calls.length > before && (await sweepAt(mike.id))?.getTime() === resaved.getTime(), "a save during a clean-up keeps the next one due");
+
+// ── Clean up ────────────────────────────────────────────────────────────────
+
+await prisma.calendarEvent.deleteMany({ where: { id: { in: [past.id, pastLost.id, upcoming.id, weekly.id] } } });
+await prisma.user.deleteMany({ where: { id: { in: [mike.id, pat.id, nora.id, una.id] } } });
+await prisma.site.delete({ where: { id: site.id } });
+await prisma.$disconnect();
+console.log(`\nAll ${passed} checks passed.`);

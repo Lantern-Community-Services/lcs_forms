@@ -96,6 +96,8 @@ interface LogItem { id: string; at: string; event: string; title?: string; entry
 
 interface RoutingView {
   form: { id: string; slug: string; title: string; kind: "basic" | "code"; status: string; url: string };
+  /** A code form's tabs: a summary report's button can open one. */
+  pages?: { id: string; label: string }[];
   events: RoutingEvent[];
   /** The answers a route's email may show (never residents, names, contact details, signatures, files or paragraphs). */
   emailFields: EmailField[];
@@ -301,7 +303,7 @@ export function RoutingEditor({ formId: id, inForm = false, onRulesMoved }: { fo
 
       {data.form.kind === "basic" && <FollowUpSection formId={id} roles={data.roles} sites={siteList} fields={data.events.find((e) => e.id === "entry.created")?.fields ?? []} />}
 
-      <ReportsSection formId={id} emailFields={data.emailFields} roles={data.roles} sites={siteList} />
+      <ReportsSection formId={id} emailFields={data.emailFields} roles={data.roles} sites={siteList} pages={data.pages ?? []} />
 
       <RecentSends items={data.log} />
 
@@ -902,12 +904,12 @@ function NotificationsSummary({ formId, routes }: { formId: string; routes: Rout
   const { data: emails } = useQuery({ queryKey: ["routing", formId, "emails"], queryFn: () => api.get<{ items: { createdAt: string; status: string }[] }>(`/routing/${formId}/emails?limit=50`) });
   const live = routes.filter((r) => r.enabled);
   const urgent = live.filter((r) => r.urgent).length;
-  const weekly = (reports?.reports ?? []).filter((r) => r.enabled);
+  const scheduled = (reports?.reports ?? []).filter((r) => r.enabled);
   const last = emails?.items[0];
   const parts = [
     live.length ? `${live.length} route${live.length === 1 ? " tells" : "s tell"} people${urgent ? ` (${urgent} urgent)` : ""}` : "Nobody is told yet",
     follow ? (follow.enabled ? `Follow-up on${typeof follow.open === "number" ? `, ${follow.open} open` : ""}` : "No follow-up") : null,
-    weekly.length ? `${weekly.length} weekly report${weekly.length === 1 ? "" : "s"}` : "No weekly report",
+    scheduled.length ? `${scheduled.length} summary report${scheduled.length === 1 ? "" : "s"}` : "No summary report",
     last ? `Last email ${relativeTime(last.createdAt)}${last.status !== "sent" ? ` (${last.status})` : ""}` : "No emails yet",
   ].filter(Boolean);
   return (
@@ -1015,7 +1017,7 @@ function Wording({ kind, value, onChange, emailFields }: { kind: TemplateKind; v
 }
 
 /** A route's (or report's) "What to do" and "Answers in the email", with a preview of the email. */
-function EmailParts({ whatToDo, fields, emailFields, onChange, preview, answersLabel = "Answers in the email", showWhatToDo = true }: {
+function EmailParts({ whatToDo, fields, emailFields, onChange, preview, answersLabel = "Answers in the email", showWhatToDo = true, showAnswers = true }: {
   whatToDo?: string;
   fields?: string[];
   emailFields: EmailField[];
@@ -1024,6 +1026,8 @@ function EmailParts({ whatToDo, fields, emailFields, onChange, preview, answersL
   answersLabel?: string;
   /** False when a template says what to do. */
   showWhatToDo?: boolean;
+  /** False when the email carries no answers (a report that's just a link). */
+  showAnswers?: boolean;
 }) {
   const [shown, setShown] = useState<EmailPreview | null>(null);
   const [loading, setLoading] = useState(false);
@@ -1055,7 +1059,7 @@ function EmailParts({ whatToDo, fields, emailFields, onChange, preview, answersL
           <p className="mt-1 text-caption text-muted">Shown at the top of the email, so people know what's expected of them. No resident details.</p>
         </Row>
       )}
-      <Row label={answersLabel}>
+      {showAnswers && <Row label={answersLabel}>
         <CheckboxList options={emailFields.map((f) => ({ value: f.id, label: f.label }))} value={fields ?? []} onChange={(v) => onChange({ fields: v.length ? v : undefined })} className="max-w-[560px]" />
         <p className="mt-1 text-caption text-muted">
           Shown to Lantern addresses only; anyone else gets the email without them. Residents, names, contact details, signatures, files and paragraphs can't be chosen.
@@ -1065,7 +1069,7 @@ function EmailParts({ whatToDo, fields, emailFields, onChange, preview, answersL
             <Eye className="h-4 w-4" /> {loading ? "Making the preview…" : "Preview the email"}
           </Button>
         )}
-      </Row>
+      </Row>}
       {shown && <EmailPreviewDialog preview={shown} onClose={() => setShown(null)} />}
     </>
   );
@@ -1473,14 +1477,21 @@ function ChecklistEditor({ items, saved, fields, onChange }: { items: CheckItem[
   );
 }
 
-// ── Weekly summary reports ───────────────────────────────────────────────
+// ── Summary reports (weekly or monthly) ──────────────────────────────────
 
 interface Report {
   id: string;
   name: string;
   enabled: boolean;
+  /** "week": the past 7 days on `day`; "month": last calendar month on `monthDay`. */
+  every?: "week" | "month";
   day: number;
+  monthDay?: number;
   hour: number;
+  /** Code forms: the tab its button opens, with the week's or month's dates in the link. */
+  page?: string;
+  /** Just the link: no count, no table. */
+  linkOnly?: boolean;
   split: "all" | "site";
   includeEmpty: boolean;
   stillOpen?: boolean;
@@ -1505,17 +1516,19 @@ interface ReportRun {
 }
 
 const DAYS = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"];
+/** "1st" … "28th". */
+const ordinal = (n: number) => `${n}${n % 10 === 1 && n !== 11 ? "st" : n % 10 === 2 && n !== 12 ? "nd" : n % 10 === 3 && n !== 13 ? "rd" : "th"}`;
 const hourLabel = (h: number) => `${h % 12 === 0 ? 12 : h % 12}:00 ${h < 12 ? "AM" : "PM"}`;
 /** For a recipient row: reports have no event of their own. */
 const REPORT_EVENT: RoutingEvent = { id: "entry.created", label: "Summary report" };
 const strip = ({ nextRun: _n, lastSentAt: _l, scheduledFrom: _s, ...r }: Report) => r;
 
 /**
- * The form's weekly summary reports: the past week's entries, emailed on a day
- * and time to the same kinds of people a route reaches, for every site or one
- * per site. Saved apart from the routes, with their own Save.
+ * The form's summary reports: the past week's entries (or last month's), emailed
+ * on a day and time to the same kinds of people a route reaches, for every site
+ * or one per site. Saved apart from the routes, with their own Save.
  */
-function ReportsSection({ formId, emailFields, roles, sites }: { formId: string; emailFields: EmailField[]; roles: RoutingView["roles"]; sites: Site[] }) {
+function ReportsSection({ formId, emailFields, roles, sites, pages }: { formId: string; emailFields: EmailField[]; roles: RoutingView["roles"]; sites: Site[]; pages: { id: string; label: string }[] }) {
   const qc = useQueryClient();
   const toast = useToast();
   const key = ["routing", formId, "reports"];
@@ -1531,10 +1544,26 @@ function ReportsSection({ formId, emailFields, roles, sites }: { formId: string;
   const dirty = JSON.stringify(reports.map(strip)) !== JSON.stringify(data.reports.map(strip));
 
   const change = (rid: string, next: Report | null) => setReports(next ? reports.map((r) => (r.id === rid ? next : r)) : reports.filter((r) => r.id !== rid));
-  const add = () =>
+  const add = (every: "week" | "month") =>
     setReports([
       ...reports,
-      { id: uniqueId(reports.map((r) => r.id), "weekly-report"), name: "Weekly report", enabled: true, day: 1, hour: 8, split: "all", includeEmpty: false, fields: ["_site", "_date"], to: [], ...(templates ? { template: templates.defaults.report } : {}) },
+      every === "week"
+        ? { id: uniqueId(reports.map((r) => r.id), "weekly-report"), name: "Weekly report", enabled: true, every, day: 1, hour: 8, split: "all", includeEmpty: false, fields: ["_site", "_date"], to: [], ...(templates ? { template: templates.defaults.report } : {}) }
+        : {
+            // A month of entries is too many for a table: by default it's a link to the form's Reports tab, opened on that month.
+            id: uniqueId(reports.map((r) => r.id), "monthly-report"),
+            name: "Monthly report",
+            enabled: true,
+            every,
+            day: 1,
+            monthDay: 1,
+            hour: 8,
+            split: "all",
+            includeEmpty: false,
+            fields: [],
+            to: [],
+            ...(pages.some((p) => p.id === "reports") ? { page: "reports", linkOnly: true } : {}),
+          },
     ]);
 
   async function save() {
@@ -1575,10 +1604,18 @@ function ReportsSection({ formId, emailFields, roles, sites }: { formId: string;
     <section className="mb-6 mt-8">
       <div className="mb-2 flex items-end gap-3 px-1">
         <div className="min-w-0 flex-1">
-          <p className="font-heading text-body-lg font-extrabold text-ink">Weekly summary reports</p>
-          <p className="text-label text-muted">The past week's entries, emailed on a day and time: a count, a table of the answers you choose (Lantern addresses only), and a button to the entries.</p>
+          <p className="font-heading text-body-lg font-extrabold text-ink">Summary reports</p>
+          <p className="text-label text-muted">The past week's entries, or last month's, emailed on a schedule: a count, a table of the answers you choose (Lantern addresses only), and a button to the entries. Or just a link to one of the form's tabs, opened on that week or month.</p>
         </div>
-        <Button variant="secondary" size="sm" onClick={add}><Plus className="h-4 w-4" /> Add a report</Button>
+        <DropdownMenu>
+          <DropdownMenuTrigger asChild>
+            <Button variant="secondary" size="sm"><Plus className="h-4 w-4" /> Add a report</Button>
+          </DropdownMenuTrigger>
+          <DropdownMenuContent align="end">
+            <DropdownMenuItem onSelect={() => add("week")}>Weekly report</DropdownMenuItem>
+            <DropdownMenuItem onSelect={() => add("month")}>Monthly report</DropdownMenuItem>
+          </DropdownMenuContent>
+        </DropdownMenu>
       </div>
       {reports.length ? (
         <div className="space-y-3">
@@ -1590,6 +1627,7 @@ function ReportsSection({ formId, emailFields, roles, sites }: { formId: string;
               emailFields={emailFields}
               roles={roles}
               sites={sites}
+              pages={pages}
               onChange={(next) => change(r.id, next)}
               onPreview={() => void preview(r)}
               onSend={() => void sendNow(r)}
@@ -1611,12 +1649,13 @@ function ReportsSection({ formId, emailFields, roles, sites }: { formId: string;
   );
 }
 
-function ReportCard({ report, saved, emailFields, roles, sites, onChange, onPreview, onSend }: {
+function ReportCard({ report, saved, emailFields, roles, sites, pages, onChange, onPreview, onSend }: {
   report: Report;
   saved: boolean;
   emailFields: EmailField[];
   roles: RoutingView["roles"];
   sites: Site[];
+  pages: { id: string; label: string }[];
   onChange: (r: Report | null) => void;
   onPreview: () => void;
   onSend: () => void;
@@ -1624,6 +1663,8 @@ function ReportCard({ report, saved, emailFields, roles, sites, onChange, onPrev
   const [picking, setPicking] = useState<null | "person" | "role" | "group" | "title">(null);
   const set = (patch: Partial<Report>) => onChange({ ...report, ...patch });
   const siteName = (code: string) => sites.find((s) => s.code === code)?.name ?? code;
+  const monthly = report.every === "month";
+  const span = monthly ? "month" : "week";
   return (
     <Card className={cn("p-0", !report.enabled && "opacity-70")}>
       <div className="flex items-center gap-3 border-b border-hairline px-4 py-3 md:px-5">
@@ -1635,11 +1676,33 @@ function ReportCard({ report, saved, emailFields, roles, sites, onChange, onPrev
       <div className="grid gap-4 px-4 py-4 md:px-5">
         <Row label="When">
           <div className="flex flex-wrap items-center gap-2">
-            <Select value={String(report.day)} onChange={(e) => set({ day: Number(e.target.value) })} className="w-40" aria-label="Day" options={DAYS.map((d, i) => ({ value: String(i), label: `Every ${d}` }))} />
+            <Select
+              value={monthly ? "month" : "week"}
+              onChange={(e) => set(e.target.value === "month" ? { every: "month", monthDay: report.monthDay ?? 1 } : { every: "week" })}
+              className="w-36"
+              aria-label="How often"
+              options={[{ value: "week", label: "Weekly" }, { value: "month", label: "Monthly" }]}
+            />
+            {monthly ? (
+              <Select value={String(report.monthDay ?? 1)} onChange={(e) => set({ monthDay: Number(e.target.value) })} className="w-40" aria-label="Day of the month" options={Array.from({ length: 28 }, (_, i) => ({ value: String(i + 1), label: `On the ${ordinal(i + 1)}` }))} />
+            ) : (
+              <Select value={String(report.day)} onChange={(e) => set({ day: Number(e.target.value) })} className="w-40" aria-label="Day" options={DAYS.map((d, i) => ({ value: String(i), label: `Every ${d}` }))} />
+            )}
             <Select value={String(report.hour)} onChange={(e) => set({ hour: Number(e.target.value) })} className="w-32" aria-label="Time" options={Array.from({ length: 24 }, (_, h) => ({ value: String(h), label: hourLabel(h) }))} />
             <span className="text-caption text-muted">New York time{report.nextRun && saved ? ` · next ${formatDateTime(report.nextRun)}` : ""}{report.lastSentAt ? ` · last sent ${relativeTime(report.lastSentAt)}` : ""}</span>
           </div>
+          <p className="mt-1 text-caption text-muted">{monthly ? "Covers last month, from the 1st to its last day, by when entries happened." : "Covers the 7 days before it goes, by when entries were submitted."}</p>
         </Row>
+        {pages.length > 0 && (
+          <Row label="The button opens">
+            <Select value={report.page ?? ""} onChange={(e) => set({ page: e.target.value || undefined })} className="max-w-[420px]" aria-label="The button opens" options={[{ value: "", label: "The form" }, ...pages.map((p) => ({ value: p.id, label: `${p.label}, for that ${span}` }))]} />
+            <label className="mt-2 flex items-center gap-2 text-label text-ink">
+              <Switch checked={report.linkOnly ?? false} onCheckedChange={(v) => set({ linkOnly: v })} />
+              Just the link: no count or table in the email
+            </label>
+            {report.page && <p className="mt-1 text-caption text-muted">The link opens {pages.find((p) => p.id === report.page)?.label ?? report.page} on that {span}'s dates{report.split === "site" ? ", for that site" : ""}.</p>}
+          </Row>
+        )}
         <Row label="Sites">
           <Select value={report.split} onChange={(e) => set({ split: e.target.value as Report["split"] })} className="max-w-[420px]" aria-label="Sites">
             <option value="all">One report for every site</option>
@@ -1647,7 +1710,7 @@ function ReportCard({ report, saved, emailFields, roles, sites, onChange, onPrev
           </Select>
           <label className="mt-2 flex items-center gap-2 text-label text-ink">
             <Switch checked={report.includeEmpty} onCheckedChange={(v) => set({ includeEmpty: v })} />
-            Send it even when there were no entries
+            Send it even when there were no entries that {span}
           </label>
           <label className="mt-2 flex items-center gap-2 text-label text-ink">
             <Switch checked={report.stillOpen ?? false} onCheckedChange={(v) => set({ stillOpen: v })} />
@@ -1679,11 +1742,12 @@ function ReportCard({ report, saved, emailFields, roles, sites, onChange, onPrev
           fields={report.fields}
           emailFields={emailFields}
           showWhatToDo={!report.template}
+          showAnswers={!report.linkOnly}
           answersLabel="Columns"
           onChange={(patch) => set({ ...(patch.whatToDo !== undefined || "whatToDo" in patch ? { whatToDo: patch.whatToDo } : {}), ...("fields" in patch ? { fields: patch.fields ?? [] } : {}) })}
         />
         <div className="flex flex-wrap gap-2">
-          <Button type="button" variant="secondary" size="sm" onClick={onPreview} disabled={!report.to.length}><Eye className="h-4 w-4" /> Preview this week's report</Button>
+          <Button type="button" variant="secondary" size="sm" onClick={onPreview} disabled={!report.to.length}><Eye className="h-4 w-4" /> {monthly ? "Preview last month's report" : "Preview this week's report"}</Button>
           {saved && <Button type="button" variant="secondary" size="sm" onClick={onSend}><Send className="h-4 w-4" /> Send now</Button>}
         </div>
       </div>

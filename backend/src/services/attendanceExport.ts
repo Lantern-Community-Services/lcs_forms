@@ -3,6 +3,7 @@ import PDFDocument from "pdfkit";
 import type { AttendanceListItem } from "./attendance.js";
 import type { loadAttendanceDetail } from "./attendance.js";
 import { scopeLabel, stamp, TZ } from "./exportCommon.js";
+import { excelRow, excelText } from "./excelSafe.js";
 
 /**
  * Attendance exports: CSV, Excel and a print-ready PDF — the same pipeline as
@@ -79,7 +80,7 @@ export async function toXlsx(ctx: ExportContext): Promise<Buffer> {
 
   cols.forEach((c, i) => (ws.getColumn(i + 1).width = c.width));
 
-  const rows = ctx.items.length ? ctx.items.map((e) => cols.map((c) => c.value(e))) : [cols.map(() => null)];
+  const rows = ctx.items.length ? ctx.items.map((e) => excelRow(cols.map((c) => c.value(e)))) : [cols.map(() => null)];
   ws.addTable({
     name: "Attendance",
     ref: "A3",
@@ -237,8 +238,8 @@ export async function detailXlsx(event: AttendanceDetail): Promise<Buffer> {
   ws.getColumn(2).width = 40;
   ws.getColumn(3).width = 25;
   ws.addRow(["Site", event.site.name]);
-  ws.addRow(["Title", event.title]);
-  ws.addRow(["Description", event.description]);
+  ws.addRow(["Title", excelText(event.title)]);
+  ws.addRow(["Description", excelText(event.description ?? "")]);
   ws.addRow(["Date & time", stamp(event.occurredAt)]);
   ws.addRow(["Taken by", event.createdByName]);
   ws.addRow(["Present", event.entries.length]);
@@ -246,7 +247,7 @@ export async function detailXlsx(event: AttendanceDetail): Promise<Buffer> {
   const header = ws.addRow(["Resident", "Signed", "Signed at"]);
   header.font = { bold: true };
   for (const entry of event.entries) {
-    const row = ws.addRow([entry.tenantName, entry.signature ? "Yes" : "No", entry.signedAt ? stamp(entry.signedAt) : ""]);
+    const row = ws.addRow([excelText(entry.tenantName), entry.signature ? "Yes" : "No", entry.signedAt ? stamp(entry.signedAt) : ""]);
     // Prevent spreadsheet formulas in names copied from a roster.
     if (/^[=+\-@\t\r]/.test(entry.tenantName)) row.getCell(1).value = `'${entry.tenantName}`;
   }

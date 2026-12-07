@@ -139,6 +139,12 @@ declare module "@lcs/sdk" {
       columns: { key: string; label: string; type?: "text" | "number" | "date" | "datetime"; width?: number }[];
       /** Objects keyed by column key. Arrays and objects are written as text. */
       rows: Record<string, unknown>[];
+      /**
+       * Excel only: a Total row under the table summing each number column. Every Excel sheet is a
+       * table with sort and filter buttons, and the Total row follows the filter: filter a site and it
+       * totals that site. Give a sheet one row per thing (site, meal type, day) for the most ways to cut it.
+       */
+      totals?: boolean;
     }[];
     /** PDF: landscape (default when a table has more than 5 columns and there are no charts). */
     landscape?: boolean;

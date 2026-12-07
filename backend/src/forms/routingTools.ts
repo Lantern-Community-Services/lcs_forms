@@ -221,7 +221,7 @@ export function registerRoutingTools(tool: ToolRegistrar, need: (scope: string) 
 
   tool(
     "get_email_settings",
-    "A form's emails: the answers that may be put in an email (emailFields; never residents, names, contact details, signatures, files or paragraphs), each route's whatToDo and chosen fields, and its weekly summary reports. Change a route's email with save_route (whatToDo, fields); reports with save_email_report.",
+    "A form's emails: the answers that may be put in an email (emailFields; never residents, names, contact details, signatures, files or paragraphs), each route's whatToDo and chosen fields, and its summary reports (weekly or monthly). Change a route's email with save_route (whatToDo, fields); reports with save_email_report.",
     { form: formRef },
     async ({ form }) => {
       need("forms:build");
@@ -269,14 +269,18 @@ export function registerRoutingTools(tool: ToolRegistrar, need: (scope: string) 
 
   tool(
     "save_email_report",
-    "Add a weekly summary report to a form, or change one (pass its id): the past 7 days' entries, emailed on a day (0 Sunday … 6 Saturday) and hour (0-23, New York time) to the same kinds of recipients as a route. split \"all\" sends one report for every site; \"site\" one per site, each to that site's people. fields are the table's columns (get_email_settings emailFields), shown to Lantern addresses only; anyone else gets the count and a button. includeEmpty sends a \"nothing this week\" email too. stillOpen also lists older entries whose follow-up is still pending, until they're marked done (with the _followup column: Done or Pending).",
+    "Add a summary report to a form, or change one (pass its id). Weekly (every \"week\", the default): the past 7 days' entries, emailed on a day (0 Sunday … 6 Saturday) and hour (0-23, New York time). Monthly (every \"month\"): last calendar month's, on monthDay (1-28) at that hour. Either goes to the same kinds of recipients as a route. split \"all\" sends one report for every site; \"site\" one per site, each to that site's people. fields are the table's columns (get_email_settings emailFields), shown to Lantern addresses only; anyone else gets the count and a button. includeEmpty sends a \"nothing this week/month\" email too. stillOpen also lists older entries whose follow-up is still pending, until they're marked done (with the _followup column: Done or Pending). A code form's report can open one of its pages (page: a form.json page id such as \"reports\") with the period in the link (?from=&to=, and ?site=<code> when split by site); linkOnly leaves out the count and table so the email is just that link.",
     {
       form: formRef,
       id: z.string().optional().describe("Keep a report's id to change it; omit to add one"),
       name: z.string().describe('e.g. "Unit Inspection Weekly Report"'),
       enabled: z.boolean().optional(),
-      day: z.number().int().min(0).max(6),
+      every: z.enum(["week", "month"]).optional().describe('"week" (default) or "month" (last calendar month)'),
+      day: z.number().int().min(0).max(6).optional().describe("Weekly: 0 Sunday … 6 Saturday"),
+      monthDay: z.number().int().min(1).max(28).optional().describe("Monthly: the day of the month it goes (default 1)"),
       hour: z.number().int().min(0).max(23),
+      page: z.string().optional().describe('Code forms: the page the button opens, e.g. "reports"; it gets ?from=&to= for the period'),
+      linkOnly: z.boolean().optional().describe("Just the link: no count, no table"),
       split: z.enum(["all", "site"]).optional(),
       includeEmpty: z.boolean().optional(),
       stillOpen: z.boolean().optional().describe("Also list older entries still pending follow-up, until they're done"),
@@ -300,7 +304,7 @@ export function registerRoutingTools(tool: ToolRegistrar, need: (scope: string) 
 
   tool(
     "remove_email_report",
-    "Remove a weekly summary report from a form. Destructive: pass confirm: true after checking with the person.",
+    "Remove a summary report from a form. Destructive: pass confirm: true after checking with the person.",
     { form: formRef, id: z.string(), confirm: z.boolean().optional() },
     async ({ form, id, confirm }) => {
       need("forms:build");
@@ -316,7 +320,7 @@ export function registerRoutingTools(tool: ToolRegistrar, need: (scope: string) 
 
   tool(
     "send_email_report",
-    "Send a saved weekly summary report now, on top of its weekly run, or with dryRun: true see who it would go to per site and the rendered email without sending anything.",
+    "Send a saved summary report now, on top of its scheduled run, or with dryRun: true see who it would go to per site and the rendered email without sending anything.",
     { form: formRef, id: z.string(), dryRun: z.boolean().optional() },
     async ({ form, id, dryRun }) => {
       need("forms:build");
