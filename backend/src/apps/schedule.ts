@@ -61,24 +61,43 @@ async function claim(formId: string, action: string, day: string): Promise<boole
 
 let running = false;
 
+/**
+ * Each published form's schedule, kept until the form changes: keyed on updatedAt,
+ * which every publish, draft save and status change moves. The timer runs every
+ * minute, and a code form's saved project is hundreds of KB, so it no longer reads
+ * and checks every form's whole project each time just to find what's due.
+ */
+const schedules = new Map<string, { stamp: number; items: ScheduleItem[] }>();
+
+async function scheduleOf(formId: string, stamp: number): Promise<ScheduleItem[]> {
+  const hit = schedules.get(formId);
+  if (hit && hit.stamp === stamp) return hit.items;
+  const form = await prisma.builtForm.findUnique({ where: { id: formId }, select: { liveSchema: true } });
+  let items: ScheduleItem[] = [];
+  try {
+    const files = (JSON.parse(form?.liveSchema ?? "") as { files: Files }).files;
+    items = readManifest(files).manifest?.schedule ?? [];
+  } catch {
+    // Unreadable: nothing of it runs, as before.
+  }
+  schedules.set(formId, { stamp, items });
+  return items;
+}
+
 export async function runDueSchedules(at = nowNY()): Promise<{ ran: string[]; failed: string[] }> {
   const ran: string[] = [];
   const failed: string[] = [];
-  const forms = await prisma.builtForm.findMany({ where: { kind: "code", status: "published", liveSchema: { not: null } } });
+  const forms = await prisma.builtForm.findMany({ where: { kind: "code", status: "published", liveSchema: { not: null } }, select: { id: true, slug: true, updatedAt: true } });
+  for (const id of schedules.keys()) if (!forms.some((f) => f.id === id)) schedules.delete(id);
   for (const form of forms) {
-    let items: ScheduleItem[] = [];
-    try {
-      const files = (JSON.parse(form.liveSchema!) as { files: Files }).files;
-      items = readManifest(files).manifest?.schedule ?? [];
-    } catch {
-      continue;
-    }
+    const items = await scheduleOf(form.id, form.updatedAt.getTime());
     for (const item of items) {
       if (!isDue(item, at.day, at.hhmm)) continue;
       if (!(await claim(form.id, item.action, at.day))) continue;
       const label = `${form.slug}.${item.action}`;
       try {
-        const app = await loadApp(form, false);
+        // The whole form only now, for the action that's due.
+        const app = await loadApp(await prisma.builtForm.findUniqueOrThrow({ where: { id: form.id } }), false);
         const r = await runAction(app, null, item.action, { scheduled: true, day: at.day });
         if (r.ok) ran.push(label);
         else {

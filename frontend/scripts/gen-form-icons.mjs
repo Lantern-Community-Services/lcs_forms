@@ -8,6 +8,8 @@
  * the drawings. Writes two files that must be committed together:
  *   frontend/src/lib/formIconSet.ts   the picker's list, with search tags
  *   backend/src/forms/iconKeys.ts     the keys the API accepts
+ * Then run scripts/gen-form-icon-loaders.mjs, which rewrites src/lib/formIconGroups/
+ * (the set in small groups, so cards don't download the whole set) from formIconSet.ts.
  *
  * Keys are stored in the database, so a key that has shipped is never renamed
  * or dropped. The 39 original keys (LEGACY) keep their short names; every

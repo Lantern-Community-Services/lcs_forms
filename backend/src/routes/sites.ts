@@ -42,23 +42,26 @@ sitesRouter.get(
     });
     const orgHours = await attentionHours();
     const ids = sites.map((s) => s.id);
-    const active = await prisma.tenant.groupBy({
-      by: ["siteId"],
-      where: { siteId: { in: ids }, status: "active" },
-      _count: { _all: true },
-    });
-    // One query for every site's attention count: each has its own threshold,
-    // so it's an OR of per-site conditions rather than a single groupBy WHERE.
-    // None for someone who only looks residents up: the review queue isn't theirs.
-    const attentionRows = ids.length && reviewsRoster(req.user!.permissions)
-      ? await prisma.$queryRaw<{ siteId: string; cnt: bigint | number }[]>`
-          SELECT siteId, COUNT(*) as cnt FROM Tenant
-          WHERE status = 'active' AND (${Prisma.join(
-            sites.map((s) => Prisma.sql`(siteId = ${s.id} AND attentionClockAt < ${cutoff(s.attentionHours ?? orgHours)})`),
-            " OR "
-          )})
-          GROUP BY siteId`
-      : [];
+    // The two counts don't depend on each other: one round trip, not two.
+    const [active, attentionRows] = await Promise.all([
+      prisma.tenant.groupBy({
+        by: ["siteId"],
+        where: { siteId: { in: ids }, status: "active" },
+        _count: { _all: true },
+      }),
+      // One query for every site's attention count: each has its own threshold,
+      // so it's an OR of per-site conditions rather than a single groupBy WHERE.
+      // None for someone who only looks residents up: the review queue isn't theirs.
+      ids.length && reviewsRoster(req.user!.permissions)
+        ? prisma.$queryRaw<{ siteId: string; cnt: bigint | number }[]>`
+            SELECT siteId, COUNT(*) as cnt FROM Tenant
+            WHERE status = 'active' AND (${Prisma.join(
+              sites.map((s) => Prisma.sql`(siteId = ${s.id} AND attentionClockAt < ${cutoff(s.attentionHours ?? orgHours)})`),
+              " OR "
+            )})
+            GROUP BY siteId`
+        : Promise.resolve([] as { siteId: string; cnt: bigint | number }[]),
+    ]);
     const activeBy = new Map(active.map((a) => [a.siteId, a._count._all]));
     const attentionBy = new Map(attentionRows.map((a) => [a.siteId, Number(a.cnt)]));
     res.json(

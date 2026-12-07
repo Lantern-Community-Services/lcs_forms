@@ -1,13 +1,23 @@
 "use client";
 
-import dynamic from "next/dynamic";
+import { useSyncExternalStore } from "react";
+import AppClient from "@/AppClient";
 
 // The SPA is client-only (react-router owns the URL; auth/theme read the
-// browser). Disable SSR so nothing renders on the server.
-const AppClient = dynamic(() => import("@/AppClient"), {
-  ssr: false,
-  loading: () => <div style={{ height: "100vh" }} />,
-});
+// browser), so nothing of it renders on the server: the server and the first
+// browser render both give the blank placeholder, and the app mounts straight
+// after hydration.
+//
+// AppClient is imported statically rather than with next/dynamic({ ssr: false })
+// so its code is listed in the page's HTML and downloads alongside the framework.
+// Through dynamic() the browser only learned of it after this layout's own
+// script had loaded and run: a second, serial round of downloads before anything
+// could draw. Nothing in AppClient's imports may touch window, document or
+// localStorage when the module loads (the server imports them too); do that in
+// effects or event handlers.
+const noSubscribe = () => () => {};
+const onClient = () => true;
+const onServer = () => false;
 
 /**
  * Hosts the whole SPA, mounted once per page load.
@@ -27,9 +37,10 @@ const AppClient = dynamic(() => import("@/AppClient"), {
  * the client bundle mounts still gets that fallback rather than global-error.
  */
 export default function SpaLayout({ children }: { children: React.ReactNode }) {
+  const mounted = useSyncExternalStore(noSubscribe, onClient, onServer);
   return (
     <>
-      <AppClient />
+      {mounted ? <AppClient /> : <div style={{ height: "100vh" }} />}
       {children}
     </>
   );
