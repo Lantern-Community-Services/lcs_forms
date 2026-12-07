@@ -353,6 +353,7 @@ export async function checkRoutes(form: BuiltForm, input: unknown[]): Promise<Ro
       }
     }
     checkEmailFields(form, r.fields, where);
+    checkEmailFields(form, subjectFieldTags(r.subject), `${where}'s subject`);
     return r;
   });
   for (const r of routes) await checkTemplateKeys([r.template], "message", `Route “${r.name}”`);
@@ -454,10 +455,22 @@ function addressesIn(v: unknown): string[] {
   return String(v).split(/[,;\s]+/).map((s) => s.trim()).filter(Boolean);
 }
 
+const SUBJECT_TAGS = ["form", "site", "event", "title", "date"];
+/** A subject's answer tags: {field_id}, beyond the fixed ones. */
+const subjectFieldTags = (tpl: string | undefined) =>
+  [...(tpl ?? "").matchAll(/\{([a-z][a-z0-9_]{0,63})\}/g)].map((m) => m[1]).filter((k) => !SUBJECT_TAGS.includes(k));
+
 function render(tpl: string, form: BuiltForm, input: RouteInput, label: string) {
   const day = new Intl.DateTimeFormat("en-US", { timeZone: "America/New_York", month: "short", day: "numeric", year: "numeric" }).format(new Date());
   const tags: Record<string, string> = { form: form.title, site: input.site?.name ?? "", event: label, title: input.title, date: day };
-  return tpl.replace(/\{(form|site|event|title|date)\}/g, (_, k: string) => tags[k]).replace(/\s{2,}/g, " ").replace(/\s+([-–—:·,])\s*$/, "").trim().slice(0, 200);
+  return tpl
+    .replace(/\{(form|site|event|title|date)\}/g, (_, k: string) => tags[k])
+    // An answer that may go in an email (checked when the route is saved); anything else is left out.
+    .replace(/\{([a-z][a-z0-9_]{0,63})\}/g, (_, id: string) => emailValues(form, [id], { data: input.data ?? {}, site: input.site })[0]?.value.replace(/\s+/g, " ") ?? "")
+    .replace(/\s{2,}/g, " ")
+    .replace(/\s+([-–—:·,])\s*$/, "")
+    .trim()
+    .slice(0, 200);
 }
 
 /** Who each matching route reaches, nobody twice. Nothing is sent. */
@@ -607,6 +620,11 @@ export async function routeEvent(
   const wordings = new Map<string, Awaited<ReturnType<typeof wordingOf>>>();
   for (const plan of plans) wordings.set(plan.routeId, await wordingOf(routes.find((r) => r.id === plan.routeId)!));
   const byName = [...wordings.values()].some((w) => w.fields.includes("_by")) ? await nameOf(input.submitterId) : null;
+  // Whoever filed it, for routes whose replies go to them.
+  const replyTo =
+    input.submitterId && routes.some((r) => r.replyToSubmitter && plans.some((p) => p.routeId === r.id && p.emails.length))
+      ? (await prisma.user.findUnique({ where: { id: input.submitterId }, select: { email: true } }))?.email ?? undefined
+      : undefined;
   for (const plan of plans) {
     const route = routes.find((r) => r.id === plan.routeId)!;
     const w = wordings.get(plan.routeId)!;
@@ -639,7 +657,7 @@ export async function routeEvent(
         for (const to of plan.emails) {
           // One email each, so nobody sees who else is on the list; answers only for a Lantern address.
           const mail = routeEmail(form, { whatToDo: w.whatToDo, urgent: w.urgent, heading: w.heading, buttonLabel: w.buttonLabel }, { subject, to, intro: w.intro, url: `${appBaseUrl}${link}`, fields, trusted: plan.trusted?.includes(to) });
-          void sendLogged({ to: [to], subject: w.urgent ? `Urgent: ${subject}` : subject, html: mail.html, kind: "route", formId: form.id, withAnswers: mail.withAnswers }).catch((err) =>
+          void sendLogged({ to: [to], subject: w.urgent ? `Urgent: ${subject}` : subject, html: mail.html, ...(route.replyToSubmitter && replyTo ? { replyTo } : {}), kind: "route", formId: form.id, withAnswers: mail.withAnswers }).catch((err) =>
             audit({ actor: opts.actor, action: "forms.routing_email_failed", summary: `“${form.title}” couldn't email ${to}: ${subject} (${err instanceof Error ? err.message : err})` }).catch(() => undefined)
           );
           emailed++;

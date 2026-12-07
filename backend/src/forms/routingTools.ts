@@ -53,7 +53,11 @@ const routeShape = {
     .string()
     .optional()
     .describe(`An organization email template's key (get_email_settings lists them; "${DEFAULT_MESSAGE_TEMPLATE}" is the everyday one): its subject, heading, line, What to do, details and button are the email's wording, instead of subject and whatToDo. The route still says who, when, which answers and whether it's urgent. Omit to use the route's own subject and whatToDo.`),
-  subject: z.string().optional().describe("Title and email subject when the route has no template; tags {form} {site} {event} {title} {date}. Default: the event's own title. Never resident details."),
+  subject: z
+    .string()
+    .optional()
+    .describe("Title and email subject when the route has no template; tags {form} {site} {event} {title} {date}, and {field_id} for an answer from get_email_settings' emailFields (e.g. a staff name marked inEmails, such as a new hire's {employee_name}). Default: the event's own title. Never resident details."),
+  replyToSubmitter: z.boolean().optional().describe("Replies to this route's emails go to whoever filed the entry, e.g. so a partner helpdesk's ticket is answered to the requester. Default false."),
   whatToDo: z.string().optional().describe("What the people on this route have to do, shown in the email, e.g. \"Review and sign within 24 hours.\" Plain text; no resident details."),
   fields: z
     .array(z.string())
