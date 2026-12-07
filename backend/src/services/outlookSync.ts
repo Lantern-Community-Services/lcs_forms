@@ -33,6 +33,14 @@ import { isStaffDomain } from "../auth/entra.js";
  *     signs in again (CalendarOutlookTrash).
  * Every item the app makes carries an open extension (EXTENSION), and nothing
  * without it is ever changed or deleted: the app only touches its own events.
+ * (The one exception: an organizer's meeting whose id the app has from its own
+ * send to that calendar, which has lost the tag. It's tagged again and kept.)
+ *
+ * One event, one meeting: before a meeting is sent, the organizer's calendar is
+ * looked through for any the app already sent for it. A send can fail on its way
+ * back (a timeout, Exchange answering 409) after Exchange made the meeting and
+ * emailed everyone; that one is carried on with, and any extra is called off,
+ * rather than everyone getting a second meeting with a different Teams link.
  *
  * Invites and copies carry a link to the event here, and the Teams link,
  * nothing else: no description, no form contents. This app stays the place
@@ -122,10 +130,14 @@ async function graph<T = any>(who: string, method: string, path: string, body?: 
 
 const item = (outlookId: string) => `/events/${encodeURIComponent(outlookId)}`;
 
-/** The tag every event the app writes carries, added when it's made. */
-const tagFor = (eventId: string) => ({
-  extensions: [{ "@odata.type": "microsoft.graph.openTypeExtension", extensionName: EXTENSION, app: "Lantern Forms", calendarEventId: eventId }],
+/**
+ * The tag every event the app writes carries, added when it's made. `kind`: an organizer's
+ * meeting, or a copy (a quiet copy, a shared mailbox's). Items tagged before kinds were have none.
+ */
+const tagOf = (eventId: string, kind: "meeting" | "copy") => ({
+  "@odata.type": "microsoft.graph.openTypeExtension", extensionName: EXTENSION, app: "Lantern Forms", calendarEventId: eventId, kind,
 });
+const tagFor = (eventId: string, kind: "meeting" | "copy") => ({ extensions: [tagOf(eventId, kind)] });
 
 /**
  * Is this item in the person's calendar one the app made? "gone" when it isn't
@@ -144,6 +156,68 @@ async function ownership(userId: string, outlookId: string): Promise<"ours" | "g
     if (e instanceof GraphError && e.status === 404) return "gone";
     throw e;
   }
+}
+
+/**
+ * Put the app's tag back on an item it made itself (its id came back from the app's own send to
+ * this calendar) that has lost it. Best effort: the item is still used either way.
+ */
+async function retag(userId: string, outlookId: string, eventId: string, kind: "meeting" | "copy") {
+  try {
+    await graph(userId, "POST", `${item(outlookId)}/extensions`, tagOf(eventId, kind));
+  } catch (e) {
+    if (e instanceof GraphError && e.status === 409) return; // it's there after all
+    console.warn(`[outlook] event ${eventId}: couldn't tag its Outlook item again: ${e instanceof Error ? e.message : String(e)}`);
+  }
+}
+
+type Tagged = {
+  id: string;
+  createdDateTime?: string;
+  isCancelled?: boolean;
+  isOrganizer?: boolean;
+  isOnlineMeeting?: boolean;
+  attendees?: unknown[];
+  onlineMeeting?: { joinUrl?: string } | null;
+  extensions?: { calendarEventId?: string; kind?: string }[];
+};
+
+/**
+ * The meetings for this event the app has sent from this person's Outlook, oldest first: found
+ * by the app's tag, around the event's first day. More than the one the app knows about means a
+ * send failed on its way back (a timeout, Exchange answering 409) after Exchange had already made
+ * the meeting and invited everyone, so the app never heard its id. `skip`: the app's own items
+ * there that aren't this meeting (quiet copies, ones waiting to be cancelled).
+ * Never throws for Graph's sake: a failed look is logged and finds nothing (the send goes on as before).
+ */
+async function meetingsSentFor(userId: string, ev: { id: string; startDate: string }, skip: Set<string>): Promise<{ id: string; joinUrl: string | null }[]> {
+  // The window is in UTC to Graph and the day is New York's: a day either side.
+  const filter = `start/dateTime ge '${addDays(ev.startDate, -1)}T00:00:00' and start/dateTime lt '${addDays(ev.startDate, 2)}T00:00:00'`;
+  const select = "id,createdDateTime,isCancelled,isOrganizer,isOnlineMeeting,attendees,onlineMeeting";
+  const expand = `extensions($filter=id eq '${EXTENSION_ID}')`;
+  const found: Tagged[] = [];
+  try {
+    let path: string | null = `/events?$filter=${encodeURIComponent(filter)}&$select=${select}&$expand=${encodeURIComponent(expand)}&$top=100`;
+    for (let page = 0; path && page < 10; page++) {
+      const res: { value?: Tagged[]; "@odata.nextLink"?: string } | null = await graph(userId, "GET", path);
+      for (const x of res?.value ?? []) {
+        const tag = x.extensions?.[0];
+        if (!tag || tag.calendarEventId !== ev.id || x.isCancelled || x.isOrganizer === false || skip.has(x.id)) continue;
+        // A meeting, not a copy: tagged so, or (tagged before kinds were) one with people or a Teams link.
+        if (tag.kind ? tag.kind !== "meeting" : !(x.attendees?.length || x.isOnlineMeeting)) continue;
+        found.push(x);
+      }
+      const next: string | undefined = res?.["@odata.nextLink"];
+      path = next ? next.slice(next.indexOf("/events")) : null;
+    }
+  } catch (e) {
+    if (e instanceof NoGraphToken) throw e;
+    console.error(`[outlook] event ${ev.id}: couldn't look for meetings already sent: ${e instanceof Error ? e.message : String(e)}`);
+    return [];
+  }
+  return found
+    .sort((a, b) => (a.createdDateTime ?? "").localeCompare(b.createdDateTime ?? ""))
+    .map((x) => ({ id: x.id, joinUrl: x.onlineMeeting?.joinUrl ?? null }));
 }
 
 // ── Who gets it, and how ─────────────────────────────────────────────────
@@ -450,16 +524,34 @@ export async function syncEvent(id: string): Promise<void> {
   } else if (needMeeting) {
     const sender = organizerId!;
     const create = async () => {
-      const made = await graph<Created>(sender, "POST", "/events", { ...meeting, body, ...tagFor(id) });
+      const made = await graph<Created>(sender, "POST", "/events", { ...meeting, body, ...tagFor(id, "meeting") });
       return { id: made!.id, joinUrl: made!.onlineMeeting?.joinUrl ?? null };
     };
-    if (outlookId && (await ownership(sender, outlookId)) !== "ours") outlookId = null; // deleted in Outlook: send it afresh
+    if (outlookId) {
+      const own = await ownership(sender, outlookId);
+      // Deleted in Outlook: sent afresh, unless another one sent for it is still there (below).
+      if (own === "gone") outlookId = null;
+      // Its tag has gone, but its id came back from the app's own send to this calendar, so it's
+      // still this event's meeting: tagged again, and kept. Taking it for someone else's would send
+      // everyone a second meeting with its own Teams link and leave this one standing.
+      else if (own === "notOurs") await retag(sender, outlookId, id, "meeting");
+    }
+    // Every meeting already sent for it from this calendar, the ones the app lost track of included:
+    // the first is carried on with when the app has none, and the rest are called off, so everyone
+    // ends up with one meeting and one Teams link.
+    const trashed = await prisma.calendarOutlookTrash.findMany({ where: { ownerId: sender }, select: { outlookEventId: true } });
+    const skip = new Set([...copies.flatMap((c) => (c.outlookEventId ? [c.outlookEventId] : [])), ...trashed.map((t) => t.outlookEventId)]);
+    const alreadySent = await meetingsSentFor(sender, ev, skip);
+    const adopted = !outlookId && alreadySent.length > 0;
+    if (adopted) ({ id: outlookId, joinUrl } = alreadySent[0]);
+    const extras = alreadySent.filter((m) => m.id !== outlookId);
     if (!outlookId) {
       ({ id: outlookId, joinUrl } = await create());
     } else {
       try {
         // Only who's invited changed (same organizer, same everything else): send just that.
-        const onlyPeople = Boolean(sentCoreHash) && sentCoreHash === coreHash && !retryTeams;
+        // Not for one picked up again: what it holds isn't known, so it's sent whole.
+        const onlyPeople = !adopted && Boolean(sentCoreHash) && sentCoreHash === coreHash && !retryTeams;
         // A Teams meeting's body holds its join details, which a new body would wipe out.
         const change = onlyPeople ? { attendees: meeting.attendees } : joinUrl || ev.teamsMeeting ? meeting : { ...meeting, body };
         const updated = await graph<Created>(sender, "PATCH", item(outlookId), change);
@@ -471,6 +563,13 @@ export async function syncEvent(id: string): Promise<void> {
     }
     // Save the id before the day-by-day changes, so a failure there can't send a second meeting.
     await prisma.calendarEvent.update({ where: { id }, data: { outlookEventId: outlookId, outlookOrganizerId: sender, teamsJoinUrl: joinUrl } });
+    for (const x of extras) await cancelMeeting(sender, x.id, true);
+    if (adopted || extras.length) {
+      console.warn(
+        `[outlook] event ${id}: ${alreadySent.length} meeting${alreadySent.length === 1 ? "" : "s"} already sent from ${await nameOf(sender)}'s Outlook` +
+          `${adopted ? ", one the app had lost track of: carried on with it" : ""}${extras.length ? `; called off ${extras.length} extra` : ""}.`
+      );
+    }
     if (recurrence) await applyExceptions(sender, outlookId!, ev, true);
   } else if (outlookId) {
     // Nobody wants the invite any more: call the meeting off (later, if the organizer has signed out).
@@ -519,7 +618,7 @@ export async function syncEvent(id: string): Promise<void> {
           copyId = null;
         }
       }
-      if (!copyId) copyId = (await graph<{ id: string }>(p.userId, "POST", "/events", { ...copy, ...tagFor(id) }))!.id;
+      if (!copyId) copyId = (await graph<{ id: string }>(p.userId, "POST", "/events", { ...copy, ...tagFor(id, "copy") }))!.id;
       await saveCopy(id, p.userId, { mailbox: p.email, outlookEventId: copyId, hash: null, error: null, fallbackInvite: false });
       if (recurrence) await applyExceptions(p.userId, copyId, ev, false);
       await saveCopy(id, p.userId, { mailbox: p.email, hash: copyHash });
@@ -668,7 +767,7 @@ export async function syncMailboxes(id: string): Promise<void> {
           outlookId = null;
         }
       }
-      if (!outlookId) outlookId = (await graph<{ id: string }>(who, "POST", "/events", { ...copy, ...tagFor(id) }))!.id;
+      if (!outlookId) outlookId = (await graph<{ id: string }>(who, "POST", "/events", { ...copy, ...tagFor(id, "copy") }))!.id;
       // The id first, so a failure on the days below can't make a second copy.
       await saveMailboxCopy(id, m.mailbox, { outlookEventId: outlookId, hash: null, error: null });
       if (recurrence) await applyExceptions(who, outlookId, ev, false);
