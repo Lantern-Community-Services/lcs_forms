@@ -1536,7 +1536,8 @@ function ReportsSection({ formId, emailFields, roles, sites, pages }: { formId: 
   const { data: templates } = useEmailTemplates();
   const [reports, setReports] = useState<Report[] | null>(null);
   const [busy, setBusy] = useState(false);
-  const [run, setRun] = useState<ReportRun | null>(null);
+  /** A preview, with the report it's for (its wording follows weekly or monthly, link-only or not). */
+  const [run, setRun] = useState<{ out: ReportRun; report: Report } | null>(null);
   useEffect(() => {
     if (data) setReports(data.reports);
   }, [data]);
@@ -1583,7 +1584,7 @@ function ReportsSection({ formId, emailFields, roles, sites, pages }: { formId: 
 
   async function preview(r: Report) {
     try {
-      setRun(await api.post<ReportRun>(`/routing/${formId}/reports/preview`, { report: strip(r) }));
+      setRun({ out: await api.post<ReportRun>(`/routing/${formId}/reports/preview`, { report: strip(r) }), report: r });
     } catch (e) {
       toast(errorMessage(e, "Couldn't make the preview."), "error");
     }
@@ -1644,7 +1645,7 @@ function ReportsSection({ formId, emailFields, roles, sites, pages }: { formId: 
           <Button onClick={() => void save()} disabled={busy}>{busy ? "Saving…" : "Save reports"}</Button>
         </div>
       )}
-      {run && <ReportRunDialog run={run} onClose={() => setRun(null)} />}
+      {run && <ReportRunDialog run={run.out} report={run.report} onClose={() => setRun(null)} />}
     </section>
   );
 }
@@ -1760,11 +1761,14 @@ function ReportCard({ report, saved, emailFields, roles, sites, pages, onChange,
 }
 
 /** Who a report would go to now, per site, and the email itself. Nothing was sent. */
-function ReportRunDialog({ run, onClose }: { run: ReportRun; onClose: () => void }) {
+function ReportRunDialog({ run, report, onClose }: { run: ReportRun; report: Pick<Report, "every" | "linkOnly">; onClose: () => void }) {
+  const monthly = report.every === "month";
+  // What each person's email holds: the answers table (Lantern addresses), else the count and the link, or just the link.
+  const holds = (withAnswers: boolean) => (withAnswers ? "With the table" : report.linkOnly ? "Link only" : "Count and link only");
   return (
     <Dialog open onOpenChange={(o) => !o && onClose()}>
       <DialogContent aria-describedby={undefined} className="w-[min(780px,calc(100vw-2rem))]">
-        <DialogHeader title="This week's report" subtitle="A preview: nothing was sent." />
+        <DialogHeader title={monthly ? "Last month's report" : "This week's report"} subtitle="A preview: nothing was sent." />
         <DialogBody className="max-h-[72vh] space-y-3 overflow-y-auto">
           {run.emails.length ? (
             <ul className="divide-y divide-hairline rounded-input border border-hairline text-label">
@@ -1772,12 +1776,12 @@ function ReportRunDialog({ run, onClose }: { run: ReportRun; onClose: () => void
                 <li key={i} className="flex flex-wrap items-center gap-x-3 gap-y-1 px-3 py-2">
                   <span className="min-w-0 flex-1 truncate font-semibold text-ink">{e.to}</span>
                   <span className="text-muted">{e.site} · {e.entries} {e.entries === 1 ? "entry" : "entries"}</span>
-                  <Tag tone={e.withAnswers ? "accent" : "neutral"}>{e.withAnswers ? "With the table" : "Count and link only"}</Tag>
+                  <Tag tone={e.withAnswers ? "accent" : "neutral"}>{holds(e.withAnswers)}</Tag>
                 </li>
               ))}
             </ul>
           ) : (
-            <p className="text-label text-muted">It wouldn't send anything this week{run.notes.length ? "" : ": there were no entries"}.</p>
+            <p className="text-label text-muted">It wouldn't send anything {monthly ? "for last month" : "this week"}{run.notes.length ? "" : ": there were no entries"}.</p>
           )}
           {run.notes.map((n, i) => <p key={i} className="text-label text-status-amberText">{n}</p>)}
           {run.preview && <iframe title="Report preview" sandbox="" srcDoc={run.preview} className="h-[520px] w-full rounded-input border border-hairline bg-white" />}
