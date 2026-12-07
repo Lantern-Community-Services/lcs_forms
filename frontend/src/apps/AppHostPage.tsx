@@ -82,7 +82,8 @@ export function AppHostPage() {
 
   if (isLoading) return <LoadingState />;
   if (error || !runtime) {
-    if (error instanceof ApiError && error.status === 401) return <Navigate to={`/signin?returnTo=${encodeURIComponent(`/apps/${slug}`)}`} replace />;
+    // Back to the same tab and its parameters after signing in (an emailed report link opens on its dates).
+    if (error instanceof ApiError && error.status === 401) return <Navigate to={`/signin?returnTo=${encodeURIComponent(`/apps/${slug}${page ? `/${page}` : ""}${search.toString() ? `?${search}` : ""}`)}`} replace />;
     return (
       <div className="p-6">
         <Card><EmptyState title={errorMessage(error, "This form isn't available.")} /></Card>

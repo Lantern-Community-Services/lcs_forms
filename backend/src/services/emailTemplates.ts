@@ -49,7 +49,8 @@ export const TEMPLATE_TAGS: Record<TemplateKind, { tag: string; means: string }[
     { tag: "{form}", means: "The form's title" },
     { tag: "{report}", means: "The report's name" },
     { tag: "{site}", means: "The site, or “All Sites”" },
-    { tag: "{count}", means: "How many entries in the past week" },
+    { tag: "{count}", means: "How many entries in the past week (or month)" },
+    { tag: "{period}", means: "What it covers: “the past 7 days”, or the month, e.g. “November 2026”" },
     { tag: "{date}", means: "Today, e.g. “10/27/2026”" },
   ],
   // Each system email has its own (SYSTEM_TAGS).

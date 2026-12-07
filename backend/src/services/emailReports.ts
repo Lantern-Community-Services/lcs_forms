@@ -5,18 +5,23 @@ import { appBaseUrl } from "../env.js";
 import { badRequest } from "../http.js";
 import type { Values } from "../forms/engine.js";
 import { ENTRY_CREATED, ROUTE_ID_RE, recipientSchema, type Route } from "../forms/routingSchema.js";
-import { checkEmailFields, checkRoutes, emailValues, emailableFields, planRoutes } from "./routing.js";
+import { checkEmailFields, checkRoutes, emailValues, emailableFields, manifestOf, planRoutes } from "./routing.js";
 import { brandedEmail, isInternalAddress } from "./emailTemplate.js";
 import { checkTemplateKeys, fillTags, templateByKey } from "./emailTemplates.js";
 import { logEmail, mailConfigured, sendLogged } from "./mailer.js";
 import { audit, type Actor } from "./audit.js";
 
 /**
- * Weekly summary reports: a form's entries from the past 7 days, emailed on a
- * day and hour (New York time) to the same kinds of people a route can reach.
- * Like the Unit Inspection weekly report: a count, a table of chosen answers,
- * and a button to the entries, either one report for every site or one per
- * site, each to that site's people.
+ * Summary reports: a form's entries from the past 7 days, emailed on a day and
+ * hour (New York time) to the same kinds of people a route can reach. Like the
+ * Unit Inspection weekly report: a count, a table of chosen answers, and a
+ * button to the entries, either one report for every site or one per site,
+ * each to that site's people.
+ *
+ * Or monthly: last calendar month, on a day of the month. A code form's report
+ * can open one of its pages (its Reports tab) with the period in the link
+ * (?from=&to=, and ?site= in a per-site report), and can be just that link:
+ * no count, no table, the page has the numbers.
  *
  * The table goes only to Lantern addresses, and only answers that may go in
  * an email at all (routing.ts emailableFields). Anyone else gets the count and
@@ -38,8 +43,12 @@ export const reportSchema = z
     id: z.string().trim().regex(ROUTE_ID_RE, "An id is letters, numbers, - and _."),
     name: z.string().trim().min(1).max(120),
     enabled: z.boolean().default(true),
-    /** 0 Sunday … 6 Saturday. */
-    day: z.number().int().min(0).max(6),
+    /** "week": the past 7 days, every `day`. "month": last calendar month, on `monthDay` each month. */
+    every: z.enum(["week", "month"]).default("week"),
+    /** 0 Sunday … 6 Saturday (weekly). */
+    day: z.number().int().min(0).max(6).default(1),
+    /** 1–28 (monthly): the day of the month it goes. Every month has a 28th. */
+    monthDay: z.number().int().min(1).max(28).default(1),
     /** 0–23, New York time. */
     hour: z.number().int().min(0).max(23),
     /** One report for every site, or one per site to that site's people. */
@@ -48,6 +57,13 @@ export const reportSchema = z
     includeEmpty: z.boolean().default(false),
     /** Also list older entries whose follow-up is still pending, until they're marked done. */
     stillOpen: z.boolean().default(false),
+    /**
+     * Code forms: the page its button opens (a form.json page id, e.g. "reports"), with the period
+     * as ?from=YYYY-MM-DD&to=YYYY-MM-DD (and ?site=<code> in a per-site report). Default: the form.
+     */
+    page: z.string().trim().regex(/^[A-Za-z][\w-]{0,63}$/, "A page is a form.json page id.").optional(),
+    /** Just the link: no count and no table of answers. */
+    linkOnly: z.boolean().default(false),
     /** The table's columns: ids from emailableFields. */
     fields: z.array(z.string().trim().min(1).max(64)).max(12).default([]),
     to: z.array(recipientSchema).min(1, "A report needs someone to send it to.").max(50),
@@ -96,8 +112,17 @@ function nyToUtc(y: number, m: number, d: number, h: number): Date {
 }
 
 /** The report's latest time slot at or before `now`, or its next one after. */
-function slot(report: Pick<Report, "day" | "hour">, now: Date, which: "last" | "next"): Date {
+export function slot(report: Pick<Report, "every" | "day" | "monthDay" | "hour">, now: Date, which: "last" | "next"): Date {
   const p = nyParts(now);
+  if (report.every === "month") {
+    // This month's day, else last month's (or next month's).
+    for (const offset of [0, which === "last" ? -1 : 1]) {
+      const m = new Date(Date.UTC(p.y, p.m - 1 + offset, 1));
+      const at = nyToUtc(m.getUTCFullYear(), m.getUTCMonth() + 1, report.monthDay, report.hour);
+      if (which === "last" ? at <= now : at > now) return at;
+    }
+    return now;
+  }
   for (let i = 0; i <= 8; i++) {
     const offset = which === "last" ? -i : i;
     const cal = new Date(Date.UTC(p.y, p.m - 1, p.d + offset));
@@ -109,6 +134,26 @@ function slot(report: Pick<Report, "day" | "hour">, now: Date, which: "last" | "
 }
 
 const nyDate = (d: Date) => new Intl.DateTimeFormat("en-US", { timeZone: TZ, month: "2-digit", day: "2-digit", year: "numeric" }).format(d);
+/** "2026-11-30": the New York calendar day. */
+const nyDay = (d: Date) => d.toLocaleDateString("en-CA", { timeZone: TZ });
+
+/**
+ * What a report sent at `now` covers. Weekly: the 7 days before it, by when entries were submitted (as it
+ * always has). Monthly: the calendar month before the one it goes in, by when entries happened — what a
+ * Reports page shows for those dates.
+ */
+export function periodOf(report: Pick<Report, "every">, now: Date) {
+  if (report.every === "month") {
+    const p = nyParts(now);
+    const start = new Date(Date.UTC(p.y, p.m - 2, 1));
+    const from = nyToUtc(start.getUTCFullYear(), start.getUTCMonth() + 1, 1, 0);
+    const to = nyToUtc(p.y, p.m, 1, 0);
+    const month = (o: Intl.DateTimeFormatOptions) => start.toLocaleDateString("en-US", { timeZone: "UTC", ...o });
+    return { by: "occurredAt" as const, from, to, fromDay: nyDay(from), toDay: nyDay(new Date(to.getTime() - 1)), label: month({ month: "long", year: "numeric" }), short: month({ month: "long" }) };
+  }
+  const from = new Date(now.getTime() - WEEK);
+  return { by: "createdAt" as const, from, to: now, fromDay: nyDay(from), toDay: nyDay(now), label: "the past 7 days", short: "this week's" };
+}
 
 // ── Saved reports ────────────────────────────────────────────────────────
 
@@ -140,6 +185,11 @@ export async function checkReports(form: BuiltForm, input: unknown[]): Promise<R
     if (ids.has(p.data.id)) throw badRequest(`Report “${p.data.name}”: another report already has the id "${p.data.id}".`);
     ids.add(p.data.id);
     checkEmailFields(form, p.data.fields, `Report “${p.data.name}”`);
+    if (p.data.page) {
+      if (form.kind !== "code") throw badRequest(`Report “${p.data.name}”: only a code form's report opens one of its pages.`);
+      const pages = manifestOf(form)?.pages ?? [];
+      if (!pages.some((pg) => pg.id === p.data.page)) throw badRequest(`Report “${p.data.name}”: the form has no page "${p.data.page}" (it has ${pages.map((pg) => pg.id).join(", ") || "none"}).`);
+    }
     return p.data;
   });
   // Recipients: the same rules as a route's (known roles, groups, sites).
@@ -159,7 +209,7 @@ export async function saveReports(form: BuiltForm, input: unknown[], actor: Acto
   const next = {
     reports: reports.map((r) => {
       const was = before.get(r.id);
-      const restarted = !was || (r.enabled && !was.enabled) || was.day !== r.day || was.hour !== r.hour;
+      const restarted = !was || (r.enabled && !was.enabled) || was.every !== r.every || was.day !== r.day || was.monthDay !== r.monthDay || was.hour !== r.hour;
       return { ...r, lastSentAt: was?.lastSentAt ?? null, scheduledFrom: restarted ? at : (was.scheduledFrom ?? null) };
     }),
     revision: now.revision + 1,
@@ -190,17 +240,19 @@ export interface ReportEmail {
 
 /** Everyone a report would send, for each site: built, not sent. */
 export async function buildReport(form: BuiltForm, report: Report, now = new Date()): Promise<{ emails: ReportEmail[]; notes: string[] }> {
-  const since = new Date(now.getTime() - WEEK);
+  const period = periodOf(report, now);
+  const since = period.from;
+  const when = (e: { createdAt: Date; occurredAt: Date }) => e[period.by];
   const entries = await prisma.formEntry.findMany({
     where: {
       formId: form.id,
       status: "active",
       source: { not: "preview" },
       archivedAt: null,
-      OR: [{ createdAt: { gte: since, lt: now } }, ...(report.stillOpen ? [{ createdAt: { lt: since }, followUp: "open" }] : [])],
+      OR: [{ [period.by]: { gte: since, lt: period.to } }, ...(report.stillOpen ? [{ [period.by]: { lt: since }, followUp: "open" }] : [])],
     },
-    orderBy: { createdAt: "asc" },
-    select: { data: true, siteId: true, createdAt: true, createdByName: true, followUp: true },
+    orderBy: { [period.by]: "asc" },
+    select: { data: true, siteId: true, createdAt: true, occurredAt: true, createdByName: true, followUp: true },
   });
   const sites = await prisma.site.findMany({ where: { active: true }, select: { id: true, code: true, name: true }, orderBy: { name: "asc" } });
   const siteBy = new Map(sites.map((s) => [s.id, s]));
@@ -217,11 +269,19 @@ export async function buildReport(form: BuiltForm, report: Report, now = new Dat
     if (noSite.length) groups.push({ label: "No site", site: null, rows: noSite });
   }
 
-  const columns = emailableFields(form).filter((f) => report.fields.includes(f.id));
+  const columns = report.linkOnly ? [] : emailableFields(form).filter((f) => report.fields.includes(f.id));
   const t = report.template ? await templateByKey(report.template) : null;
   const notes: string[] = [];
   const emails: ReportEmail[] = [];
-  const url = `${appBaseUrl}${form.kind === "code" ? `/apps/${form.slug}` : `/f/${form.slug}/entries`}`;
+  /** The button: the form, or the page chosen for the period (and, in a per-site report, that site). */
+  const urlFor = (site: { code: string } | null) => {
+    if (form.kind !== "code") return `${appBaseUrl}/f/${form.slug}/entries`;
+    if (!report.page) return `${appBaseUrl}/apps/${form.slug}`;
+    const q = new URLSearchParams({ from: period.fromDay, to: period.toDay, ...(site ? { site: site.code } : {}) });
+    return `${appBaseUrl}/apps/${form.slug}/${report.page}?${q}`;
+  };
+  const monthly = report.every === "month";
+  const what = monthly ? `in ${period.label}` : "in the past 7 days";
 
   for (const g of groups) {
     if (!g.rows.length && !report.includeEmpty) continue;
@@ -233,7 +293,7 @@ export async function buildReport(form: BuiltForm, report: Report, now = new Dat
       notes.push(`${g.label}: nobody to send it to.`);
       continue;
     }
-    const shown = g.rows.slice(-MAX_ROWS).reverse();
+    const shown = report.linkOnly ? [] : g.rows.slice(-MAX_ROWS).reverse();
     const rows = shown.map((e) => {
       const site = e.siteId ? siteBy.get(e.siteId) ?? null : null;
       const values = emailValues(form, report.fields, { data: JSON.parse(e.data) as Values, site, createdAt: e.createdAt, byName: e.createdByName, followUp: e.followUp });
@@ -241,13 +301,16 @@ export async function buildReport(form: BuiltForm, report: Report, now = new Dat
     });
     const count = g.rows.length;
     const open = g.rows.filter((e) => e.followUp === "open").length;
-    const older = g.rows.filter((e) => e.createdAt < since).length;
-    const tags = { form: form.title, report: report.name, site: g.label, count: String(count), date: nyDate(now) };
-    const countLine = count
-      ? `Entries submitted in the past 7 days: ${count - older}${older ? `, and ${older} from before still pending` : ""}${g.rows.some((e) => e.followUp) ? ` (${open} pending, ${count - open} done)` : ""}`
-      : `No entries were submitted for ${g.label} in the past 7 days.`;
-    const subject = (fillTags(t?.subject, tags, { line: true, max: 200 }) ?? `${report.name} - ${g.label} - ${nyDate(now)}`).slice(0, 200);
-    const heading = fillTags(t?.heading, tags, { line: true, max: 200 }) ?? `${report.name}: ${g.label}`;
+    const older = g.rows.filter((e) => when(e) < since).length;
+    const tags = { form: form.title, report: report.name, site: g.label, count: String(count), date: nyDate(now), period: period.label };
+    const countLine = report.linkOnly
+      ? `${monthly ? `The ${period.label} report` : "This week's report"}${g.site ? ` for ${g.label}` : ""} is ready. Open it for the numbers.`
+      : count
+        ? `Entries ${monthly ? "" : "submitted "}${what}: ${count - older}${older ? `, and ${older} from before still pending` : ""}${g.rows.some((e) => e.followUp) ? ` (${open} pending, ${count - open} done)` : ""}`
+        : `No entries were ${monthly ? "recorded" : "submitted"} for ${g.label} ${what}.`;
+    const subject = (fillTags(t?.subject, tags, { line: true, max: 200 }) ?? `${report.name} - ${g.label} - ${monthly ? period.label : nyDate(now)}`).slice(0, 200);
+    const heading = fillTags(t?.heading, tags, { line: true, max: 200 }) ?? `${report.name}: ${g.label}${monthly ? `, ${period.label}` : ""}`;
+    const buttonLabel = report.page ? (monthly ? `Open the ${period.short} report` : "Open this week's report") : "Open the entries";
     const line = fillTags(t?.intro, tags);
     const whatToDo = t ? fillTags(t.whatToDo, tags) : report.whatToDo;
     for (const to of [...new Set(addresses.map((a) => a.toLowerCase()))]) {
@@ -264,8 +327,8 @@ export async function buildReport(form: BuiltForm, report: Report, now = new Dat
           intro: line ? `${countLine}\n${line}` : countLine,
           whatToDo,
           table: withAnswers ? { columns: columns.map((c) => c.label), rows, more: Math.max(0, count - shown.length) } : null,
-          button: { label: fillTags(t?.buttonLabel, tags, { line: true, max: 60 }) ?? "Open the entries", url },
-          note: withAnswers || !count ? null : "The entries aren't in this email. Sign in to see them.",
+          button: { label: fillTags(t?.buttonLabel, tags, { line: true, max: 60 }) ?? buttonLabel, url: urlFor(g.site) },
+          note: withAnswers || !count || report.linkOnly ? null : "The entries aren't in this email. Sign in to see them.",
         }),
       });
     }
@@ -299,7 +362,7 @@ export async function sendReport(form: BuiltForm, report: Report, opts: { actor:
 
 const SYSTEM: Actor = { id: null, name: "Summary reports" };
 
-/** Sends every report whose weekly slot has come and that hasn't gone for it. */
+/** Sends every report whose weekly (or monthly) slot has come and that hasn't gone for it. */
 export async function runDueReports(now = new Date()): Promise<number> {
   const rows = await prisma.formRecord.findMany({ where: { collection: COLLECTION, docId: DOC }, select: { formId: true } });
   let ran = 0;

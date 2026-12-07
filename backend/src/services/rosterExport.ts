@@ -4,6 +4,7 @@ import type { TenantDTO } from "./roster.js";
 import type { ScopedSite } from "./siteScope.js";
 import type { RosterStatus } from "./rosterQuery.js";
 import { scopeLabel, stamp, TZ } from "./exportCommon.js";
+import { excelRow } from "./excelSafe.js";
 
 /**
  * Roster exports: CSV, Excel (a real Excel table), and a print-ready PDF.
@@ -123,7 +124,7 @@ export async function toXlsx(ctx: ExportContext): Promise<Buffer> {
   });
 
   // An Excel table needs at least one data row.
-  const rows = ctx.items.length ? ctx.items.map((t) => cols.map((c) => c.value(t))) : [cols.map(() => null)];
+  const rows = ctx.items.length ? ctx.items.map((t) => excelRow(cols.map((c) => c.value(t)))) : [cols.map(() => null)];
   ws.addTable({
     name: "Roster",
     ref: "A3",
