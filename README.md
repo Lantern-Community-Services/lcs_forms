@@ -665,6 +665,17 @@ denies or deactivates them, and when Microsoft stops honouring it; their next si
     all-day events show as free (default yes).
   "None for me" is an answer too. Someone with no mailbox in this organization (a partner account)
   gets invites whatever they chose.
+- **Taking things back out.** Saving the popup re-checks every upcoming event, and a couple of
+  minutes later cleans up that person's own Outlook with their sign-in (`User.calendarSweepAt`):
+  - quiet copies they don't get any more come out, past events' included (a past event's copy
+    stays while they'd still get the event);
+  - copies the app lost track of (a write that failed on its way back after Exchange made it)
+    come out too;
+  - invites from the app that were cancelled come out. Taking someone off a meeting only sends
+    them a cancellation, and Outlook keeps "Canceled: ..." in their calendar until it's removed.
+  Meetings they sent for others stay (removing one would call it off for everyone). Without
+  their sign-in the clean-up waits for their next one. The `calendar_sweep` migration queued one
+  for everyone who had already chosen "None for me".
 - **Categories.** Quiet copies carry the event's category name. The app can't create Outlook
   categories (that needs mailbox-settings access it doesn't ask for), so a copy shows colored when
   the person has an Outlook category of that name. Invites can't carry a category.

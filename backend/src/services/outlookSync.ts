@@ -33,14 +33,20 @@ import { isStaffDomain } from "../auth/entra.js";
  *     signs in again (CalendarOutlookTrash).
  * Every item the app makes carries an open extension (EXTENSION), and nothing
  * without it is ever changed or deleted: the app only touches its own events.
- * (The one exception: an organizer's meeting whose id the app has from its own
- * send to that calendar, which has lost the tag. It's tagged again and kept.)
+ * (Two exceptions: an organizer's meeting whose id the app has from its own
+ * send to that calendar, which has lost the tag, is tagged again and kept; and a
+ * clean-up removes an invite of the app's that was cancelled, known by its words.)
  *
  * One event, one meeting: before a meeting is sent, the organizer's calendar is
  * looked through for any the app already sent for it. A send can fail on its way
  * back (a timeout, Exchange answering 409) after Exchange made the meeting and
  * emailed everyone; that one is carried on with, and any extra is called off,
  * rather than everyone getting a second meeting with a different Teams link.
+ *
+ * Saving the popup also cleans up that person's own Outlook a little later (sweepOutlook,
+ * User.calendarSweepAt): the app's copies they don't get any more, past events' included, copies it
+ * lost track of, and its invites Exchange left there as "Canceled: ...". Taking someone off a
+ * meeting only sends them a cancellation; Outlook keeps it in their calendar until it's removed.
  *
  * Invites and copies carry a link to the event here, and the Teams link,
  * nothing else: no description, no form contents. This app stays the place
@@ -237,12 +243,13 @@ export interface Recipient {
  * Everyone who asked for this event in Outlook and may still see it: an
  * every-site event goes to those who ticked "Events for every site"; a site
  * event to those who ticked one of its sites and are still at it. Only roles
- * that read the calendar (calendar.view: not Arete Staff).
+ * that read the calendar (calendar.view: not Arete Staff). `onlyUserId`: whether that one person would.
  */
-export async function recipientsFor(ev: { allSites: boolean; categoryId: string | null; sites: { siteId: string }[] }): Promise<Recipient[]> {
+export async function recipientsFor(ev: { allSites: boolean; categoryId: string | null; sites: { siteId: string }[] }, onlyUserId?: string): Promise<Recipient[]> {
   const siteIds = ev.sites.map((s) => s.siteId);
   const people = await prisma.user.findMany({
     where: {
+      ...(onlyUserId ? { id: onlyUserId } : {}),
       status: "active",
       calendarSyncSetAt: { not: null },
       ...(ev.allSites ? { calendarSyncEverySite: true } : { calendarFollows: { some: { siteId: { in: siteIds } } } }),
@@ -1008,6 +1015,149 @@ async function deleteItem(userId: string, outlookId: string, checked = false) {
   }
 }
 
+// ── Cleaning up someone's own Outlook ────────────────────────────────────
+
+/** After the popup is saved, wait this long: the events it changed are re-sent first, and Exchange has filed the cancellations that sends. */
+export const SWEEP_DELAY_MS = 2 * 60_000;
+/** A clean-up that failed is tried again after this long. */
+const SWEEP_RETRY_MS = 60 * 60_000;
+/** The app began writing to people's calendars in October 2026: nothing of its own there is older. */
+const WROTE_SINCE = "2026-10-01T00:00:00Z";
+/** Pages of 100 looked through at most, in one calendar. */
+const SWEEP_PAGES = 500;
+/** Words in the body of every invite and copy the app writes (bodyHtml), and of its cancellations (cancelMeeting). */
+const OUR_TEXT = /From the Lantern Forms calendar|Removed from the Lantern Forms calendar|Open it in Lantern Forms/;
+
+type Listed = {
+  id: string;
+  isCancelled?: boolean;
+  isOrganizer?: boolean;
+  isOnlineMeeting?: boolean;
+  attendees?: unknown[];
+  bodyPreview?: string;
+  extensions?: { calendarEventId?: string; kind?: string }[];
+};
+
+/**
+ * Everything in someone's own calendar since the app began writing there: single events and
+ * whole series (one item each). `complete`: false when it stopped at SWEEP_PAGES.
+ */
+async function listCalendar(userId: string): Promise<{ items: Listed[]; complete: boolean }> {
+  const select = "id,isCancelled,isOrganizer,isOnlineMeeting,attendees,bodyPreview";
+  const base = `/events?$select=${select}&$expand=${encodeURIComponent(`extensions($filter=id eq '${EXTENSION_ID}')`)}&$top=100`;
+  const run = async (first: string) => {
+    const items: Listed[] = [];
+    let path: string | null = first;
+    for (let page = 0; path; page++) {
+      if (page === SWEEP_PAGES) return { items, complete: false };
+      const res: { value?: Listed[]; "@odata.nextLink"?: string } | null = await graph(userId, "GET", path);
+      items.push(...(res?.value ?? []));
+      const next: string | undefined = res?.["@odata.nextLink"];
+      path = next ? next.slice(next.indexOf("/events")) : null;
+    }
+    return { items, complete: true };
+  };
+  try {
+    return await run(`${base}&$filter=${encodeURIComponent(`createdDateTime ge ${WROTE_SINCE}`)}`);
+  } catch (e) {
+    // Exchange won't take that filter: look through the whole calendar instead.
+    if (!(e instanceof GraphError && e.status === 400)) throw e;
+    return run(base);
+  }
+}
+
+/**
+ * Clean up one person's own Outlook, with their own sign-in. Deleted:
+ *   - the app's quiet copies they shouldn't have: ones it lost track of (a write that failed on
+ *     its way back after Exchange made it, so it was written again), and copies of past events
+ *     they wouldn't get now. Upcoming events' copies are syncEvent's: it keeps them in line, and
+ *     re-checks each one after a popup save, so those it still tracks are left alone here;
+ *   - the app's invites that were cancelled: taking someone off a meeting (or cancelling it)
+ *     sends a cancellation, and Outlook keeps "Canceled: ..." in the calendar until it's removed.
+ * Never a meeting they organized for others (it would be called off for everyone), and nothing
+ * else of theirs: only items with the app's tag, and cancelled invites with the app's own words.
+ * Throws NoGraphToken when there's no sign-in of theirs to use.
+ */
+export async function sweepOutlook(userId: string): Promise<{ copies: number; invites: number; complete: boolean }> {
+  const { items, complete } = await listCalendar(userId);
+  const rows = await prisma.calendarCopy.findMany({
+    where: { userId, outlookEventId: { not: null } },
+    select: { id: true, outlookEventId: true, event: { select: { lastDate: true, allSites: true, categoryId: true, pending: true, sites: { select: { siteId: true } } } } },
+  });
+  const tracked = new Map(rows.map((r) => [r.outlookEventId!, r]));
+  // A past event's copy stays while they'd still get the event (it's their history), and comes out once they wouldn't.
+  const yesterday = addDays(new Date().toISOString().slice(0, 10), -1);
+  const unwanted = new Set<string>();
+  for (const r of rows) {
+    const ev = r.event;
+    if (ev.lastDate === null || ev.lastDate >= yesterday) continue;
+    const still = !ev.pending && (ev.allSites || ev.sites.length > 0) && (await recipientsFor(ev, userId)).length > 0;
+    if (!still) unwanted.add(r.id);
+  }
+
+  let copies = 0;
+  let invites = 0;
+  const listed = new Set<string>();
+  for (const x of items) {
+    listed.add(x.id);
+    const tag = x.extensions?.[0];
+    if (tag && x.isOrganizer !== false) {
+      // A meeting they sent for others: tagged so, or (tagged before kinds were) one with people or a Teams link.
+      if (tag.kind ? tag.kind !== "copy" : Boolean(x.attendees?.length || x.isOnlineMeeting)) continue;
+      const row = tracked.get(x.id);
+      if (row && !unwanted.has(row.id)) continue;
+      await deleteItem(userId, x.id, true);
+      if (row) await prisma.calendarCopy.deleteMany({ where: { id: row.id } });
+      copies++;
+    } else if (x.isCancelled && x.isOrganizer === false && (tag || OUR_TEXT.test(x.bodyPreview ?? ""))) {
+      await deleteItem(userId, x.id, true);
+      invites++;
+    }
+  }
+  // Unwanted copies no longer in their calendar (they deleted them): forgotten too.
+  const gone = rows.filter((r) => unwanted.has(r.id) && !listed.has(r.outlookEventId!)).map((r) => r.id);
+  if (complete && gone.length) await prisma.calendarCopy.deleteMany({ where: { id: { in: gone } } });
+  return { copies, invites, complete };
+}
+
+/** Clean-ups that are due (User.calendarSweepAt), for those the app has a sign-in for; the rest wait for their next one. */
+async function runSweeps(): Promise<{ done: number; failed: number; waiting: number }> {
+  let done = 0;
+  let failed = 0;
+  let waiting = 0;
+  const due = await prisma.user.findMany({ where: { calendarSweepAt: { lte: new Date() } }, select: { id: true, calendarSweepAt: true } });
+  if (!due.length) return { done, failed, waiting };
+  const holders = await withGraphToken(due.map((u) => u.id));
+  for (const u of due) {
+    // Settled only if it wasn't asked for again meanwhile (the popup saved once more).
+    const settle = (at: Date | null) => prisma.user.updateMany({ where: { id: u.id, calendarSweepAt: u.calendarSweepAt }, data: { calendarSweepAt: at } });
+    if (!holders.has(u.id)) {
+      waiting++;
+      continue;
+    }
+    try {
+      const r = await sweepOutlook(u.id);
+      if (r.copies || r.invites || !r.complete) {
+        console.log(
+          `[outlook] ${await nameOf(u.id)}'s Outlook cleaned up: ${r.copies} cop${r.copies === 1 ? "y" : "ies"} and ${r.invites} cancelled invite${r.invites === 1 ? "" : "s"} removed` +
+            `${r.complete ? "" : ` (stopped after ${SWEEP_PAGES * 100} items)`}.`
+        );
+      }
+      await settle(null);
+      done++;
+    } catch (e) {
+      if (e instanceof NoGraphToken) {
+        waiting++;
+        continue;
+      }
+      failed++;
+      console.error(`[outlook] ${await nameOf(u.id)}'s Outlook: couldn't clean up: ${e instanceof Error ? e.message : String(e)}`);
+      await settle(new Date(Date.now() + SWEEP_RETRY_MS));
+    }
+  }
+  return { done, failed, waiting };
+}
+
 // ── The queue ────────────────────────────────────────────────────────────
 
 /** An event was saved: send it to Outlook shortly. Called by services/calendar.ts. */
@@ -1115,6 +1265,12 @@ export async function runQueue(): Promise<{ sent: number; failed: number; waitin
       }
       if (ok) sent++;
       else failed++;
+    }
+    // Then people's own Outlook clean-ups that are due, once the events above are in line.
+    if (configured()) {
+      const swept = await runSweeps();
+      failed += swept.failed;
+      waiting += swept.waiting;
     }
   })();
   try {
