@@ -95,10 +95,10 @@ export function safeReturnTo(raw: unknown): string {
 /**
  * Build the Entra authorization URL and the transaction cookie that pairs with it.
  *
- * `selectAccount` forces the account picker. It is off by default so that
- * somebody already signed into Microsoft 365 in this browser goes straight
- * through — the sign-in screen offers it explicitly for the handful of people
- * who hold more than one work account.
+ * `selectAccount` forces the account picker. The sign-in screen always asks
+ * for it, because several staff share one device and going straight through
+ * would sign the next person in as whoever used it last. Off here by default
+ * only for a caller that doesn't say.
  *
  * ── Why a domain hint ───────────────────────────────────────────────────────
  * A personal Microsoft account can be registered against a work email address,
