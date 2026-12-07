@@ -1122,6 +1122,11 @@ model User {
   /// out are in CalendarCategoryMute (so a new category is in by default).
   calendarSkipUncategorized Boolean                @default(false)
   calendarMutes             CalendarCategoryMute[]
+  /// A clean-up of their own Outlook is due from this time: what the app put there
+  /// that they don't get any more, copies it lost track of, and its cancelled
+  /// invites come out (services/outlookSync.ts sweepOutlook, with their own
+  /// sign-in). Set when they answer the popup. Null = nothing due.
+  calendarSweepAt           DateTime?
   lastSignInAt              DateTime?
   /// How notification emails reach them: "instant" (each one as it comes),
   /// "daily" (one summary a morning) or "off". Which kinds are emailed at all
