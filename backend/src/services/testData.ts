@@ -6,6 +6,7 @@ import { audit, type Actor } from "./audit.js";
 import { deleteFiles } from "./fileStore.js";
 import { deleteDocuments } from "./clientDocuments.js";
 import { forgetRosterNames, namesIn, rosterNames } from "./rosterNames.js";
+import { forgetBackupCheck } from "./formBackup.js";
 import { addCaseManagementData, type CaseManagementSummary } from "./testDataResidency.js";
 import { makeUpPrograms, renameSites, rewriteSiteReferences } from "./testDataSites.js";
 
@@ -223,6 +224,8 @@ export async function replaceWithMadeUpData(actor: Actor, userId: string | null 
   const added = await addMadeUpResidents();
   const caseManagement = await addCaseManagementData(ctx);
   if (!caseManagement) await makeUpPrograms();
+  // Published versions were rewritten in place (no date moves): the next backup reads everything.
+  forgetBackupCheck();
 
   const summary: ReplaceSummary = {
     residents: { removed, added },
