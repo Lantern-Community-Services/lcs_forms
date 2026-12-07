@@ -5,7 +5,7 @@ import { requireAuth } from "../auth/middleware.js";
 import { actorOf } from "../services/audit.js";
 import { findAnyForm as findForm } from "../forms/service.js";
 import { isFormAdmin } from "../forms/entries.js";
-import { canShare, formLinks, linkView, loadSharing, makeLink, myLink, saveSharing, sharedByLinkIn, turnOffLink } from "../services/shareLinks.js";
+import { canShare, formLinks, formsSharedByLink, linkView, loadSharing, makeLink, myLink, saveSharing, turnOffLink } from "../services/shareLinks.js";
 
 /**
  * Share links (services/shareLinks.ts): an employee's own link and QR code for
@@ -67,18 +67,8 @@ shareRouter.get(
   "/all/forms",
   asyncHandler(async (req, res) => {
     if (!isFormAdmin(req.user)) throw forbidden("Only Admins see every form's share links.");
-    // Code forms' schemas are whole projects: skip the ones that can't mention shareLink (see /mine/forms).
-    const forms = await prisma.builtForm.findMany({
-      where: {
-        status: { not: "archived" },
-        OR: [{ kind: { not: "code" } }, { liveSchema: { contains: "shareLink" } }, { draftSchema: { contains: "shareLink" } }],
-      },
-      orderBy: { title: "asc" },
-    });
-    const rows = await Promise.all(forms.map(async (f) => {
-      const live = sharedByLinkIn(f, f.liveSchema);
-      const draft = sharedByLinkIn(f, f.draftSchema);
-      if (!live && !draft) return null;
+    // Live or draft: formsSharedByLink keeps each form's answer until it changes.
+    const rows = await Promise.all((await formsSharedByLink()).map(async ({ form: f, live }) => {
       const [links, entries, settings] = await Promise.all([
         formLinks(f),
         prisma.formEntry.count({ where: { formId: f.id, status: "active", shareLinkId: { not: null } } }),
@@ -105,13 +95,8 @@ shareRouter.get(
 shareRouter.get(
   "/mine/forms",
   asyncHandler(async (req, res) => {
-    // A code form's schema is its whole project: only fetch the ones whose saved form.json can
-    // mention shareLink (sharedByLinkIn below still decides exactly). Basic forms are small.
-    const forms = await prisma.builtForm.findMany({
-      where: { status: { not: "archived" }, OR: [{ kind: { not: "code" } }, { liveSchema: { contains: "shareLink" } }] },
-      orderBy: { title: "asc" },
-    });
-    const shared = forms.filter((f) => sharedByLinkIn(f, f.liveSchema));
+    // Shared by link in the live version; formsSharedByLink keeps each form's answer until it changes.
+    const shared = (await formsSharedByLink()).filter((f) => f.live).map((f) => f.form);
     // Each form's checks are independent: run them together, keep the title order.
     const rows = await Promise.all(shared.map(async (f) => {
       if (!(await canShare(f, req.user)).ok) return null;

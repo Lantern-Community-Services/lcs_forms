@@ -71,7 +71,7 @@ export async function saveSharing(form: BuiltForm, input: unknown, actor: Actor)
 const liveCode = (form: BuiltForm): Promise<LoadedApp | null> => (form.kind === "code" && form.liveSchema ? loadLiveApp(form.id).catch(() => null) : Promise.resolve(null));
 
 /** Whether a form's form.json (code) or settings (basic) share it by link, in a saved version: live or draft. */
-export function sharedByLinkIn(form: BuiltForm, schema: string | null): boolean {
+export function sharedByLinkIn(form: Pick<BuiltForm, "kind">, schema: string | null): boolean {
   if (!schema) return false;
   try {
     if (form.kind === "code") {
@@ -82,6 +82,43 @@ export function sharedByLinkIn(form: BuiltForm, schema: string | null): boolean 
   } catch {
     return false;
   }
+}
+
+/**
+ * Whether each form is shared by link in its live and draft versions, kept until the
+ * form changes: keyed on updatedAt, which every draft save, publish and status change
+ * moves. A code form's schemas are its whole project (hundreds of KB), so the share
+ * lists no longer read them, or have the database search them, on every call: on
+ * Azure dev a LIKE '%shareLink%' over every project took 6–9 s.
+ */
+const shareFlags = new Map<string, { stamp: number; live: boolean; draft: boolean }>();
+
+/**
+ * Every form that isn't archived and is shared by link in its live or draft version,
+ * by title, as whole rows (their flags worked out from those same rows). Only forms
+ * changed since the last call have their schemas read.
+ */
+export async function formsSharedByLink(): Promise<{ form: BuiltForm; live: boolean; draft: boolean }[]> {
+  const rows = await prisma.builtForm.findMany({ where: { status: { not: "archived" } }, select: { id: true, updatedAt: true } });
+  const ids = new Set(rows.map((r) => r.id));
+  for (const id of shareFlags.keys()) if (!ids.has(id)) shareFlags.delete(id);
+  const stale = rows.filter((r) => shareFlags.get(r.id)?.stamp !== r.updatedAt.getTime()).map((r) => r.id);
+  for (let i = 0; i < stale.length; i += 500) {
+    const fresh = await prisma.builtForm.findMany({
+      where: { id: { in: stale.slice(i, i + 500) } },
+      select: { id: true, kind: true, liveSchema: true, draftSchema: true, updatedAt: true },
+    });
+    for (const f of fresh) shareFlags.set(f.id, { stamp: f.updatedAt.getTime(), live: sharedByLinkIn(f, f.liveSchema), draft: sharedByLinkIn(f, f.draftSchema) });
+  }
+  const shared = rows.filter((r) => {
+    const flags = shareFlags.get(r.id);
+    return flags && (flags.live || flags.draft);
+  });
+  if (!shared.length) return [];
+  const forms = await prisma.builtForm.findMany({ where: { id: { in: shared.map((r) => r.id) }, status: { not: "archived" } }, orderBy: { title: "asc" } });
+  return forms
+    .map((form) => ({ form, live: sharedByLinkIn(form, form.liveSchema), draft: sharedByLinkIn(form, form.draftSchema) }))
+    .filter((f) => f.live || f.draft);
 }
 
 /** Whether this person may have a link for this form: it's shared by link, sharing is on, and they can open it. */
