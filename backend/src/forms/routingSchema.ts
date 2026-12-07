@@ -107,8 +107,14 @@ export const routeSchema = z.object({
   fields: z.array(z.string().trim().min(1).max(64)).max(20).optional(),
   /** Needs attention now: marked urgent in the app and emailed at once (services/notifications.ts). */
   urgent: z.boolean().default(false),
-  /** The notification's title and email subject. {form} {site} {event} {title} {date}. Default: the event's own title. */
+  /**
+   * The notification's title and email subject. {form} {site} {event} {title} {date},
+   * and {field_id} for an answer that may go in an email (emailableFields), e.g. a
+   * new hire's {employee_name}. Default: the event's own title.
+   */
   subject: z.string().trim().max(200).optional(),
+  /** Replies to this route's emails go to whoever filed the entry (as the old Gravity Forms notifications did). */
+  replyToSubmitter: z.boolean().optional(),
   /**
    * An organization email template's key (services/emailTemplates.ts): its subject,
    * heading, intro, What to do, details and button, instead of subject and whatToDo
