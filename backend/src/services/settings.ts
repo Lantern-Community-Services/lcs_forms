@@ -52,9 +52,25 @@ export const SETTING_DEFAULTS = {
 
 export type SettingKey = keyof typeof SETTING_DEFAULTS;
 
+/**
+ * Settings are read on most requests (the case management switch, attention hours…) and
+ * change only when an admin saves one, so each value is kept in memory. A save here
+ * updates it at once; CACHE_MS bounds how long another API instance (if the site is ever
+ * scaled out) could show the old value. Each read was a database round trip (~40 ms on Azure SQL).
+ */
+const CACHE_MS = 30_000;
+const cache = new Map<string, { at: number; value: string }>();
+/** Bumped by every write, so a read that started before a save can't put the old value back. */
+let writes = 0;
+
 export async function getSetting(key: SettingKey): Promise<string> {
+  const hit = cache.get(key);
+  if (hit && Date.now() - hit.at < CACHE_MS) return hit.value;
+  const before = writes;
   const row = await prisma.setting.findUnique({ where: { key } });
-  return row?.value ?? SETTING_DEFAULTS[key];
+  const value = row?.value ?? SETTING_DEFAULTS[key];
+  if (before === writes) cache.set(key, { at: Date.now(), value });
+  return value;
 }
 
 export async function getAllSettings(): Promise<Record<SettingKey, string>> {
@@ -66,7 +82,11 @@ export async function getAllSettings(): Promise<Record<SettingKey, string>> {
 }
 
 export async function setSetting(key: SettingKey, value: string) {
+  writes++;
+  cache.delete(key);
   await prisma.setting.upsert({ where: { key }, create: { key, value }, update: { value } });
+  writes++;
+  cache.set(key, { at: Date.now(), value });
 }
 
 export async function attentionHours(): Promise<number> {
@@ -110,5 +130,7 @@ export async function migrateSettingKeys(): Promise<number> {
     }
     await prisma.setting.delete({ where: { key: from } });
   }
+  writes++;
+  cache.clear();
   return n;
 }

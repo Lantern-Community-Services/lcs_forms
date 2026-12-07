@@ -67,24 +67,33 @@ shareRouter.get(
   "/all/forms",
   asyncHandler(async (req, res) => {
     if (!isFormAdmin(req.user)) throw forbidden("Only Admins see every form's share links.");
-    const forms = await prisma.builtForm.findMany({ where: { status: { not: "archived" } }, orderBy: { title: "asc" } });
-    const out = [];
-    for (const f of forms) {
+    // Code forms' schemas are whole projects: skip the ones that can't mention shareLink (see /mine/forms).
+    const forms = await prisma.builtForm.findMany({
+      where: {
+        status: { not: "archived" },
+        OR: [{ kind: { not: "code" } }, { liveSchema: { contains: "shareLink" } }, { draftSchema: { contains: "shareLink" } }],
+      },
+      orderBy: { title: "asc" },
+    });
+    const rows = await Promise.all(forms.map(async (f) => {
       const live = sharedByLinkIn(f, f.liveSchema);
       const draft = sharedByLinkIn(f, f.draftSchema);
-      if (!live && !draft) continue;
-      const links = await formLinks(f);
-      const entries = await prisma.formEntry.count({ where: { formId: f.id, status: "active", shareLinkId: { not: null } } });
-      out.push({
+      if (!live && !draft) return null;
+      const [links, entries, settings] = await Promise.all([
+        formLinks(f),
+        prisma.formEntry.count({ where: { formId: f.id, status: "active", shareLinkId: { not: null } } }),
+        loadSharing(f.id),
+      ]);
+      return {
         form: { id: f.id, slug: f.slug, title: f.title, status: f.status, kind: f.kind },
         live,
-        settings: await loadSharing(f.id),
+        settings,
         working: links.filter((l) => linkView(l).live).length,
         entries,
         mine: links.some((l) => l.userId === req.user!.userId && linkView(l).live),
-      });
-    }
-    res.json({ forms: out });
+      };
+    }));
+    res.json({ forms: rows.filter((r) => r !== null) });
   })
 );
 
@@ -96,14 +105,19 @@ shareRouter.get(
 shareRouter.get(
   "/mine/forms",
   asyncHandler(async (req, res) => {
-    const forms = await prisma.builtForm.findMany({ where: { status: { not: "archived" } }, orderBy: { title: "asc" } });
-    const out = [];
-    for (const f of forms) {
-      if (!sharedByLinkIn(f, f.liveSchema)) continue;
-      if (!(await canShare(f, req.user)).ok) continue;
-      out.push({ id: f.id, slug: f.slug, title: f.title, hasLink: Boolean(await myLink(f, req.user!.userId)) });
-    }
-    res.json({ forms: out });
+    // A code form's schema is its whole project: only fetch the ones whose saved form.json can
+    // mention shareLink (sharedByLinkIn below still decides exactly). Basic forms are small.
+    const forms = await prisma.builtForm.findMany({
+      where: { status: { not: "archived" }, OR: [{ kind: { not: "code" } }, { liveSchema: { contains: "shareLink" } }] },
+      orderBy: { title: "asc" },
+    });
+    const shared = forms.filter((f) => sharedByLinkIn(f, f.liveSchema));
+    // Each form's checks are independent: run them together, keep the title order.
+    const rows = await Promise.all(shared.map(async (f) => {
+      if (!(await canShare(f, req.user)).ok) return null;
+      return { id: f.id, slug: f.slug, title: f.title, hasLink: Boolean(await myLink(f, req.user!.userId)) };
+    }));
+    res.json({ forms: rows.filter((r) => r !== null) });
   })
 );
 

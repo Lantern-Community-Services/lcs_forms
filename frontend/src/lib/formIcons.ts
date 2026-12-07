@@ -6,6 +6,7 @@ import {
   type LucideIcon,
 } from "lucide-react";
 import type { PermissionKey } from "./types";
+import { ICON_GROUPS, iconGroupOf } from "./formIconGroups";
 
 /**
  * Icons a form category or a form can wear: all of Lucide (lucide.dev, free,
@@ -64,18 +65,39 @@ export function useFormIconSet(): readonly FormIconDef[] | null {
   return list;
 }
 
+/**
+ * One icon outside the core set, loaded with its group: formIconGroups/ splits the
+ * set into small groups (a few KB each, picked by a hash of the key), so a card
+ * fetches one of those instead of the whole set. Each group is fetched once.
+ */
+const groups = new Map<number, Promise<Record<string, LucideIcon>>>();
+function loadOneIcon(key: string): Promise<LucideIcon> {
+  const set = byKey.get(key);
+  if (set) return Promise.resolve(set.Icon);
+  const g = iconGroupOf(key);
+  let p = groups.get(g);
+  if (!p) {
+    p = ICON_GROUPS[g]().then((m) => m.ICONS);
+    // A failed fetch (offline, first run) is tried again the next time something asks.
+    p.catch(() => groups.delete(g));
+    groups.set(g, p);
+  }
+  // Not in the set at all (an old or mistyped key): the folder, as ever.
+  return p.then((icons) => icons[key] ?? Folder);
+}
+
 /** One component per key, so a card keeps the same element type across renders. */
 const lazyIcons = new Map<string, LucideIcon>();
+const loadedIcons = new Map<string, LucideIcon>();
 function lazyIcon(key: string): LucideIcon {
   let Lazy = lazyIcons.get(key);
   if (!Lazy) {
     const Component = (props: React.ComponentProps<LucideIcon>) => {
-      const [def, setDef] = useState(() => byKey.get(key));
+      const [Icon, setIcon] = useState(() => byKey.get(key)?.Icon ?? loadedIcons.get(key));
       useEffect(() => {
-        // Not in the set at all (an old or mistyped key): the folder, as ever.
-        if (!def) loadFormIconSet().then(() => setDef(byKey.get(key) ?? { key, label: "Folder", tags: "", Icon: Folder }), () => {});
-      }, [def]);
-      return def ? createElement(def.Icon, props) : createElement("svg", { className: props.className, "aria-hidden": true });
+        if (!Icon) loadOneIcon(key).then((I) => { loadedIcons.set(key, I); setIcon(() => I); }, () => {});
+      }, [Icon]);
+      return Icon ? createElement(Icon, props) : createElement("svg", { className: props.className, "aria-hidden": true });
     };
     // Called like any Lucide icon (<Icon className=… />), which is all of it that callers use.
     Lazy = Component as unknown as LucideIcon;
