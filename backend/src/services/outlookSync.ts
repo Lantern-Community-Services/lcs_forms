@@ -33,15 +33,19 @@ import { isStaffDomain } from "../auth/entra.js";
  *     signs in again (CalendarOutlookTrash).
  * Every item the app makes carries an open extension (EXTENSION), and nothing
  * without it is ever changed or deleted: the app only touches its own events.
- * (Two exceptions: an organizer's meeting whose id the app has from its own
- * send to that calendar, which has lost the tag, is tagged again and kept; and a
- * clean-up removes an invite of the app's that was cancelled, known by its words.)
+ * (Three exceptions: an organizer's meeting whose id the app has from its own
+ * send to that calendar, which has lost the tag, is tagged again and kept; a
+ * clean-up removes an invite of the app's that was cancelled, known by its words;
+ * and an organizer's meeting that never got the tag is known by what the app wrote
+ * in it, sentWithoutTag.)
  *
  * One event, one meeting: before a meeting is sent, the organizer's calendar is
  * looked through for any the app already sent for it. A send can fail on its way
  * back (a timeout, Exchange answering 409) after Exchange made the meeting and
  * emailed everyone; that one is carried on with, and any extra is called off,
  * rather than everyone getting a second meeting with a different Teams link.
+ * The meeting a 409 leaves behind has no tag (Exchange made it, then failed
+ * while saving the rest), so it's found by its body's link and words instead.
  *
  * Saving the popup also cleans up that person's own Outlook a little later (sweepOutlook,
  * User.calendarSweepAt): the app's copies they don't get any more, past events' included, copies it
@@ -179,7 +183,10 @@ async function retag(userId: string, outlookId: string, eventId: string, kind: "
 
 type Tagged = {
   id: string;
+  subject?: string | null;
   createdDateTime?: string;
+  start?: { dateTime?: string } | null;
+  body?: { content?: string } | null;
   isCancelled?: boolean;
   isOrganizer?: boolean;
   isOnlineMeeting?: boolean;
@@ -188,18 +195,53 @@ type Tagged = {
   extensions?: { calendarEventId?: string; kind?: string }[];
 };
 
+/** What the app found of an event's meeting in its organizer's Outlook. `tagged`: false for one known only by what the app wrote in it. */
+type SentMeeting = { id: string; joinUrl: string | null; tagged: boolean };
+
+/** The line every invite the app writes ends with (bodyHtml). */
+const OUR_INVITE_TEXT = "From the Lantern Forms calendar";
+/** Exchange's clock and this server's needn't agree to the second. */
+const CLOCK_SLACK_MS = 5 * 60_000;
+
 /**
- * The meetings for this event the app has sent from this person's Outlook, oldest first: found
- * by the app's tag, around the event's first day. More than the one the app knows about means a
- * send failed on its way back (a timeout, Exchange answering 409) after Exchange had already made
- * the meeting and invited everyone, so the app never heard its id. `skip`: the app's own items
- * there that aren't this meeting (quiet copies, ones waiting to be cancelled).
- * Never throws for Graph's sake: a failed look is logged and finds nothing (the send goes on as before).
+ * Is this untagged item in the organizer's calendar the event's own meeting, as the app sent it?
+ * Exchange can answer 409 to a send after it has made the meeting and emailed everyone, and what
+ * it leaves has everything the app sent except the tag (seen in December 2026: the weekly review
+ * went out twice, two Mondays running). So it's known by the rest: a meeting they organize, made
+ * after the event was, at the event's time, whose body has the app's own closing line and its link
+ * to the event. That link names the event when a form invites people by name; a calendar event's
+ * link only names its day, so there the title has to match too.
  */
-async function meetingsSentFor(userId: string, ev: { id: string; startDate: string }, skip: Set<string>): Promise<{ id: string; joinUrl: string | null }[]> {
+function sentWithoutTag(x: Tagged, ev: MeetingRow): boolean {
+  if (x.extensions?.length || x.isCancelled || x.isOrganizer === false) return false;
+  if (!(x.attendees?.length || x.isOnlineMeeting)) return false;
+  // Exchange rewraps the HTML it keeps, so a line break can stand where the app wrote a space.
+  const html = (x.body?.content ?? "").replace(/\s+/g, " ");
+  const link = linkOf(ev);
+  if (!html.includes(OUR_INVITE_TEXT) || !(html.includes(esc(link)) || html.includes(link))) return false;
+  if ((x.start?.dateTime ?? "").slice(0, 16) !== timesOf(ev).start.dateTime.slice(0, 16)) return false;
+  const made = Date.parse(x.createdDateTime ?? "");
+  if (Number.isFinite(made) && made < ev.createdAt.getTime() - CLOCK_SLACK_MS) return false;
+  const same = (s: string | null | undefined) => (s ?? "").trim().toLowerCase();
+  return namesTheEvent(ev) || same(x.subject) === same(ev.title);
+}
+
+type MeetingRow = Parameters<typeof linkOf>[0] &
+  Parameters<typeof timesOf>[0] & { id: string; title: string; createdAt: Date };
+
+/**
+ * The meetings for this event the app has sent from this person's Outlook, oldest first, around
+ * the event's first day: found by the app's tag, or (sentWithoutTag) by what the app wrote in one
+ * that never got the tag. More than the one the app knows about means a send failed on its way
+ * back (a timeout, Exchange answering 409) after Exchange had already made the meeting and invited
+ * everyone, so the app never heard its id. `skip`: the app's own items there that aren't this
+ * meeting (quiet copies, ones waiting to be cancelled).
+ * Never throws for Graph's sake: a failed look is logged, and `looked` is false.
+ */
+async function meetingsSentFor(userId: string, ev: MeetingRow, skip: Set<string>): Promise<{ found: SentMeeting[]; looked: boolean }> {
   // The window is in UTC to Graph and the day is New York's: a day either side.
   const filter = `start/dateTime ge '${addDays(ev.startDate, -1)}T00:00:00' and start/dateTime lt '${addDays(ev.startDate, 2)}T00:00:00'`;
-  const select = "id,createdDateTime,isCancelled,isOrganizer,isOnlineMeeting,attendees,onlineMeeting";
+  const select = "id,subject,createdDateTime,start,body,isCancelled,isOrganizer,isOnlineMeeting,attendees,onlineMeeting";
   const expand = `extensions($filter=id eq '${EXTENSION_ID}')`;
   const found: Tagged[] = [];
   try {
@@ -207,8 +249,13 @@ async function meetingsSentFor(userId: string, ev: { id: string; startDate: stri
     for (let page = 0; path && page < 10; page++) {
       const res: { value?: Tagged[]; "@odata.nextLink"?: string } | null = await graph(userId, "GET", path);
       for (const x of res?.value ?? []) {
+        if (x.isCancelled || x.isOrganizer === false || skip.has(x.id)) continue;
         const tag = x.extensions?.[0];
-        if (!tag || tag.calendarEventId !== ev.id || x.isCancelled || x.isOrganizer === false || skip.has(x.id)) continue;
+        if (!tag) {
+          if (sentWithoutTag(x, ev)) found.push(x);
+          continue;
+        }
+        if (tag.calendarEventId !== ev.id) continue;
         // A meeting, not a copy: tagged so, or (tagged before kinds were) one with people or a Teams link.
         if (tag.kind ? tag.kind !== "meeting" : !(x.attendees?.length || x.isOnlineMeeting)) continue;
         found.push(x);
@@ -219,11 +266,20 @@ async function meetingsSentFor(userId: string, ev: { id: string; startDate: stri
   } catch (e) {
     if (e instanceof NoGraphToken) throw e;
     console.error(`[outlook] event ${ev.id}: couldn't look for meetings already sent: ${e instanceof Error ? e.message : String(e)}`);
-    return [];
+    return { found: [], looked: false };
   }
-  return found
-    .sort((a, b) => (a.createdDateTime ?? "").localeCompare(b.createdDateTime ?? ""))
-    .map((x) => ({ id: x.id, joinUrl: x.onlineMeeting?.joinUrl ?? null }));
+  // One without the tag that another event's meeting is known by (that one lost its tag) is that event's, not this one's.
+  const untagged = found.filter((x) => !x.extensions?.length).map((x) => x.id);
+  const others = untagged.length
+    ? new Set((await prisma.calendarEvent.findMany({ where: { outlookEventId: { in: untagged }, NOT: { id: ev.id } }, select: { outlookEventId: true } })).map((r) => r.outlookEventId))
+    : new Set<string | null>();
+  return {
+    looked: true,
+    found: found
+      .filter((x) => !others.has(x.id))
+      .sort((a, b) => (a.createdDateTime ?? "").localeCompare(b.createdDateTime ?? ""))
+      .map((x) => ({ id: x.id, joinUrl: x.onlineMeeting?.joinUrl ?? null, tagged: Boolean(x.extensions?.length) })),
+  };
 }
 
 // ── Who gets it, and how ─────────────────────────────────────────────────
@@ -348,11 +404,15 @@ export function placeOf(ev: { location: string | null; room?: { name: string; si
  * the Teams link on a copy). Nothing else: what it's about stays in the app,
  * behind sign-in.
  */
-function bodyHtml(ev: { startDate: string; invitees?: string | null; sourceRef?: string | null; sourceForm?: { slug: string } | null }, joinUrl?: string | null) {
-  // An event a form invites people to by name opens in that form (they may not see it on the calendar).
-  const link = ev.invitees && ev.sourceForm && ev.sourceRef
-    ? `${appBaseUrl}/apps/${ev.sourceForm.slug}?ref=${encodeURIComponent(ev.sourceRef)}`
-    : `${appBaseUrl}/calendar?view=day&date=${ev.startDate}`;
+type Linked = { startDate: string; invitees?: string | null; sourceRef?: string | null; sourceForm?: { slug: string } | null };
+/** An event a form invites people to by name: its link opens that form at the event (they may not see it on the calendar). */
+const namesTheEvent = (ev: Linked) => Boolean(ev.invitees && ev.sourceForm && ev.sourceRef);
+/** Where an invite or a copy sends people: the event in its form, or its day on the calendar. */
+const linkOf = (ev: Linked) =>
+  namesTheEvent(ev) ? `${appBaseUrl}/apps/${ev.sourceForm!.slug}?ref=${encodeURIComponent(ev.sourceRef!)}` : `${appBaseUrl}/calendar?view=day&date=${ev.startDate}`;
+
+function bodyHtml(ev: Linked, joinUrl?: string | null) {
+  const link = linkOf(ev);
   return [
     joinUrl ? `<p><a href="${esc(joinUrl)}"><strong>Join the Teams meeting</strong></a></p>` : "",
     `<p><a href="${esc(link)}">Open it in Lantern Forms</a> for the details.</p>`,
@@ -548,9 +608,18 @@ export async function syncEvent(id: string): Promise<void> {
     // ends up with one meeting and one Teams link.
     const trashed = await prisma.calendarOutlookTrash.findMany({ where: { ownerId: sender }, select: { outlookEventId: true } });
     const skip = new Set([...copies.flatMap((c) => (c.outlookEventId ? [c.outlookEventId] : [])), ...trashed.map((t) => t.outlookEventId)]);
-    const alreadySent = await meetingsSentFor(sender, ev, skip);
+    const { found: alreadySent, looked } = await meetingsSentFor(sender, ev, skip);
+    // An earlier try at sending it failed, and the calendar can't be looked through now: Exchange may
+    // well have made that meeting, so another isn't sent blind. It waits for a run that can look.
+    if (!looked && !outlookId && ev.outlookError) {
+      throw new Error(`Couldn't look in ${await nameOf(sender)}'s Outlook for the meeting an earlier try may have sent, so it isn't sent again yet. It's tried again.`);
+    }
     const adopted = !outlookId && alreadySent.length > 0;
-    if (adopted) ({ id: outlookId, joinUrl } = alreadySent[0]);
+    if (adopted) {
+      ({ id: outlookId, joinUrl } = alreadySent[0]);
+      // The one Exchange made while answering that the send had failed: it never got the tag.
+      if (!alreadySent[0].tagged) await retag(sender, alreadySent[0].id, id, "meeting");
+    }
     const extras = alreadySent.filter((m) => m.id !== outlookId);
     if (!outlookId) {
       ({ id: outlookId, joinUrl } = await create());
