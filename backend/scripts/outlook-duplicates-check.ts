@@ -1,12 +1,17 @@
 /**
  * Checks that one calendar event never becomes more than one Outlook meeting
  * (services/outlookSync.ts syncEvent):
- *   - a send that fails on its way back after Exchange made the meeting (a 409, a
- *     timeout) is carried on with next time, not sent a second time;
- *   - extra meetings already sent for the event are called off when it's next sent;
+ *   - a send Exchange answers 409 to, after making the meeting, is carried on with next
+ *     time, not sent a second time. What Exchange leaves then has NO tag of the app's
+ *     (seen for real on 2026-11-30 and 2026-12-07, when the weekly review went out twice),
+ *     so it's known by its body's link and words;
+ *   - the same after a timeout (there the meeting has its tag);
+ *   - while the calendar can't be looked through, a send that failed isn't sent again;
+ *   - extra meetings already sent for the event, tagged or not, are called off when it's next sent;
  *   - the organizer's meeting that lost the app's tag is tagged again and kept;
  *   - one deleted in Outlook is still sent afresh (once);
- *   - nothing that isn't this event's meeting is touched (another event's, a copy).
+ *   - nothing that isn't this event's meeting is touched: another event's, a copy, and the
+ *     organizer's own meetings that only look like it.
  * Against a throwaway database and a fake Graph kept in memory: any other network
  * call fails the check, so nothing leaves this computer.
  *
@@ -47,7 +52,10 @@ type Item = {
   id: string;
   subject: string;
   createdDateTime: string;
+  start: { dateTime: string; timeZone: string };
+  body: { contentType: string; content: string };
   isOrganizer: boolean;
+  isCancelled: boolean;
   isOnlineMeeting: boolean;
   attendees: unknown[];
   onlineMeeting: { joinUrl: string } | null;
@@ -59,21 +67,44 @@ const calendarOf = (userId: string) => {
   return calendars.get(userId)!;
 };
 const calls: { method: string; path: string }[] = [];
+const t0 = Date.now();
 let n = 0;
 /** What the next meeting POST does after Exchange has made it: answer 409, or never answer (a timeout). */
 let failNextCreate: "409" | "timeout" | null = null;
+/** Exchange can't list the calendar just now. */
+let failList = false;
+/** The last meeting the app sent, as it sent it. */
+let lastSent: any = null;
 
-function makeItem(userId: string, body: any): Item {
+/**
+ * A body as Exchange hands it back: the app's HTML inside its own page, and the Teams
+ * block it adds to an online meeting (the shape read from a real one on 2026-12-08).
+ */
+const asExchangeKeeps = (sent: string, joinUrl: string | null) =>
+  `<html>\r\n<head>\r\n<meta http-equiv="Content-Type" content="text/html; charset=utf-8">\r\n</head>\r\n<body>\r\n` +
+  sent.replace(/<\/p>/g, "</p>\r\n") +
+  (joinUrl
+    ? `<br>\r\n<div class="me-email-text" lang="en-US">\r\n<div aria-hidden="true">________________</div>\r\n<div><span class="me-email-text">Microsoft Teams meeting</span></div>\r\n` +
+      `<div><span class="me-email-text">Join: </span><a href="${joinUrl}" id="meet_invite_block.action.join_link">${joinUrl}</a></div>\r\n</div>\r\n`
+    : "") +
+  `</body>\r\n</html>\r\n`;
+
+function makeItem(userId: string, body: any, over: Partial<Item> = {}): Item {
   n++;
+  const joinUrl = body.isOnlineMeeting ? `https://teams.example/meet-${n}` : null;
   const it: Item = {
     id: `item-${n}`,
     subject: body.subject,
-    createdDateTime: new Date(Date.UTC(2026, 11, 1, 0, 0, n)).toISOString(),
+    createdDateTime: new Date(t0 + n * 1000).toISOString(),
+    start: { dateTime: `${body.start?.dateTime ?? "2026-12-14T11:00:00"}.0000000`, timeZone: "Eastern Standard Time" },
+    body: { contentType: "html", content: asExchangeKeeps(body.body?.content ?? "", joinUrl) },
     isOrganizer: true,
+    isCancelled: false,
     isOnlineMeeting: Boolean(body.isOnlineMeeting),
     attendees: body.attendees ?? [],
-    onlineMeeting: body.isOnlineMeeting ? { joinUrl: `https://teams.example/meet-${n}` } : null,
+    onlineMeeting: joinUrl ? { joinUrl } : null,
     extensions: (body.extensions ?? []).map((e: any) => ({ extensionName: e.extensionName, calendarEventId: e.calendarEventId, kind: e.kind })),
+    ...over,
   };
   calendarOf(userId).set(it.id, it);
   return it;
@@ -99,20 +130,28 @@ const fakeGraph = (async (input: string | URL | Request, init?: RequestInit) => 
 
   if (method === "GET" && path === "/calendar") return json(200, { allowedOnlineMeetingProviders: ["teamsForBusiness"] });
   if (method === "POST" && path === "/events") {
-    const it = makeItem(userId, body);
-    const fail = it.isOnlineMeeting || it.attendees.length ? failNextCreate : null;
+    const meeting = Boolean(body.isOnlineMeeting) || (body.attendees ?? []).length > 0;
+    const fail = meeting ? failNextCreate : null;
     if (fail) failNextCreate = null;
+    if (meeting) lastSent = body;
+    // A 409 as Exchange gave it for real: the meeting is made and everyone is emailed, and the save
+    // that fails is the one that would have written the app's tag. So what's left has none.
+    const it = makeItem(userId, fail === "409" ? { ...body, extensions: [] } : body);
     if (fail === "409") return json(409, { error: { code: "ErrorIrresolvableConflict", message: "Conflicts occurred during saving data to store (saveresult: IrresolvableConflict, properties: ). Please retry the request." } });
     if (fail === "timeout") throw new DOMException("The operation was aborted due to timeout", "TimeoutError");
     return json(201, shown(it));
   }
   if (method === "GET" && path === "/events") {
+    if (failList) return json(503, { error: { code: "ServiceUnavailable", message: "The service is unavailable." } });
     const filter = u.searchParams.get("$filter") ?? "";
     const expand = u.searchParams.get("$expand") ?? "";
+    const select = (u.searchParams.get("$select") ?? "").split(",");
     if (!/start\/dateTime ge '\d{4}-\d\d-\d\dT00:00:00' and start\/dateTime lt '\d{4}-\d\d-\d\dT00:00:00'/.test(filter) || !expand.includes(`id eq '${EXT_ID}'`)) {
       return json(400, { error: { message: `Unexpected list query: ${u.search}` } });
     }
-    return json(200, { value: [...cal.values()].map(shown) });
+    // Graph hands back only what's asked for: an untagged meeting can't be told without these.
+    const kept = (it: Item) => Object.fromEntries(Object.entries(shown(it)).filter(([k]) => k === "id" || k === "extensions" || select.includes(k)));
+    return json(200, { value: [...cal.values()].map(kept) });
   }
   if ((m = /^\/events\/([^/]+)\/extensions$/.exec(path)) && method === "POST") {
     const it = cal.get(decodeURIComponent(m[1]));
@@ -146,7 +185,7 @@ const fakeGraph = (async (input: string | URL | Request, init?: RequestInit) => 
 
 useGraphForTests(fakeGraph, async (userId) => `token-${userId}`);
 
-// ── The people and the event ────────────────────────────────────────────────
+// ── The people and the events ───────────────────────────────────────────────
 
 const stamp = Date.now().toString(36);
 const host = await prisma.user.create({ data: { name: "Host Person", email: `host.${stamp}@example.org`, roleKey: "admin", status: "active" } });
@@ -154,112 +193,195 @@ const guestA = await prisma.user.create({ data: { name: "Guest A", email: `guest
 const guestB = await prisma.user.create({ data: { name: "Guest B", email: `guest.b.${stamp}@example.org`, status: "active" } });
 const invite = (...people: { email: string; name: string }[]) => JSON.stringify(people.map((p) => ({ email: p.email, name: p.name })));
 
-const ev = await prisma.calendarEvent.create({
-  data: {
-    title: "Event requests review",
-    allSites: false,
-    startDate: "2026-12-14",
-    startTime: "11:00",
-    endDate: "2026-12-14",
-    endTime: "12:00",
-    teamsMeeting: true,
-    invitees: invite(guestA),
-    sendFromIds: JSON.stringify([host.id]),
-    firstDate: "2026-12-14",
-    lastDate: "2026-12-14",
-    createdByName: "A form",
-  },
-});
-const row = () => prisma.calendarEvent.findUniqueOrThrow({ where: { id: ev.id } });
+// The weekly review, as the Event Requests form makes it: people invited by name, sent from a host.
+const form = await prisma.builtForm.create({ data: { kind: "code", slug: `events-check-${stamp}`, title: "Event Requests (check)", draftSchema: "{}", createdByName: "A check" } });
+const TITLE = "Event requests review";
+const reviewData = {
+  title: TITLE,
+  allSites: false,
+  startDate: "2026-12-14",
+  startTime: "11:00",
+  endDate: "2026-12-14",
+  endTime: "12:00",
+  teamsMeeting: true,
+  invitees: invite(guestA),
+  sendFromIds: JSON.stringify([host.id]),
+  sourceFormId: form.id,
+  sourceRef: "meeting:2026-12-14",
+  firstDate: "2026-12-14",
+  lastDate: "2026-12-14",
+  createdByName: "A form",
+};
+const ev = await prisma.calendarEvent.create({ data: reviewData });
+const row = (id = ev.id) => prisma.calendarEvent.findUniqueOrThrow({ where: { id } });
 const hostCal = () => calendarOf(host.id);
-const meetingsFor = (eventId: string) => [...hostCal().values()].filter((x) => x.extensions[0]?.calendarEventId === eventId && x.extensions[0]?.kind !== "copy");
+const all = () => [...hostCal().values()];
+/** The host's meetings carrying the app's tag for an event. */
+const taggedFor = (eventId: string) => all().filter((x) => x.extensions[0]?.calendarEventId === eventId && x.extensions[0]?.kind !== "copy");
+/** The host's meetings with no tag at all. */
+const untagged = (subject = TITLE) => all().filter((x) => !x.extensions.length && x.subject === subject && (x.isOnlineMeeting || x.attendees.length));
 const count = (method: string, re: RegExp) => calls.filter((c) => c.method === method && re.test(c.path)).length;
-/** A change to the event (who's invited), as the form makes. */
-const change = (invitees: string) => prisma.calendarEvent.update({ where: { id: ev.id }, data: { invitees, outlookDirty: true } });
+const posts = () => count("POST", /^\/events$/);
+const cancels = (id: string) => count("POST", new RegExp(`^/events/${id}/cancel$`));
+/** A change to an event (who's invited), as the form makes. */
+const change = (invitees: string, id = ev.id) => prisma.calendarEvent.update({ where: { id }, data: { invitees, outlookDirty: true } });
+const fails = async (run: () => Promise<unknown>) => {
+  try {
+    await run();
+    return false;
+  } catch {
+    return true;
+  }
+};
+/** What the queue notes on an event whose send failed (runQueue). */
+const noteFailure = (id = ev.id) =>
+  prisma.calendarEvent.update({ where: { id }, data: { outlookError: "Outlook answered 409: Conflicts occurred during saving data to store (saveresult: IrresolvableConflict, properties: ). Please retry the request." } });
+/** Start over: nothing sent, nothing known. */
+const forget = async (...ids: string[]) => {
+  for (const id of ids) hostCal().delete(id);
+  await prisma.calendarEvent.update({ where: { id: ev.id }, data: { outlookEventId: null, outlookOrganizerId: null, teamsJoinUrl: null, outlookHash: null, outlookError: null, outlookDirty: true } });
+};
+/** A meeting in the host's calendar just like one the app sent, but with no tag (what a 409 leaves). */
+const strayOf = (sent: any, over: Partial<Item> = {}) => makeItem(host.id, { ...sent, extensions: [] }, over);
 
 // Things in the host's calendar that aren't this meeting: another event's meeting, and a copy of this one.
 const other = makeItem(host.id, { subject: "Something else", isOnlineMeeting: true, attendees: [{}], extensions: [{ extensionName: EXTENSION, calendarEventId: "another-event", kind: "meeting" }] });
 const copyOfThis = makeItem(host.id, { subject: "A quiet copy", extensions: [{ extensionName: EXTENSION, calendarEventId: ev.id, kind: "copy" }] });
 
-// ── 1. A send that fails on its way back, after Exchange made the meeting ──
+// ── 1. Exchange answers 409 after making the meeting: what happened for real ─
 
 failNextCreate = "409";
-let threw = false;
-try {
-  await syncEvent(ev.id);
-} catch {
-  threw = true;
-}
-check(threw, "a 409 from Exchange on the first send fails the run (it's tried again)");
-check(meetingsFor(ev.id).length === 1 && !(await row()).outlookEventId, "Exchange made the meeting anyway, and the app doesn't know its id");
-const made = meetingsFor(ev.id)[0];
+check(await fails(() => syncEvent(ev.id)), "a 409 from Exchange on the first send fails the run (it's tried again)");
+check(lastSent.body.content.includes(`/apps/${form.slug}?ref=meeting%3A2026-12-14`), "the invite's link opens the review in its form");
+check(untagged().length === 1 && taggedFor(ev.id).length === 0 && !(await row()).outlookEventId, "Exchange made the meeting anyway, without the app's tag, and the app doesn't know its id");
+const made = untagged()[0];
+await noteFailure();
 
-let posts = count("POST", /^\/events$/);
+let sent = posts();
 await syncEvent(ev.id);
 let r = await row();
-check(count("POST", /^\/events$/) === posts, "the retry sends no second meeting");
+check(posts() === sent, "the retry sends no second meeting");
 check(r.outlookEventId === made.id && r.teamsJoinUrl === made.onlineMeeting?.joinUrl, "it carries on with the one Exchange made, and its Teams link");
-check(meetingsFor(ev.id).length === 1 && !r.outlookError && !r.outlookDirty, "one meeting, sent, no problem left");
+check(made.extensions[0]?.calendarEventId === ev.id && made.extensions[0]?.kind === "meeting", "and gives it the tag it never got");
+check(all().filter((x) => x.subject === TITLE).length === 1 && !r.outlookError && !r.outlookDirty, "one meeting, sent, no problem left");
 
-// The same after a timeout.
-await prisma.calendarEvent.update({ where: { id: ev.id }, data: { outlookEventId: null, teamsJoinUrl: null, outlookHash: null, outlookDirty: true } });
-hostCal().delete(made.id);
+// ── 2. The calendar can't be looked through after a send that failed ────────
+
+await forget(made.id);
+failNextCreate = "409";
+check(await fails(() => syncEvent(ev.id)), "another first send that Exchange answers 409 to");
+await noteFailure();
+const left = untagged()[0];
+failList = true;
+sent = posts();
+check((await fails(() => syncEvent(ev.id))) && posts() === sent, "while the calendar can't be looked through, the send that failed isn't sent again");
+failList = false;
+await syncEvent(ev.id);
+r = await row();
+check(posts() === sent && r.outlookEventId === left.id, "once it can be, the meeting Exchange made is carried on with");
+
+// ── 3. The same after a timeout (there the meeting has its tag) ─────────────
+
+await forget(left.id);
 failNextCreate = "timeout";
-threw = false;
-try {
-  await syncEvent(ev.id);
-} catch {
-  threw = true;
-}
-check(threw && meetingsFor(ev.id).length === 1 && !(await row()).outlookEventId, "a send that times out after Exchange made the meeting fails the run");
-const madeOnTimeout = meetingsFor(ev.id)[0];
-posts = count("POST", /^\/events$/);
+check((await fails(() => syncEvent(ev.id))) && taggedFor(ev.id).length === 1 && !(await row()).outlookEventId, "a send that times out after Exchange made the meeting fails the run");
+const madeOnTimeout = taggedFor(ev.id)[0];
+sent = posts();
 await syncEvent(ev.id);
 r = await row();
-check(count("POST", /^\/events$/) === posts && r.outlookEventId === madeOnTimeout.id, "after a timeout too, the retry carries on with the meeting Exchange made");
+check(posts() === sent && r.outlookEventId === madeOnTimeout.id, "after a timeout too, the retry carries on with the meeting Exchange made");
+const kept = madeOnTimeout;
 
-// ── 2. Extra meetings already sent: called off at the next send ─────────────
+// ── 4. Extra meetings already sent, tagged or not: called off at the next send
 
-const extra1 = makeItem(host.id, { subject: "Event requests review", isOnlineMeeting: true, attendees: [{}], extensions: [{ extensionName: EXTENSION, calendarEventId: ev.id, kind: "meeting" }] });
+// As in Camryn's calendar on 2026-12-08: the one the app keeps (renamed in Outlook), and the one a 409 left.
+kept.subject = "Event Requests Review";
+const stray = strayOf(lastSent);
+const extra1 = makeItem(host.id, { ...lastSent, extensions: [{ extensionName: EXTENSION, calendarEventId: ev.id, kind: "meeting" }] });
 // One tagged before kinds were.
-const extra2 = makeItem(host.id, { subject: "Event requests review", isOnlineMeeting: true, attendees: [{}], extensions: [{ extensionName: EXTENSION, calendarEventId: ev.id }] });
-check(meetingsFor(ev.id).length === 3, "three meetings for the event in the host's calendar");
+const extra2 = makeItem(host.id, { ...lastSent, extensions: [{ extensionName: EXTENSION, calendarEventId: ev.id }] });
+check(all().filter((x) => x.onlineMeeting && x.body.content.includes(form.slug)).length === 4, "four meetings for the event in the host's calendar, one of them with no tag");
 await change(invite(guestA, guestB));
-posts = count("POST", /^\/events$/);
+sent = posts();
 await syncEvent(ev.id);
 r = await row();
-check(count("POST", /^\/events$/) === posts, "no new meeting sent");
-check(r.outlookEventId === madeOnTimeout.id && hostCal().has(madeOnTimeout.id), "the one the app knows is kept");
-check(!hostCal().has(extra1.id) && !hostCal().has(extra2.id), "the two extra meetings are called off");
-check(count("POST", new RegExp(`^/events/${extra1.id}/cancel$`)) === 1 && count("POST", new RegExp(`^/events/${extra2.id}/cancel$`)) === 1, "called off with a cancellation (so invitees hear)");
+check(posts() === sent, "no new meeting sent");
+check(r.outlookEventId === kept.id && hostCal().has(kept.id), "the one the app knows is kept");
+check(!hostCal().has(stray.id) && cancels(stray.id) === 1, "the one a 409 left, with no tag, is called off with a cancellation");
+check(!hostCal().has(extra1.id) && !hostCal().has(extra2.id) && cancels(extra1.id) === 1 && cancels(extra2.id) === 1, "the two tagged extras are called off too");
 check(hostCal().has(other.id) && hostCal().has(copyOfThis.id), "another event's meeting and a copy of this one are left alone");
 
-// ── 3. The meeting lost the app's tag: tagged again and kept ────────────────
+// ── 5. Meetings of the host's own that only look like it: never touched ─────
 
-hostCal().get(madeOnTimeout.id)!.extensions = [];
-await change(invite(guestB));
-posts = count("POST", /^\/events$/);
-await syncEvent(ev.id);
-r = await row();
-check(count("POST", /^\/events$/) === posts && r.outlookEventId === madeOnTimeout.id, "a meeting that lost its tag isn't sent again");
-check(hostCal().get(madeOnTimeout.id)!.extensions[0]?.calendarEventId === ev.id, "it's tagged again");
-check(r.teamsJoinUrl === madeOnTimeout.onlineMeeting?.joinUrl, "the Teams link stays the same");
-
-// ── 4. Deleted in Outlook, nothing else sent: sent afresh, once ─────────────
-
-hostCal().delete(madeOnTimeout.id);
+const evRow = await row();
+const lookalikes = {
+  "their own meeting with the same title and time": makeItem(host.id, { subject: TITLE, start: lastSent.start, isOnlineMeeting: true, attendees: [{}], body: { content: "<p>Agenda attached.</p>" } }),
+  "one with the app's link at another time": strayOf({ ...lastSent, start: { dateTime: "2026-12-14T15:00:00" } }),
+  "one made before the event was": strayOf(lastSent, { createdDateTime: new Date(evRow.createdAt.getTime() - 24 * 60 * 60_000).toISOString() }),
+  "an invite they were sent": strayOf(lastSent, { isOrganizer: false }),
+  "one already cancelled": strayOf(lastSent, { isCancelled: true }),
+  "an appointment with nobody invited": strayOf({ ...lastSent, isOnlineMeeting: false, attendees: [] }),
+};
+// A second event of the same form and ref, whose own meeting has lost its tag: it's that event's.
+const twinsMeeting = strayOf(lastSent);
+const twin = await prisma.calendarEvent.create({ data: { ...reviewData, outlookEventId: twinsMeeting.id, outlookOrganizerId: host.id, outlookDirty: false } });
 await change(invite(guestA));
-posts = count("POST", /^\/events$/);
+sent = posts();
 await syncEvent(ev.id);
 r = await row();
-check(count("POST", /^\/events$/) === posts + 1 && meetingsFor(ev.id).length === 1, "a meeting deleted in Outlook is sent afresh, once");
-check(r.outlookEventId === meetingsFor(ev.id)[0].id, "and the new one is the one the app keeps");
+check(posts() === sent && r.outlookEventId === kept.id, "with look-alikes about, the meeting is changed where it is");
+for (const [what, it] of Object.entries(lookalikes)) check(hostCal().has(it.id) && cancels(it.id) === 0, `left alone: ${what}`);
+check(hostCal().has(twinsMeeting.id) && cancels(twinsMeeting.id) === 0, "left alone: another event's meeting that lost its tag");
+
+// ── 6. The meeting lost the app's tag: tagged again and kept ────────────────
+
+kept.extensions = [];
+await change(invite(guestB));
+sent = posts();
 await syncEvent(ev.id);
-check(count("POST", /^\/events$/) === posts + 1, "an unchanged event isn't sent again");
+r = await row();
+check(posts() === sent && r.outlookEventId === kept.id, "a meeting that lost its tag isn't sent again");
+check(kept.extensions[0]?.calendarEventId === ev.id, "it's tagged again");
+check(r.teamsJoinUrl === kept.onlineMeeting?.joinUrl, "the Teams link stays the same");
+
+// ── 7. Deleted in Outlook, nothing else sent: sent afresh, once ─────────────
+
+hostCal().delete(kept.id);
+await change(invite(guestA));
+sent = posts();
+await syncEvent(ev.id);
+r = await row();
+check(posts() === sent + 1 && taggedFor(ev.id).length === 1, "a meeting deleted in Outlook is sent afresh, once (no look-alike is taken for it)");
+check(r.outlookEventId === taggedFor(ev.id)[0].id, "and the new one is the one the app keeps");
+await syncEvent(ev.id);
+check(posts() === sent + 1, "an unchanged event isn't sent again");
+
+// ── 8. A calendar event: its link only names the day, so the title counts ───
+
+const lunch = await prisma.calendarEvent.create({
+  data: { ...reviewData, title: "Staff lunch", startDate: "2026-12-16", endDate: "2026-12-16", firstDate: "2026-12-16", lastDate: "2026-12-16", sourceFormId: null, sourceRef: null },
+});
+failList = true;
+sent = posts();
+await syncEvent(lunch.id);
+failList = false;
+check(posts() === sent + 1 && (await row(lunch.id)).outlookEventId, "a first send still goes out when the calendar can't be looked through");
+check(lastSent.body.content.includes("/calendar?view=day&amp;date=2026-12-16"), "its link is to the day on the calendar");
+const lunchStray = strayOf(lastSent);
+// Exchange rewraps what it keeps: here a line break stands inside the app's closing line.
+lunchStray.body.content = lunchStray.body.content.replace("From the Lantern", "From the\r\nLantern");
+check(lunchStray.body.content.includes("From the\r\nLantern Forms calendar"), "a meeting whose closing line Exchange has rewrapped");
+const lunchNotes = strayOf({ ...lastSent, subject: "Staff lunch: what to bring" });
+await change(invite(guestA, guestB), lunch.id);
+sent = posts();
+await syncEvent(lunch.id);
+check(posts() === sent && !hostCal().has(lunchStray.id) && cancels(lunchStray.id) === 1, "it's still known by its title, time and link, and called off");
+check(hostCal().has(lunchNotes.id) && cancels(lunchNotes.id) === 0, "one with another title is left alone");
 
 // ── Clean up ────────────────────────────────────────────────────────────────
 
-await prisma.calendarEvent.delete({ where: { id: ev.id } });
+await prisma.calendarEvent.deleteMany({ where: { id: { in: [ev.id, twin.id, lunch.id] } } });
+await prisma.builtForm.delete({ where: { id: form.id } });
 await prisma.user.deleteMany({ where: { id: { in: [host.id, guestA.id, guestB.id] } } });
 await prisma.$disconnect();
 console.log(`\nAll ${passed} checks passed.`);
