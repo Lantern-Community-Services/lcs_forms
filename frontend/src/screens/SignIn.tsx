@@ -225,7 +225,9 @@ export function SignInPage() {
         <p className="flex-none pb-11 text-center text-micro text-muted md:mt-8 md:pb-0">
           Trouble signing in?{" "}
           <a
-            href="mailto:helpdesk@progressny.com"
+            href="https://forms.lanterncommunity.org/lantern-helpdesk/"
+            target="_blank"
+            rel="noopener noreferrer"
             className="font-semibold text-accent hover:underline"
           >
             Contact the IT Team
