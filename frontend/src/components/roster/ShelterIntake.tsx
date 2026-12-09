@@ -1,4 +1,4 @@
-import { useEffect, useId, useState } from "react";
+import { useEffect, useId, useLayoutEffect, useRef, useState } from "react";
 import { useQueryClient } from "@tanstack/react-query";
 import { Check, ChevronDown, Eye, EyeOff, FileDown, Lock, Pencil, Plus, Trash2 } from "lucide-react";
 import { Card } from "@/components/ui/card";
@@ -400,48 +400,109 @@ function Segmented({ options, value, onChange, labelledBy, block }: {
 }
 
 /** Longer lists of choices as a tidy grid of tiles: radio buttons, or tick boxes for a "multi". */
+/**
+ * Each tile's chrome around its label: the border (2), padding (24), the box (16)
+ * and the space after it (10), plus 2 to spare for rounding.
+ */
+const TILE_CHROME = 54;
+
+/**
+ * Choices as tiles. Every label stays on one line: the columns are as wide as
+ * the longest label (measured in the bold a picked tile uses), and the grid
+ * fits as many as that allows, up to `cols`. Where even one label is too wide
+ * for the row (a phone), that list's labels shrink to fit, to 85% at most; past
+ * that (a very small phone) a label wraps rather than being cut off.
+ */
 function ChoiceGrid({ options, picked, multi, onPick, cols, label }: {
   options: string[];
   picked: string[];
   multi?: boolean;
   onPick: (o: string) => void;
+  /** The most columns, however short the labels. */
   cols: 2 | 3;
   label: string;
 }) {
+  const ruler = useRef<HTMLDivElement>(null);
+  const frame = useRef<HTMLDivElement>(null);
+  const [widest, setWidest] = useState(0);
+  // The row's width: on a screen narrower than the longest label plus its tile
+  // (a phone), the labels get just small enough to stay on one line, down to 85%.
+  const [room, setRoom] = useState(0);
+  useEffect(() => {
+    const el = frame.current;
+    if (!el || typeof ResizeObserver === "undefined") return;
+    const ro = new ResizeObserver(([entry]) => setRoom(entry.contentRect.width));
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, []);
+  const key = options.join("|");
+  // Measured again when the row changes size: the label text is larger on a phone than on wider screens.
+  useLayoutEffect(() => {
+    const el = ruler.current;
+    if (!el) return;
+    let live = true;
+    const measure = () => {
+      if (!live) return;
+      setWidest(Math.ceil(Math.max(0, ...Array.from(el.children, (c) => c.getBoundingClientRect().width))));
+    };
+    measure();
+    // The web font can arrive after the first paint; measure again with it.
+    document.fonts?.ready.then(measure).catch(() => {});
+    return () => {
+      live = false;
+    };
+  }, [key, room]);
+  const shrink = widest && room && widest + TILE_CHROME > room ? Math.max(0.85, (room - TILE_CHROME) / widest) : 1;
+  const gap = "0.375rem"; // gap-1.5
+  const tile = widest ? `${widest + TILE_CHROME}px` : "12rem";
+  // At least one label wide (or the whole row on a narrow screen), and never more than `cols` across.
+  const column = `minmax(max(min(100%, ${tile}), calc((100% - ${cols - 1} * ${gap}) / ${cols})), 1fr)`;
   return (
-    <div
-      role={multi ? "group" : "radiogroup"}
-      aria-label={label}
-      className={cn("grid grid-cols-1 gap-1.5", cols === 2 ? "sm:grid-cols-2" : "sm:grid-cols-2 lg:grid-cols-3")}
-    >
-      {options.map((o) => {
-        const on = picked.includes(o);
-        return (
-          <button
-            key={o}
-            type="button"
-            role={multi ? "checkbox" : "radio"}
-            aria-checked={on}
-            onClick={() => onPick(o)}
-            className={cn(
-              "flex min-h-[44px] items-center gap-2.5 rounded-input border px-3 py-1.5 text-left text-label transition-colors md:min-h-9",
-              on ? "border-accent/50 bg-navsel font-semibold text-accent dark:text-white" : "border-hairline bg-surface text-ink hover:bg-navsel/60"
-            )}
-          >
-            <span
-              aria-hidden
+    <div ref={frame} className="relative">
+      <div ref={ruler} aria-hidden className="pointer-events-none invisible absolute left-0 top-0 h-0 overflow-hidden whitespace-nowrap text-label font-semibold">
+        {options.map((o) => (
+          <span key={o} className="inline-block">
+            {o}
+          </span>
+        ))}
+      </div>
+      <div
+        role={multi ? "group" : "radiogroup"}
+        aria-label={label}
+        className="grid gap-1.5"
+        style={{ gridTemplateColumns: `repeat(auto-fill, ${column})` }}
+      >
+        {options.map((o) => {
+          const on = picked.includes(o);
+          return (
+            <button
+              key={o}
+              type="button"
+              role={multi ? "checkbox" : "radio"}
+              aria-checked={on}
+              onClick={() => onPick(o)}
               className={cn(
-                "grid h-4 w-4 shrink-0 place-items-center border",
-                multi ? "rounded-[4px]" : "rounded-full",
-                on ? "border-accent bg-accent text-white" : "border-ink/30 bg-surface"
+                "flex min-h-[44px] items-center gap-2.5 rounded-input border px-3 py-1.5 text-left text-label transition-colors md:min-h-9",
+                on ? "border-accent/50 bg-navsel font-semibold text-accent dark:text-white" : "border-hairline bg-surface text-ink hover:bg-navsel/60"
               )}
             >
-              {on && (multi ? <Check className="h-3 w-3" strokeWidth={3} /> : <span className="h-1.5 w-1.5 rounded-full bg-white" />)}
-            </span>
-            <span className="min-w-0">{o}</span>
-          </button>
-        );
-      })}
+              <span
+                aria-hidden
+                className={cn(
+                  "grid h-4 w-4 shrink-0 place-items-center border",
+                  multi ? "rounded-[4px]" : "rounded-full",
+                  on ? "border-accent bg-accent text-white" : "border-ink/30 bg-surface"
+                )}
+              >
+                {on && (multi ? <Check className="h-3 w-3" strokeWidth={3} /> : <span className="h-1.5 w-1.5 rounded-full bg-white" />)}
+              </span>
+              <span className="min-w-0" style={shrink < 1 ? { fontSize: `${shrink}em` } : undefined}>
+                {o}
+              </span>
+            </button>
+          );
+        })}
+      </div>
     </div>
   );
 }
@@ -546,7 +607,7 @@ function IntakeInput({ field, value, onChange, ssnOnFile, listId }: {
       const options = field.options ?? [];
       // A few short choices side by side (one tap on an iPad); longer ones as a grid of tiles.
       if (options.length <= 4 && options.every((o) => o.length <= 12)) return <Segmented block options={options} value={str || undefined} onChange={onChange} />;
-      return <ChoiceGrid options={options} picked={str ? [str] : []} onPick={(o) => onChange(o === str ? undefined : o)} cols={spanOf(field) >= 12 && options.length >= 3 && options.length !== 4 ? 3 : 2} label={field.label} />;
+      return <ChoiceGrid options={options} picked={str ? [str] : []} onPick={(o) => onChange(o === str ? undefined : o)} cols={spanOf(field) >= 12 && options.length !== 4 ? 3 : 2} label={field.label} />;
     }
     case "multi": {
       const picked = Array.isArray(value) ? (value as string[]) : [];
@@ -556,7 +617,7 @@ function IntakeInput({ field, value, onChange, ssnOnFile, listId }: {
         if (field.exclusive?.includes(o)) return onChange([o]);
         onChange([...picked.filter((p) => !field.exclusive?.includes(p)), o]);
       };
-      return <ChoiceGrid multi options={field.options ?? []} picked={picked} onPick={pick} cols={(field.options?.length ?? 0) > 4 ? 3 : 2} label={field.label} />;
+      return <ChoiceGrid multi options={field.options ?? []} picked={picked} onPick={pick} cols={(field.options?.length ?? 0) === 4 ? 2 : 3} label={field.label} />;
     }
     case "contact": {
       const c: IntakeContact = value && typeof value === "object" && !Array.isArray(value) ? (value as IntakeContact) : { name: "", relationship: "", phone: "" };
