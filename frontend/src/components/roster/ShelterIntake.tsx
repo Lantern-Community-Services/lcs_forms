@@ -782,6 +782,7 @@ const ASKED_HERE = [
   "phone",
   "email",
   "emergencyContacts",
+  "sex",
   "genderIdentity",
   "genderIdentityOther",
   "pronouns",

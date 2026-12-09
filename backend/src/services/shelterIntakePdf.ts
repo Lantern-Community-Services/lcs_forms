@@ -2,7 +2,7 @@ import PDFDocument from "pdfkit";
 import type { Tenant, TenantProfile } from "@prisma/client";
 import { ageOn } from "./clientProfile.js";
 import { LANTERN_LOGO_PNG } from "./lanternLogo.js";
-import { sensitiveValues, standardValues, type Contact, type IntakeValues, type Medication } from "./shelterIntake.js";
+import { GENDER_NOT_LISTED, NOT_STATED, sensitiveValues, standardValues, type Contact, type IntakeValues, type Medication } from "./shelterIntake.js";
 
 /**
  * A shelter resident's intake printed as the shelters' paper form, "<Shelter>
@@ -103,14 +103,23 @@ export async function intakeDhsPdf(input: IntakePdfInput): Promise<Buffer> {
   // Gender identity, race and ethnicity: tick boxes in two columns.
   const C1 = 92;
   const C2 = 347;
-  const gender = str(std.genderIdentity);
+  // The paper form's boxes are Male, Trans Male, Gender Nonconforming and Other.
+  // From today's questions: Man is Male, or Trans Male when Female at birth;
+  // Non-binary and Genderqueer are Gender Nonconforming; anything else is written
+  // on the Other line in their words.
+  const genders = list(std.genderIdentity);
+  const man = genders.includes("Man");
+  const bornFemale = str(std.birthSex) === "Female";
+  const otherWords = genders
+    .filter((g) => g === "Woman" || g === GENDER_NOT_LISTED || g === NOT_STATED)
+    .map((g) => (g === GENDER_NOT_LISTED ? str(std.genderIdentityOther) || "Not listed" : g));
   bold(doc, "Gender Identity:", 72, 270);
-  check(doc, C1, 285, "Male", gender === "Male");
-  check(doc, C1, 301, "Trans Male", gender === "Trans Male");
-  check(doc, C2, 285, "Gender Nonconforming", gender === "Gender Nonconforming");
-  check(doc, C2, 301, "Other:", gender === "Other");
+  check(doc, C1, 285, "Male", man && !bornFemale);
+  check(doc, C1, 301, "Trans Male", man && bornFemale);
+  check(doc, C2, 285, "Gender Nonconforming", genders.includes("Non-binary") || genders.includes("Genderqueer"));
+  check(doc, C2, 301, "Other:", otherWords.length > 0);
   rule(doc, 393, 526, 310);
-  if (gender === "Other") fill(doc, str(std.genderIdentityOther), 396, 300, 128);
+  if (otherWords.length) fill(doc, otherWords.join(", "), 396, 300, 128);
 
   const race = list(std.race);
   bold(doc, "Race:  (may select more than one)", 72, 316);
