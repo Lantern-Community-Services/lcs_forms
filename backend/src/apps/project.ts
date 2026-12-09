@@ -82,6 +82,11 @@ export const manifestSchema = z.object({
       edit: roleList,
       /** Minutes during which people can edit their own entry. Default 0 (off). */
       editOwnMinutes: z.number().int().min(0).max(10_080).optional(),
+      /**
+       * The page that shows one entry, opened as /apps/<slug>/<page>?id=<entry id> (a resident's profile
+       * links their entries to it). Default: a hidden page named entry, incident, assessment, request or record.
+       */
+      open: z.string().regex(/^[a-z][a-z0-9-]{0,39}$/).optional(),
     })
     .strict()
     .optional(),

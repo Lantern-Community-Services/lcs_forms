@@ -1,5 +1,8 @@
 import type { Tenant } from "@prisma/client";
 import { prisma } from "../prisma.js";
+import type { CurrentUser } from "../auth/middleware.js";
+import { access, loadLiveApp } from "../apps/runtime.js";
+import { canUseBuiltForm } from "./staffGroups.js";
 
 /**
  * A resident's recent activity, from every form — what their roster page,
@@ -34,6 +37,8 @@ export type ResidentActivityItem = {
   entryId?: string;
   formSlug?: string;
   formKind?: string;
+  /** Where the entry opens, for the person asking: a basic form's entry page, a code form's own page for one entry. */
+  link?: string;
 };
 
 export type ResidentFormSummary = { formId: string; title: string; slug: string; kind: string; count: number; lastAt: Date };
@@ -43,7 +48,7 @@ const MENTION_CAP = 500;
 /** server code's roster.logActivity has no entry id: one within this long of an entry of the same form is that entry. */
 const SAME_ENTRY_MS = 15 * 60 * 1000;
 
-export async function residentActivity(t: Pick<Tenant, "id" | "siteId">, take = 25): Promise<{ activities: ResidentActivityItem[]; formSummary: ResidentFormSummary[] }> {
+export async function residentActivity(t: Pick<Tenant, "id" | "siteId">, user: CurrentUser | undefined, take = 25): Promise<{ activities: ResidentActivityItem[]; formSummary: ResidentFormSummary[] }> {
   const live = { status: "active", source: { not: "preview" } } as const;
   const select = { id: true, formId: true, occurredAt: true, createdByName: true } as const;
   const [direct, counts, mentions, log] = await Promise.all([
@@ -66,6 +71,7 @@ export async function residentActivity(t: Pick<Tenant, "id" | "siteId">, take = 
     formIds.length ? prisma.builtForm.findMany({ where: { id: { in: formIds } }, select: { id: true, title: true, slug: true, kind: true } }) : Promise.resolve([]),
   ]);
   const formById = new Map(forms.map((f) => [f.id, f]));
+  const linkFor = await entryLinks(forms, user);
   const entryStatus = new Map(loggedEntries.map((e) => [e.id, e.status]));
 
   const entries = [...direct, ...mentions.slice(0, take)];
@@ -82,6 +88,7 @@ export async function residentActivity(t: Pick<Tenant, "id" | "siteId">, take = 
       entryId: e.id,
       formSlug: f?.slug,
       formKind: f?.kind,
+      link: linkFor.get(e.formId)?.(e.id),
     };
   });
 
@@ -117,6 +124,40 @@ export async function residentActivity(t: Pick<Tenant, "id" | "siteId">, take = 
     .sort((a, b) => b.lastAt.getTime() - a.lastAt.getTime());
 
   return { activities, formSummary };
+}
+
+/** A code form's page for one entry when form.json doesn't name it (entries.open): the names the forms use. */
+const ENTRY_PAGES = ["entry", "incident", "assessment", "request", "record"];
+
+/**
+ * Per form, how one of its entries opens for this person: a basic form's entry page (it checks the entry
+ * itself), a code form's page for one entry (/apps/<slug>/<page>?id=, the page's own server code checks
+ * the entry). No link when they can't open the form or that page, or the code form has no such page.
+ */
+async function entryLinks(forms: { id: string; slug: string; kind: string }[], user: CurrentUser | undefined): Promise<Map<string, (id: string) => string>> {
+  const out = new Map<string, (id: string) => string>();
+  if (!user || user.guest) return out;
+  await Promise.all(
+    forms.map(async (f) => {
+      if (f.kind !== "code") {
+        if (canUseBuiltForm(user, f.id)) out.set(f.id, (id) => `/f/${f.slug}/entries/${id}`);
+        return;
+      }
+      try {
+        const app = await loadLiveApp(f.id);
+        const a = access(app, user);
+        if (!a.canOpen) return;
+        const named = app.manifest.entries?.open;
+        const page = named
+          ? a.pages.find((p) => p.id === named)
+          : ENTRY_PAGES.map((id) => a.pages.find((p) => p.id === id && p.hidden)).find(Boolean);
+        if (page) out.set(f.id, (id) => `/apps/${f.slug}/${page.id}?id=${encodeURIComponent(id)}`);
+      } catch {
+        // Not published (or no longer a code form): its entries stay plain text.
+      }
+    })
+  );
+  return out;
 }
 
 /** A log row's entry id: code forms log the entry id, basic forms "<entry id>:<field id>"; other sources aren't entries here. */

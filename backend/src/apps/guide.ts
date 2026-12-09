@@ -40,6 +40,10 @@ anything else        .ts/.tsx/.json helpers you import with relative paths ("../
 }
 entries also takes "edit": [roles] (who can change anyone's entry; default admins only) and
 "editOwnMinutes": N (people can change their own entry for N minutes; default 0).
+Give the form a page that shows one entry from params.id: a resident's profile links their entries to
+/apps/<slug>/<page>?id=<entry id>. It's found by entries "open": "<page id>", or else a hidden page named
+entry, incident, assessment, request or record. ?back=<path>&backLabel=<name> may come along: the host shows
+"Back to <name>" above the tabs, so the page needn't.
 Role keys: admin, main_office, site_manager, site_staff, arete_staff (Arete, the security partner: sees only the forms its role names). "*" = everyone with access.
 Admins pass every role check.
 
