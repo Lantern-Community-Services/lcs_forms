@@ -27,6 +27,7 @@ import {
   sensitiveView,
   type IntakeChanges,
 } from "../services/shelterIntake.js";
+import { intakeDhsPdf } from "../services/shelterIntakePdf.js";
 import { clockFrom, cutoff, displayName, HOLD_CLOCK, isOnHold, isSentToReview, publicTenant, REVIEW_CLOCK, serializeTenant } from "../services/roster.js";
 import { formerNamesAfter, nameHistory, parseFormerNames } from "../services/nameHistory.js";
 import { reviewsRoster } from "../services/permissions.js";
@@ -469,6 +470,36 @@ tenantsRouter.post(
   })
 );
 
+/**
+ * The intake printed as the shelters' paper form (services/shelterIntakePdf.ts).
+ * The sensitive answers, with the whole SSN, only for clients.sensitive; each
+ * printout is written to the audit log. A POST: it records that, and the PDF is
+ * never stored on a device.
+ */
+tenantsRouter.post(
+  "/:id/intake/dhs-pdf",
+  requirePermission("roster.view"),
+  asyncHandler(async (req, res) => {
+    const t = await intakeTenant(req);
+    const sensitive = req.user!.permissions.includes("clients.sensitive");
+    const p = await prisma.tenantProfile.findUnique({ where: { tenantId: t.id } });
+    const pdf = await intakeDhsPdf({ tenant: t, siteName: t.site.name, profile: p, sensitive, printedBy: req.user!.name, at: new Date() });
+    await audit({
+      actor: actorOf(req),
+      action: "tenant.intake_exported",
+      tenantId: t.id,
+      siteId: t.siteId,
+      summary: `Printed the intake (DHS form) for ${displayName(t)}${sensitive && p?.ssn ? ", with the full Social Security Number" : sensitive ? "" : ", without the sensitive answers"}`,
+    });
+    const base = `Intake - ${t.lastName || t.firstName}${t.lastName ? `, ${t.firstName}` : ""}${t.caresId ? ` - CARES ${t.caresId}` : ""}`;
+    const ascii = base.normalize("NFKD").replace(/[^ -~]/g, "").replace(/["\/:*?<>|]/g, "");
+    res.setHeader("Cache-Control", "no-store");
+    res.setHeader("Content-Type", "application/pdf");
+    res.setHeader("Content-Disposition", `attachment; filename="${ascii}.pdf"; filename*=UTF-8''${encodeURIComponent(`${base}.pdf`)}`);
+    res.send(pdf);
+  })
+);
+
 // ── Create ───────────────────────────────────────────────────────────────
 
 const dateish = z
@@ -479,6 +510,8 @@ const dateish = z
 
 const tenantFields = {
   unit: z.string().trim().max(40).nullable().optional(),
+  /** Shelters: the bed, beside the unit. */
+  bed: z.string().trim().max(40).nullable().optional(),
   firstName: z.string().trim().min(1, "First name is required").max(80),
   lastName: z.string().trim().max(80).optional().default(""),
   preferredName: z.string().trim().max(80).nullable().optional(),
@@ -515,6 +548,7 @@ tenantsRouter.post(
       const errors: Record<string, string> = {};
       if (!data.caresId) errors.caresId = "CARES #: required.";
       if (!data.lastName) errors.lastName = "Last name: required.";
+      if (data.moveInDate && data.moveInDate.getTime() > Date.now() + 864e5) errors.moveInDate = "Date of admission: can't be later than today.";
       try {
         intake = checkNewIntake(intakeRaw ?? {});
       } catch (e) {
@@ -538,6 +572,7 @@ tenantsRouter.post(
         data: {
           ...data,
           unit: units ? null : data.unit || null,
+          bed: data.bed || null,
           preferredName: data.preferredName || null,
           moveInDate: units ? null : data.moveInDate ?? now,
           siteId: site.id,
@@ -573,7 +608,7 @@ tenantsRouter.post(
       action: "tenant.created",
       tenantId: t.id,
       siteId: site.id,
-      summary: `Added ${displayName(t)}${t.caresId ? ` (CARES # ${t.caresId})` : ""}${t.unit ? ` to unit ${t.unit}` : ""} at ${site.name}${t.highAcuity ? " (High Acuity)" : ""}${intake ? ", with their intake" : ""}`,
+      summary: `Added ${displayName(t)}${t.caresId ? ` (CARES # ${t.caresId})` : ""}${t.unit ? ` to unit ${t.unit}` : ""}${t.bed ? `, bed ${t.bed}` : ""} at ${site.name}${t.highAcuity ? " (High Acuity)" : ""}${intake ? ", with their intake" : ""}`,
       webhook: { event: "tenant.created", data: publicTenant(t) },
     });
     res.status(201).json(serializeTenant(t, await attentionHours()));
@@ -582,10 +617,10 @@ tenantsRouter.post(
 
 // ── Update (optimistic concurrency) ──────────────────────────────────────
 
-const EDITABLE = ["unit", "firstName", "lastName", "preferredName", "moveInDate", "notes", "externalId", "highAcuity", "caresId", "siteId"] as const;
+const EDITABLE = ["unit", "bed", "firstName", "lastName", "preferredName", "moveInDate", "notes", "externalId", "highAcuity", "caresId", "siteId"] as const;
 /** How an edit's summary names each field: "Updated Inez Ortiz (last name, unit)". */
 const FIELD_WORDS: Record<string, string> = {
-  unit: "unit", firstName: "first name", lastName: "last name", preferredName: "preferred name", moveInDate: "move-in date",
+  unit: "unit", bed: "bed", firstName: "first name", lastName: "last name", preferredName: "preferred name", moveInDate: "move-in date",
   notes: "notes", externalId: "outside ID", highAcuity: "High Acuity", caresId: "CARES #", siteId: "site",
 };
 
@@ -602,6 +637,9 @@ tenantsRouter.patch(
       .parse(req.body) as Record<string, unknown> & { version: number; site?: string };
 
     const before = await loadTenant(req, req.params.id);
+    if (body.moveInDate instanceof Date && isShelter(before.site) && body.moveInDate.getTime() > Date.now() + 864e5) {
+      throw badRequest("Date of admission: can't be later than today.");
+    }
     if ((("unit" in body && (body.unit || null) !== before.unit) || (body.site && body.site !== before.site.code && body.site !== before.siteId)) && (await residencyOnFor(before.site))) {
       throw badRequest("Units come from move-ins now: use Move in, or Transfer to move them to another unit or site.");
     }
