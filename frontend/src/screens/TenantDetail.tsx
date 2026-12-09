@@ -17,6 +17,7 @@ import { RemoveDialog } from "@/components/roster/RemoveDialog";
 import { RemoveResidentIcon } from "@/components/roster/RemoveResidentIcon";
 import { HighAcuityFlag, HighAcuityToggle } from "@/components/roster/HighAcuity";
 import { ClientInfoCard } from "@/components/roster/ClientInfo";
+import { ShelterIntakeCard } from "@/components/roster/ShelterIntake";
 import { DocumentsCard, TimelineCard } from "@/components/roster/ClientRecord";
 import { ResidencyCards } from "@/components/residency/ResidencyCards";
 import { useResidencyFor } from "@/lib/residency";
@@ -24,10 +25,10 @@ import { useRosterActions } from "@/components/roster/useRosterActions";
 import { rosterApi, useRosterMutation, useSites, useTenant } from "@/lib/queries";
 import { useAuth, useCaseManagement } from "@/lib/auth";
 import { ApiError } from "@/lib/api";
-import { cn, errorMessage, formatDate, formatDateInput, formatDateTime, quietFor, relativeTime, tintFor } from "@/lib/utils";
+import { cn, errorMessage, formatDate, formatDateInput, formatDateTime, formatDay, quietFor, relativeTime, tintFor } from "@/lib/utils";
 import type { Tenant, TenantDetail } from "@/lib/types";
 
-type FormState = { unit: string; firstName: string; lastName: string; preferredName: string; moveInDate: string; notes: string; externalId: string; highAcuity: boolean };
+type FormState = { unit: string; firstName: string; lastName: string; preferredName: string; moveInDate: string; notes: string; externalId: string; caresId: string; highAcuity: boolean };
 const toForm = (t: Tenant): FormState => ({
   unit: t.unit ?? "",
   firstName: t.firstName,
@@ -36,6 +37,7 @@ const toForm = (t: Tenant): FormState => ({
   moveInDate: formatDateInput(t.moveInDate),
   notes: t.notes ?? "",
   externalId: t.externalId ?? "",
+  caresId: t.caresId ?? "",
   highAcuity: t.highAcuity,
 });
 
@@ -77,6 +79,8 @@ export function TenantDetailPage() {
   const editable = can("roster.edit") && t.status === "active";
   // Case management at a supportive site: the unit and move-in come from Move in / transfers (Home, below).
   const units = residencyFor(allSites?.find((s) => s.id === t.siteId));
+  // Shelters: the CARES number is the client's ID, and the move-in is their admission.
+  const shelter = allSites?.find((s) => s.id === t.siteId)?.siteType === "shelter";
   // Away, or not moved in yet: out of review, so no Still here / Send to review.
   const onHold = t.movedIn === false || Boolean(t.awaySince);
   const set = (k: Exclude<keyof FormState, "highAcuity">) => (e: React.ChangeEvent<HTMLInputElement | HTMLTextAreaElement>) =>
@@ -94,6 +98,7 @@ export function TenantDetailPage() {
         moveInDate: form!.moveInDate || null,
         notes: form!.notes || null,
         externalId: form!.externalId.trim() || null,
+        caresId: form!.caresId.trim() || null,
         highAcuity: form!.highAcuity,
       });
       setLoaded(updated);
@@ -132,6 +137,10 @@ export function TenantDetailPage() {
               <div className="mt-1.5 flex flex-wrap items-center gap-1.5">
                 <TenantStatusBadge status={t.status} needsAttention={t.needsAttention && can("roster.archive")} />
                 {t.highAcuity && <HighAcuityFlag />}
+                {t.caresId && <span className="rounded-pill bg-subtle2 px-2 py-0.5 text-micro font-bold tabular text-ink">CARES # {t.caresId}</span>}
+                {shelter && !t.caresId && t.status === "active" && (
+                  <span className="rounded-pill bg-status-amberBg px-2 py-0.5 text-micro font-bold text-status-amberText">No CARES #</span>
+                )}
                 {t.status === "active" && t.movedIn === false && (
                   <span className="rounded-pill bg-status-amberBg px-2 py-0.5 text-micro font-bold text-status-amberText">Not moved in</span>
                 )}
@@ -200,7 +209,8 @@ export function TenantDetailPage() {
           {!editing && (
             <dl className="grid grid-cols-2 gap-x-4 gap-y-3 text-body">
               <Detail label="Unit / bed" value={t.unit} />
-              <Detail label="Move-in date" value={t.moveInDate ? formatDate(t.moveInDate) : null} />
+              <Detail label={shelter ? "Date of admission" : "Move-in date"} value={t.moveInDate ? formatDay(t.moveInDate) : null} />
+              {(shelter || t.caresId) && <Detail label="CARES #" value={t.caresId} />}
               <Detail label="First name" value={t.firstName} />
               <Detail label="Last name" value={t.lastName} />
               <Detail label="Goes by" value={t.preferredName} />
@@ -238,9 +248,14 @@ export function TenantDetailPage() {
               <Field label="Unit / bed" hint={units ? "Set by Move in or Move to another unit, under Home." : undefined}>
                 <Input value={form.unit} onChange={set("unit")} disabled={units} className="min-h-[44px] md:min-h-9" />
               </Field>
-              <Field label="Move-in date" hint={units ? "Set by Move in." : undefined}>
+              <Field label={shelter ? "Date of admission" : "Move-in date"} hint={units ? "Set by Move in." : undefined}>
                 <Input type="date" value={form.moveInDate} onChange={set("moveInDate")} disabled={units} className="min-h-[44px] md:min-h-9" />
               </Field>
+              {(shelter || t.caresId) && (
+                <Field label="CARES #" className="col-span-2 sm:col-span-1" hint="Their ID on every DHS form. Digits only.">
+                  <Input value={form.caresId} onChange={set("caresId")} inputMode="numeric" autoComplete="off" className="min-h-[44px] font-mono md:min-h-9" />
+                </Field>
+              )}
               <Field label="First name" className="col-span-2 sm:col-span-1"><Input value={form.firstName} onChange={set("firstName")} className="min-h-[44px] md:min-h-9" /></Field>
               <Field label="Last name" className="col-span-2 sm:col-span-1"><Input value={form.lastName} onChange={set("lastName")} className="min-h-[44px] md:min-h-9" /></Field>
               <Field label="Goes by" className="col-span-2 sm:col-span-1"><Input value={form.preferredName} onChange={set("preferredName")} className="min-h-[44px] md:min-h-9" /></Field>
@@ -275,6 +290,8 @@ export function TenantDetailPage() {
 
         {/* Part of the case management rework: only when it's on for this site (Admin → Settings). */}
         {units && <ResidencyCards tenant={t} />}
+        {/* Shelters' intake: on every site, not part of case management. */}
+        {shelter && <ShelterIntakeCard tenant={t} />}
         {caseManagement && <ClientInfoCard tenant={t} />}
         {caseManagement && can("clients.view") && (
           <>

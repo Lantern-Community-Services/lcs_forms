@@ -13,6 +13,20 @@ import { actorOf, audit, auditView, diff } from "../services/audit.js";
 import { attentionHours, clientInfoEnabled } from "../services/settings.js";
 import { clientFieldsView, formatSsn } from "../services/clientFields.js";
 import { caseLeadChoices, fieldWords, PROFILE_AUDIT_ACTIONS, profileView, saveProfile } from "../services/clientProfile.js";
+import {
+  assertCaresFree,
+  checkNewIntake,
+  INTAKE_AUDIT_ACTIONS,
+  intakeFieldsView,
+  intakeView,
+  intakeWords,
+  isShelter,
+  newIntakeRow,
+  parseCaresId,
+  saveIntake,
+  sensitiveView,
+  type IntakeChanges,
+} from "../services/shelterIntake.js";
 import { clockFrom, cutoff, displayName, HOLD_CLOCK, isOnHold, isSentToReview, publicTenant, REVIEW_CLOCK, serializeTenant } from "../services/roster.js";
 import { formerNamesAfter, nameHistory, parseFormerNames } from "../services/nameHistory.js";
 import { reviewsRoster } from "../services/permissions.js";
@@ -203,12 +217,18 @@ tenantsRouter.get(
   asyncHandler(async (req, res) => {
     const t = await loadTenant(req, req.params.id);
     // Changes to client information are history only for people who may see it.
-    const seesClientInfo = req.user?.permissions.includes("clients.view") ?? false;
+    const perms = req.user?.permissions ?? [];
+    const seesClientInfo = perms.includes("clients.view");
+    // Who looked at the whole SSN: also for people who may see it (clients.sensitive).
+    const hidden: string[] = [
+      ...(seesClientInfo ? [] : PROFILE_AUDIT_ACTIONS.filter((a) => !(a === "tenant.ssn_viewed" && perms.includes("clients.sensitive")))),
+      ...(perms.includes("roster.intake") ? [] : INTAKE_AUDIT_ACTIONS),
+    ];
     const [{ activities, formSummary }, history, names] = await Promise.all([
       // Every form's entries about them, plus the activity log (services/residentActivity.ts).
       residentActivity(t, req.user),
       prisma.auditEvent.findMany({
-        where: { tenantId: t.id, ...(seesClientInfo ? {} : { action: { notIn: [...PROFILE_AUDIT_ACTIONS] } }) },
+        where: { tenantId: t.id, ...(hidden.length ? { action: { notIn: hidden } } : {}) },
         orderBy: { createdAt: "desc" },
         take: 40,
       }),
@@ -232,6 +252,11 @@ tenantsRouter.get(
 // A site with it off answers { enabled: false } so the page simply leaves the
 // card out.
 
+/** A shelter resident's SSN is sensitive (services/shelterIntake.ts): hidden without clients.sensitive. */
+function shelterSsnHidden(req: Request, t: { site: { siteType: string } }) {
+  return isShelter(t.site) && !req.user!.permissions.includes("clients.sensitive");
+}
+
 async function clientInfoGate(req: Request, need: "clients.view" | "clients.edit" | "clients.ssn") {
   if (!(await clientInfoEnabled())) throw notFound("Client information is turned off.");
   if (!req.user?.permissions.includes(need)) throw forbidden();
@@ -254,11 +279,12 @@ tenantsRouter.get(
     await clientInfoGate(req, "clients.view");
     const t = await loadTenant(req, req.params.id);
     const p = await prisma.tenantProfile.findUnique({ where: { tenantId: t.id } });
+    const hideSsn = shelterSsnHidden(req, t);
     res.json({
       enabled: true,
       canEdit: req.user!.permissions.includes("clients.edit"),
-      canSeeSsn: req.user!.permissions.includes("clients.ssn"),
-      profile: await profileView(t, p),
+      canSeeSsn: !hideSsn && req.user!.permissions.includes("clients.ssn"),
+      profile: await profileView(t, p, { hideSsn }),
     });
   })
 );
@@ -284,7 +310,15 @@ tenantsRouter.patch(
       .parse(req.body);
     const t = await loadTenant(req, req.params.id);
     const before = await prisma.tenantProfile.findUnique({ where: { tenantId: t.id } });
-    const saved = await saveProfile({ tenant: t, before, version: body.version, changes: body.changes, userId: req.user!.userId });
+    const hideSsn = shelterSsnHidden(req, t);
+    const saved = await saveProfile({
+      tenant: t,
+      before,
+      version: body.version,
+      changes: body.changes,
+      userId: req.user!.userId,
+      ...(isShelter(t.site) ? { sensitiveSsn: { canChange: !hideSsn } } : {}),
+    });
     if (saved) {
       await audit({
         actor: actorOf(req),
@@ -298,8 +332,8 @@ tenantsRouter.patch(
     res.json({
       enabled: true,
       canEdit: true,
-      canSeeSsn: req.user!.permissions.includes("clients.ssn"),
-      profile: await profileView(t, saved?.row ?? before),
+      canSeeSsn: !hideSsn && req.user!.permissions.includes("clients.ssn"),
+      profile: await profileView(t, saved?.row ?? before, { hideSsn }),
     });
   })
 );
@@ -311,6 +345,116 @@ tenantsRouter.post(
   asyncHandler(async (req, res) => {
     await clientInfoGate(req, "clients.ssn");
     const t = await loadTenant(req, req.params.id);
+    const p = await prisma.tenantProfile.findUnique({ where: { tenantId: t.id }, select: { ssn: true } });
+    if (!p?.ssn) throw notFound("No Social Security Number on file.");
+    await audit({
+      actor: actorOf(req),
+      action: "tenant.ssn_viewed",
+      tenantId: t.id,
+      siteId: t.siteId,
+      summary: `Viewed the full Social Security Number of ${displayName(t)}`,
+    });
+    res.setHeader("Cache-Control", "no-store");
+    res.json({ ssn: formatSsn(p.ssn) });
+  })
+);
+
+// ── Shelter intake (services/shelterIntake.ts) ──────────────────────────
+//
+// Shelter residents only, on every site (not behind the case management setting).
+// The standard sections need roster.intake; the sensitive ones clients.sensitive,
+// through their own GET that is never stored on a device (public/sw.js).
+
+tenantsRouter.get(
+  "/meta/intake-fields",
+  requirePermission("roster.view"),
+  asyncHandler(async (_req, res) => {
+    res.json(intakeFieldsView());
+  })
+);
+
+async function intakeOut(req: Request, t: { status: string }, p: Awaited<ReturnType<typeof prisma.tenantProfile.findUnique>>) {
+  const perms = req.user!.permissions;
+  const active = t.status === "active";
+  const sensitive = perms.includes("clients.sensitive");
+  return {
+    enabled: true as const,
+    canEdit: active && perms.includes("roster.edit"),
+    canSeeSensitive: sensitive,
+    canEditSensitive: active && sensitive && perms.includes("roster.edit"),
+    intake: await intakeView(p),
+  };
+}
+
+/** A shelter resident the person may see the intake of. */
+async function intakeTenant(req: Request, need: "roster.intake" | "clients.sensitive" = "roster.intake") {
+  const t = await loadTenant(req, req.params.id);
+  if (!isShelter(t.site)) throw notFound("Only shelter residents have an intake.");
+  if (!req.user?.permissions.includes("roster.intake") || !req.user.permissions.includes(need)) throw forbidden();
+  return t;
+}
+
+tenantsRouter.get(
+  "/:id/intake",
+  requirePermission("roster.view"),
+  asyncHandler(async (req, res) => {
+    const t = await loadTenant(req, req.params.id);
+    // Not a shelter, or someone who doesn't see intakes (Arete Staff): the page leaves the card out.
+    if (!isShelter(t.site) || !req.user?.permissions.includes("roster.intake")) return res.json({ enabled: false });
+    const p = await prisma.tenantProfile.findUnique({ where: { tenantId: t.id } });
+    res.json(await intakeOut(req, t, p));
+  })
+);
+
+/** The sensitive sections. Never stored on a device: no-store here, and public/sw.js lets it by. */
+tenantsRouter.get(
+  "/:id/intake/sensitive",
+  requirePermission("roster.view"),
+  asyncHandler(async (req, res) => {
+    const t = await intakeTenant(req, "clients.sensitive");
+    const p = await prisma.tenantProfile.findUnique({ where: { tenantId: t.id } });
+    res.setHeader("Cache-Control", "no-store");
+    res.json(sensitiveView(p));
+  })
+);
+
+tenantsRouter.patch(
+  "/:id/intake",
+  requirePermission("roster.edit"),
+  asyncHandler(async (req, res) => {
+    const body = z.object({ version: z.number().int().min(0), changes: z.record(z.unknown()) }).parse(req.body);
+    const t = await intakeTenant(req);
+    if (t.status !== "active") throw badRequest("Restore them to the roster before changing their intake.");
+    const before = await prisma.tenantProfile.findUnique({ where: { tenantId: t.id } });
+    const saved = await saveIntake({
+      tenant: t,
+      before,
+      version: body.version,
+      changes: body.changes,
+      canSensitive: req.user!.permissions.includes("clients.sensitive"),
+      userId: req.user!.userId,
+    });
+    if (saved) {
+      await audit({
+        actor: actorOf(req),
+        action: "tenant.intake_updated",
+        tenantId: t.id,
+        siteId: t.siteId,
+        summary: `Updated the intake for ${displayName(t)} (${intakeWords(saved.changed)})`,
+        // Standard answers only: sensitive ones are named in the summary, never written out.
+        changes: saved.diff,
+      });
+    }
+    res.json(await intakeOut(req, t, saved?.row ?? before));
+  })
+);
+
+/** The whole SSN, for someone with clients.sensitive. Every look is written to the audit log. */
+tenantsRouter.post(
+  "/:id/intake/ssn",
+  requirePermission("roster.view"),
+  asyncHandler(async (req, res) => {
+    const t = await intakeTenant(req, "clients.sensitive");
     const p = await prisma.tenantProfile.findUnique({ where: { tenantId: t.id }, select: { ssn: true } });
     if (!p?.ssn) throw notFound("No Social Security Number on file.");
     await audit({
@@ -342,35 +486,69 @@ const tenantFields = {
   notes: z.string().max(2000).nullable().optional(),
   externalId: z.string().trim().max(80).nullable().optional(),
   highAcuity: z.boolean().optional(),
+  /** Shelters: the DHS CARES number (services/shelterIntake.ts parseCaresId). */
+  caresId: z.string().max(40).nullable().optional(),
 };
 
 tenantsRouter.post(
   "/",
   requirePermission("roster.edit"),
   asyncHandler(async (req, res) => {
-    const body = z.object({ site: z.string(), ...tenantFields, unitId: z.string().max(64).nullable().optional() }).parse(req.body);
+    const body = z
+      .object({
+        site: z.string(),
+        ...tenantFields,
+        unitId: z.string().max(64).nullable().optional(),
+        /** Shelters: the whole intake, { question key: answer } (services/shelterIntake.ts). */
+        intake: z.record(z.unknown()).optional(),
+      })
+      .parse(req.body);
     const site = await resolveSite(req, body.site);
     if (!site) throw badRequest("Choose a site.");
     if (isOffice(site)) throw badRequest(`${site.name} is an office: it has no roster.`);
-    const { site: _s, unitId, ...data } = body;
+    const { site: _s, unitId, intake: intakeRaw, ...data } = body;
+    // A shelter adds someone with their CARES number and the whole intake; anywhere
+    // else a CARES number is optional. Every problem comes back at once (details.errors).
+    data.caresId = parseCaresId(data.caresId);
+    let intake: IntakeChanges | null = null;
+    if (isShelter(site)) {
+      const errors: Record<string, string> = {};
+      if (!data.caresId) errors.caresId = "CARES #: required.";
+      if (!data.lastName) errors.lastName = "Last name: required.";
+      try {
+        intake = checkNewIntake(intakeRaw ?? {});
+      } catch (e) {
+        const found = e instanceof HttpError && e.status === 400 ? (e.details as { errors?: Record<string, string> } | undefined)?.errors : undefined;
+        if (!found) throw e;
+        Object.assign(errors, found);
+      }
+      const keys = Object.keys(errors);
+      if (keys.length) throw new HttpError(400, keys.length === 1 ? errors[keys[0]] : `${keys.length} questions need an answer or a fix.`, { errors });
+    }
+    if (data.caresId) await assertCaresFree(data.caresId, (id) => canAccessSite(req, id));
     const now = new Date();
     // Case management at a supportive site: being on the roster isn't living in a
     // unit. Without a unit they're added as not moved in (kept out of pickers and
     // review); with one, they're moved in on the move-in date.
     const units = await residencyOnFor(site);
     if (!units && unitId) throw badRequest(`${site.name} has no units.`);
-    let t = await prisma.tenant.create({
-      data: {
-        ...data,
-        unit: units ? null : data.unit || null,
-        preferredName: data.preferredName || null,
-        moveInDate: units ? null : data.moveInDate ?? now,
-        siteId: site.id,
-        createdById: req.user!.userId,
-        attentionClockAt: units ? HOLD_CLOCK : now,
-        movedIn: !units,
-      },
-      include: { site: { select: SITE_SELECT } },
+    // The resident and their intake together, or neither.
+    let t = await prisma.$transaction(async (tx) => {
+      const created = await tx.tenant.create({
+        data: {
+          ...data,
+          unit: units ? null : data.unit || null,
+          preferredName: data.preferredName || null,
+          moveInDate: units ? null : data.moveInDate ?? now,
+          siteId: site.id,
+          createdById: req.user!.userId,
+          attentionClockAt: units ? HOLD_CLOCK : now,
+          movedIn: !units,
+        },
+        include: { site: { select: SITE_SELECT } },
+      });
+      if (intake) await tx.tenantProfile.create({ data: { tenantId: created.id, ...newIntakeRow(intake, req.user!.userId) } });
+      return created;
     });
     if (units && unitId) {
       try {
@@ -395,7 +573,7 @@ tenantsRouter.post(
       action: "tenant.created",
       tenantId: t.id,
       siteId: site.id,
-      summary: `Added ${displayName(t)}${t.unit ? ` to unit ${t.unit}` : ""} at ${site.name}${t.highAcuity ? " (High Acuity)" : ""}`,
+      summary: `Added ${displayName(t)}${t.caresId ? ` (CARES # ${t.caresId})` : ""}${t.unit ? ` to unit ${t.unit}` : ""} at ${site.name}${t.highAcuity ? " (High Acuity)" : ""}${intake ? ", with their intake" : ""}`,
       webhook: { event: "tenant.created", data: publicTenant(t) },
     });
     res.status(201).json(serializeTenant(t, await attentionHours()));
@@ -404,11 +582,11 @@ tenantsRouter.post(
 
 // ── Update (optimistic concurrency) ──────────────────────────────────────
 
-const EDITABLE = ["unit", "firstName", "lastName", "preferredName", "moveInDate", "notes", "externalId", "highAcuity", "siteId"] as const;
+const EDITABLE = ["unit", "firstName", "lastName", "preferredName", "moveInDate", "notes", "externalId", "highAcuity", "caresId", "siteId"] as const;
 /** How an edit's summary names each field: "Updated Inez Ortiz (last name, unit)". */
 const FIELD_WORDS: Record<string, string> = {
   unit: "unit", firstName: "first name", lastName: "last name", preferredName: "preferred name", moveInDate: "move-in date",
-  notes: "notes", externalId: "outside ID", highAcuity: "High Acuity", siteId: "site",
+  notes: "notes", externalId: "outside ID", highAcuity: "High Acuity", caresId: "CARES #", siteId: "site",
 };
 
 tenantsRouter.patch(
@@ -426,6 +604,13 @@ tenantsRouter.patch(
     const before = await loadTenant(req, req.params.id);
     if ((("unit" in body && (body.unit || null) !== before.unit) || (body.site && body.site !== before.site.code && body.site !== before.siteId)) && (await residencyOnFor(before.site))) {
       throw badRequest("Units come from move-ins now: use Move in, or Transfer to move them to another unit or site.");
+    }
+    // The CARES number: digits only, no one else's, and a shelter resident's isn't taken away.
+    if ("caresId" in body) {
+      const cares = parseCaresId(body.caresId);
+      if (!cares && before.caresId && isShelter(before.site)) throw badRequest("CARES #: a shelter resident's can be corrected but not removed.");
+      if (cares && cares !== before.caresId) await assertCaresFree(cares, (id) => canAccessSite(req, id), before.id);
+      body.caresId = cares;
     }
     const data: Record<string, unknown> = {};
     for (const k of EDITABLE) if (k in body && k !== "siteId") data[k] = body[k] === "" ? null : body[k];
@@ -535,6 +720,8 @@ tenantsRouter.post(
     const recentOwn =
       t.archivedById === req.user!.userId && t.archivedAt && Date.now() - t.archivedAt.getTime() < 10 * 60_000;
     if (!recentOwn && !req.user!.permissions.includes("roster.restore")) throw forbidden();
+    // Someone else on the roster has their CARES number now (a re-admission added fresh).
+    if (t.caresId) await assertCaresFree(t.caresId, (id) => canAccessSite(req, id), t.id);
     const now = new Date();
     const after = await prisma.tenant.update({
       where: { id: t.id },
