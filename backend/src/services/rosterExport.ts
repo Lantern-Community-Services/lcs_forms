@@ -64,6 +64,8 @@ function columns(ctx: ExportContext): Column[] {
   return [
     { header: "Site", value: (t) => t.site?.name ?? "", width: 22 },
     { header: "Unit", value: (t) => t.unit ?? "", width: 10 },
+    // Shelters' beds, when anyone in the export has one.
+    ...(ctx.items.some((t) => t.bed) ? [{ header: "Bed", value: (t: TenantDTO) => t.bed ?? "", width: 8 }] : []),
     { header: "Last name", value: (t) => t.lastName, width: 18 },
     { header: "First name", value: (t) => t.firstName, width: 16 },
     { header: "Goes by", value: (t) => t.preferredName ?? "", width: 14 },

@@ -149,6 +149,8 @@ export interface Tenant {
   externalId: string | null;
   /** Shelter residents: their DHS CARES number, the client's ID on DHS forms. */
   caresId?: string | null;
+  /** Shelters: the bed, beside the unit. */
+  bed?: string | null;
   highAcuity: boolean;
   lastActivityAt: string | null;
   lastActivitySource: string | null;
@@ -668,7 +670,23 @@ export type ClientProfileResponse =
 
 // ── Shelter intake (backend services/shelterIntake.ts) ──
 
-export type IntakeFieldType = "text" | "textarea" | "date" | "select" | "multi" | "yesno" | "phone" | "ssn" | "contact" | "medications" | "describe";
+export type IntakeFieldType =
+  | "text"
+  | "textarea"
+  | "date"
+  | "month"
+  | "select"
+  | "multi"
+  | "yesno"
+  | "phone"
+  | "email"
+  | "language"
+  | "ssn"
+  | "contact"
+  | "medications"
+  | "describe"
+  | "cares"
+  | "flag";
 
 export interface IntakeField {
   key: string;
@@ -682,8 +700,21 @@ export interface IntakeField {
   /** A tick box for "has none / denies", stored as this text. */
   none?: string;
   showIf?: { key: string; in: string[] };
-  wide?: boolean;
+  /** Drawn under the question it depends on, in the same place. */
+  attach?: boolean;
+  /** Width on wide screens, in twelfths (default 6). */
+  span?: 3 | 4 | 6 | 8 | 12;
   column?: "dateOfBirth" | "ssn";
+  /** The roster's own field (Tenant column of the same key): saved with the resident, not the intake. */
+  roster?: boolean;
+  /** Left out of the page while empty. */
+  hideEmpty?: boolean;
+}
+
+export interface IntakeFieldsMeta {
+  sections: IntakeSection[];
+  /** Offered as someone types a language. */
+  languages: string[];
 }
 
 export interface IntakeSection {

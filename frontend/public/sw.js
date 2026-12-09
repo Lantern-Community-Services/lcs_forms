@@ -82,8 +82,8 @@ function bypassApi(url) {
     /^\/api\/f\/[^/]+\/drafts(\/|$)/.test(p) ||
     // A resident's documents (an ID, a lease): never kept on the device.
     /^\/api\/tenants\/[^/]+\/documents\//.test(p) ||
-    // A shelter resident's sensitive intake answers and their SSN: never kept on the device.
-    /^\/api\/tenants\/[^/]+\/intake\/(sensitive|ssn)$/.test(p)
+    // A shelter resident's sensitive intake answers, their SSN and the DHS printout: never kept on the device.
+    /^\/api\/tenants\/[^/]+\/intake\/(sensitive|ssn|dhs-pdf)$/.test(p)
   );
 }
 

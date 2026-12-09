@@ -31,6 +31,7 @@ const residentFields = {
   externalId: z.string().max(80).nullable().optional().describe("The resident's id in the property-management system"),
   highAcuity: z.boolean().optional().describe("Elevated needs: more frequent check-ins, closer case management"),
   caresId: z.string().max(40).nullable().optional().describe("Shelter residents: their DHS CARES number (digits). Required when adding someone at a shelter; no two active residents share one"),
+  bed: z.string().max(40).nullable().optional().describe("Shelter residents: their bed, beside the unit (room or dorm)"),
 };
 
 /** Applicants' details; routes/applicants.ts checks them again. */

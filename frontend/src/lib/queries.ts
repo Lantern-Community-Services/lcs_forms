@@ -1,5 +1,5 @@
 import { useInfiniteQuery, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { api } from "./api";
+import { api, API_BASE, ApiError, csrfHeaders } from "./api";
 import { useAuth } from "./auth";
 import { loadTenants } from "./rosterStore";
 import { rememberSites } from "./siteNames";
@@ -10,7 +10,7 @@ import type {
   ManagedUser, RoleSummary, Settings, Site, Tenant, TenantDetail, WebhookRow,
   ClientFieldsMeta,
   ClientProfileResponse,
-  IntakeSection,
+  IntakeFieldsMeta,
   ShelterIntakeResponse,
   ShelterIntakeSensitive,
 } from "./types";
@@ -150,12 +150,31 @@ export function useShelterIntakeSensitive(id: string | undefined, enabled: boole
 }
 
 export function useIntakeFields(enabled = true) {
-  return useQuery({ queryKey: ["meta", "intake-fields"], queryFn: () => api.get<{ sections: IntakeSection[] }>("/tenants/meta/intake-fields"), enabled, staleTime: Infinity });
+  // "2": the profile layout of Dec 2026 (roster fields, widths), so no device keeps drawing the old one.
+  return useQuery({ queryKey: ["meta", "intake-fields", 2], queryFn: () => api.get<IntakeFieldsMeta>("/tenants/meta/intake-fields"), enabled, staleTime: Infinity });
 }
 
 export const intakeApi = {
   update: (id: string, body: { version: number; changes: Record<string, unknown> }) => api.patch<ShelterIntakeResponse>(`/tenants/${id}/intake`, body),
   revealSsn: (id: string) => api.post<{ ssn: string }>(`/tenants/${id}/intake/ssn`),
+  /** The intake printed as the shelters' paper form: the PDF and its file name. Each one is in the audit log. */
+  dhsPdf: async (id: string) => {
+    const res = await fetch(`${API_BASE}/tenants/${id}/intake/dhs-pdf`, {
+      method: "POST",
+      credentials: "include",
+      headers: { ...csrfHeaders(), "Content-Type": "application/json" },
+      body: "{}",
+    });
+    if (!res.ok) {
+      let payload: { error?: string } | undefined;
+      try {
+        payload = await res.json();
+      } catch {}
+      throw new ApiError(res.status, payload?.error ?? res.statusText);
+    }
+    const match = /filename="?([^";]+)"?/.exec(res.headers.get("content-disposition") ?? "");
+    return { blob: await res.blob(), name: match?.[1] ?? "Intake.pdf" };
+  },
 };
 
 export const clientApi = {

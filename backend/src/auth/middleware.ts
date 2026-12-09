@@ -195,6 +195,7 @@ const VIEW_AS_OPEN: RegExp[] = [
   /^\/api\/auth\/(view-as|logout)(\/|$)/,
   /^\/api\/apps\/[^/]+\/(actions\/[^/]+|export)$/,
   /^\/api\/f\/[^/]+\/entries-export$/,
+  /^\/api\/tenants\/[^/]+\/intake\/dhs-pdf$/,
   /\/(preview|email-preview|reports\/preview)$/,
 ];
 

@@ -96,6 +96,8 @@ model Tenant {
   /// Shelter residents: their DHS CARES number, the client's ID on every DHS form.
   /// Digits only. No two active residents share one (routes/tenants.ts checks).
   caresId       String?   @db.NVarChar(20)
+  /// Shelter residents: their bed, beside the unit (room or dorm) they're in.
+  bed           String?   @db.NVarChar(40)
   /// Elevated needs: more frequent check-ins, closer case management. Shown
   /// as a flag on the roster.
   highAcuity    Boolean   @default(false)
@@ -1556,7 +1558,9 @@ model Notification {
   /// The form it came from, for per-form preferences. Not a relation: the
   /// notification outlives a deleted form.
   formId      String?   @db.NVarChar(64)
-  /// In the bell and the list. False when they only wanted it by email.
+  /// In the bell and the list. False when they only wanted it by email, and
+  /// once they delete or clear it: the row stays (without body or emailDetail)
+  /// so its email's link still opens the page.
   inApp       Boolean   @default(true)
   /// Needs attention now (an incident, an approval that can't wait): always
   /// in the app, emailed at once rather than in a daily summary, and shown

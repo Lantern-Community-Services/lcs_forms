@@ -17,7 +17,8 @@ import { RemoveDialog } from "@/components/roster/RemoveDialog";
 import { RemoveResidentIcon } from "@/components/roster/RemoveResidentIcon";
 import { HighAcuityFlag, HighAcuityToggle } from "@/components/roster/HighAcuity";
 import { ClientInfoCard } from "@/components/roster/ClientInfo";
-import { ShelterIntakeCard } from "@/components/roster/ShelterIntake";
+import { ShelterProfileCard } from "@/components/roster/ShelterIntake";
+import { isSample } from "@/lib/tour/sampleData";
 import { DocumentsCard, TimelineCard } from "@/components/roster/ClientRecord";
 import { ResidencyCards } from "@/components/residency/ResidencyCards";
 import { useResidencyFor } from "@/lib/residency";
@@ -28,9 +29,10 @@ import { ApiError } from "@/lib/api";
 import { cn, errorMessage, formatDate, formatDateInput, formatDateTime, formatDay, quietFor, relativeTime, tintFor } from "@/lib/utils";
 import type { Tenant, TenantDetail } from "@/lib/types";
 
-type FormState = { unit: string; firstName: string; lastName: string; preferredName: string; moveInDate: string; notes: string; externalId: string; caresId: string; highAcuity: boolean };
+type FormState = { unit: string; bed: string; firstName: string; lastName: string; preferredName: string; moveInDate: string; notes: string; externalId: string; caresId: string; highAcuity: boolean };
 const toForm = (t: Tenant): FormState => ({
   unit: t.unit ?? "",
+  bed: t.bed ?? "",
   firstName: t.firstName,
   lastName: t.lastName,
   preferredName: t.preferredName ?? "",
@@ -81,6 +83,9 @@ export function TenantDetailPage() {
   const units = residencyFor(allSites?.find((s) => s.id === t.siteId));
   // Shelters: the CARES number is the client's ID, and the move-in is their admission.
   const shelter = allSites?.find((s) => s.id === t.siteId)?.siteType === "shelter";
+  // At a shelter, one Client profile card (roster details + intake + client information) replaces Details.
+  // Not for someone who doesn't see intakes (Arete Staff), nor the welcome tour's sample residents.
+  const profileCard = shelter && can("roster.intake") && !isSample(t.id);
   // Away, or not moved in yet: out of review, so no Still here / Send to review.
   const onHold = t.movedIn === false || Boolean(t.awaySince);
   const set = (k: Exclude<keyof FormState, "highAcuity">) => (e: React.ChangeEvent<HTMLInputElement | HTMLTextAreaElement>) =>
@@ -92,6 +97,7 @@ export function TenantDetailPage() {
       const updated = await save.mutateAsync({
         version: baseVersion,
         unit: form!.unit.trim() || null,
+        ...(shelter || form!.bed.trim() || loaded!.bed ? { bed: form!.bed.trim() || null } : {}),
         firstName: form!.firstName.trim(),
         lastName: form!.lastName.trim(),
         preferredName: form!.preferredName.trim() || null,
@@ -113,7 +119,7 @@ export function TenantDetailPage() {
     }
   }
 
-  const where = [t.unit && `Unit ${t.unit}`, t.site?.name].filter(Boolean).join(" · ");
+  const where = [t.unit && `Unit ${t.unit}`, t.bed && `Bed ${t.bed}`, t.site?.name].filter(Boolean).join(" · ");
 
   // The three roster actions: a row of buttons on a computer, three big tiles on a phone or tablet.
   const actionClass = "md:flex-none touch:h-auto touch:min-h-[64px] touch:flex-col touch:gap-1 touch:px-1 touch:py-2 touch:whitespace-normal touch:text-center";
@@ -197,6 +203,7 @@ export function TenantDetailPage() {
           )}
         </Card>
 
+        {profileCard ? <ShelterProfileCard tenant={t} /> : (
         <Card className="page-list-item-enter mb-4 p-5" style={{ animationDelay: "35ms" }}>
           <div className="mb-3 flex items-center justify-between gap-3">
             <h2 className="font-heading text-lead font-extrabold text-ink">Details</h2>
@@ -208,12 +215,13 @@ export function TenantDetailPage() {
           </div>
           {!editing && (
             <dl className="grid grid-cols-2 gap-x-4 gap-y-3 text-body">
-              <Detail label="Unit / bed" value={t.unit} />
+              <Detail label={shelter ? "Unit" : "Unit / bed"} value={t.unit} />
+              {(shelter || t.bed) && <Detail label="Bed" value={t.bed} />}
               <Detail label={shelter ? "Date of admission" : "Move-in date"} value={t.moveInDate ? formatDay(t.moveInDate) : null} />
               {(shelter || t.caresId) && <Detail label="CARES #" value={t.caresId} />}
               <Detail label="First name" value={t.firstName} />
               <Detail label="Last name" value={t.lastName} />
-              <Detail label="Goes by" value={t.preferredName} />
+              <Detail label={shelter ? "Preferred name / AKA" : "Goes by"} value={t.preferredName} />
               <Detail label="Yardi ID" value={t.externalId} />
               <Detail label="High Acuity" value={t.highAcuity ? "Yes" : "No"} />
               <Detail label="Staff notes" value={t.notes} className="col-span-2 whitespace-pre-wrap" />
@@ -245,9 +253,12 @@ export function TenantDetailPage() {
           )}
           {editing && (
             <fieldset disabled={!editable} className="grid grid-cols-2 gap-3">
-              <Field label="Unit / bed" hint={units ? "Set by Move in or Move to another unit, under Home." : undefined}>
+              <Field label={shelter ? "Unit" : "Unit / bed"} hint={units ? "Set by Move in or Move to another unit, under Home." : undefined}>
                 <Input value={form.unit} onChange={set("unit")} disabled={units} className="min-h-[44px] md:min-h-9" />
               </Field>
+              {(shelter || t.bed) && (
+                <Field label="Bed"><Input value={form.bed} onChange={set("bed")} className="min-h-[44px] md:min-h-9" /></Field>
+              )}
               <Field label={shelter ? "Date of admission" : "Move-in date"} hint={units ? "Set by Move in." : undefined}>
                 <Input type="date" value={form.moveInDate} onChange={set("moveInDate")} disabled={units} className="min-h-[44px] md:min-h-9" />
               </Field>
@@ -287,12 +298,12 @@ export function TenantDetailPage() {
             </div>
           )}
         </Card>
+        )}
 
         {/* Part of the case management rework: only when it's on for this site (Admin → Settings). */}
         {units && <ResidencyCards tenant={t} />}
-        {/* Shelters' intake: on every site, not part of case management. */}
-        {shelter && <ShelterIntakeCard tenant={t} />}
-        {caseManagement && <ClientInfoCard tenant={t} />}
+        {/* A shelter's Client profile carries the client information inside it. */}
+        {caseManagement && !profileCard && <ClientInfoCard tenant={t} />}
         {caseManagement && can("clients.view") && (
           <>
             <DocumentsCard tenant={t} />

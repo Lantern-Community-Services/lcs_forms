@@ -229,6 +229,8 @@ declare module "@lcs/sdk" {
     highAcuity: boolean;
     /** Shelter residents: their DHS CARES number (digits), the client's ID on DHS forms. Null if none is on file. */
     caresId: string | null;
+    /** Shelter residents: their bed, beside the unit. Null if none is on file. */
+    bed: string | null;
   }
 
   /** One resident in full, with their recent activity (needs roster access, like their roster page). */
@@ -931,6 +933,8 @@ declare module "@lcs/server" {
     highAcuity: boolean;
     /** Shelter residents: their DHS CARES number (digits), the client's ID on DHS forms. Null if none is on file. */
     caresId: string | null;
+    /** Shelter residents: their bed, beside the unit. Null if none is on file. */
+    bed: string | null;
   }
 
   /** ctx.roster.clientInfo(id): a resident's client information. */
