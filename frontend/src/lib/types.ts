@@ -179,6 +179,8 @@ export interface TenantActivity {
   entryId?: string;
   formSlug?: string;
   formKind?: string;
+  /** Where the entry opens for this person; missing when they can't open it. */
+  link?: string;
 }
 
 /** One form's entries about a resident: how many, and the latest. */

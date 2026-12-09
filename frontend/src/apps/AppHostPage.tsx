@@ -13,6 +13,7 @@ import { setAppFocus, useAppFocus } from "@/lib/appFocus";
 import { useAuth } from "@/lib/auth";
 import { lazyScreen } from "@/lib/lazyScreen";
 import { cn, errorMessage } from "@/lib/utils";
+import { backFrom } from "@/lib/backLink";
 import { AppFrame, type ConsoleLine } from "./AppFrame";
 import { useAppRuntime, type PageWidth } from "./api";
 import { LockFormButton, useLocked } from "@/components/shell/FormLock";
@@ -96,10 +97,17 @@ export function AppHostPage() {
   if (!current) return <div className="p-6"><Card><EmptyState title="There's nothing here you can open." /></Card></div>;
   if (!onRouting && (!page || page !== current.id)) return <Navigate to={`/apps/${slug}/${current.id}${search.toString() ? `?${search}` : ""}`} replace />;
 
-  const { draft: _draft, ...params } = Object.fromEntries(search.entries());
+  // Opened from another screen (?back=, e.g. an entry from a resident's profile): a way back there, kept
+  // while the person moves around the form, and never handed to the form's page as one of its params.
+  const back = locked ? null : backFrom(search);
+  const { draft: _draft, back: _back, backLabel: _backLabel, ...params } = Object.fromEntries(search.entries());
   const withDraft = (prm: Record<string, string>) => {
     const q = new URLSearchParams(prm);
     if (draft) q.set("draft", "1");
+    if (back) {
+      q.set("back", search.get("back")!);
+      if (search.get("backLabel")) q.set("backLabel", search.get("backLabel")!);
+    }
     const s = q.toString();
     return s ? `?${s}` : "";
   };
@@ -118,6 +126,7 @@ export function AppHostPage() {
       {!fullScreen && <FormTabsHeader
         title={runtime.form.title}
         className={HEADER_WIDTH[headerWidth]}
+        back={back}
         showTabs={!locked && (visible.length > 1 || canRoute)}
         tabs={[
           ...visible.map((p) => ({ to: `/apps/${slug}/${p.id}${withDraft({})}`, label: p.label, tour: `app-tab-${p.id}` })),
