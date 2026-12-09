@@ -206,7 +206,7 @@ tenantsRouter.get(
     const seesClientInfo = req.user?.permissions.includes("clients.view") ?? false;
     const [{ activities, formSummary }, history, names] = await Promise.all([
       // Every form's entries about them, plus the activity log (services/residentActivity.ts).
-      residentActivity(t),
+      residentActivity(t, req.user),
       prisma.auditEvent.findMany({
         where: { tenantId: t.id, ...(seesClientInfo ? {} : { action: { notIn: [...PROFILE_AUDIT_ACTIONS] } }) },
         orderBy: { createdAt: "desc" },

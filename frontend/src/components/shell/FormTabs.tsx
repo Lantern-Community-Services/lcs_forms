@@ -1,5 +1,6 @@
 import { useEffect, useRef, type ReactNode } from "react";
-import { NavLink, useLocation } from "react-router-dom";
+import { Link, NavLink, useLocation } from "react-router-dom";
+import { ArrowLeft } from "lucide-react";
 import { cn } from "@/lib/utils";
 
 /**
@@ -23,12 +24,15 @@ export function FormTabsHeader({
   showTabs,
   actions,
   className,
+  back,
 }: {
   title: string;
   tabs: FormTab[];
   /** false: just the title (one page, or a form locked for a resident). */
   showTabs: boolean;
   actions?: ReactNode;
+  /** Opened from another screen (a resident's profile, ?back=): a link back there above the title. */
+  back?: { to: string; label: string } | null;
   /** The header's width class, e.g. "max-w-[1080px]", so it lines up with the page below. */
   className?: string;
 }) {
@@ -54,6 +58,11 @@ export function FormTabsHeader({
         )}
       >
         <div className="min-w-0 self-center [grid-area:title] md:self-end">
+          {back && (
+            <Link to={back.to} className="ml-3 inline-flex min-h-[40px] items-center gap-1.5 text-label font-semibold text-accent hover:underline md:ml-0 md:min-h-0 md:pb-1">
+              <ArrowLeft className="h-4 w-4" /> {back.label}
+            </Link>
+          )}
           <h1 data-ui="page-title" className="hidden font-heading text-title font-extrabold text-ink md:block">{title}</h1>
           {/* On a phone the tabs alone don't say which form this is (Entries, Notifications…). */}
           {/* Locked for a resident, the status pill floats at this row's right end: the title stops short of it

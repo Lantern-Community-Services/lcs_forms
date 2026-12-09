@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
-import { useParams } from "react-router-dom";
-import { AlertTriangle, CheckCircle2, ClipboardList, History, ListChecks, Pencil, RotateCcw, UserPen } from "lucide-react";
+import { Link, useParams } from "react-router-dom";
+import { AlertTriangle, CheckCircle2, ChevronRight, ClipboardList, History, ListChecks, Pencil, RotateCcw, UserPen } from "lucide-react";
 import { ChangeList } from "@/components/roster/ChangeList";
 import { DoneFrom } from "@/components/roster/DoneFrom";
 import { DesktopBackLink, Page } from "@/components/shell/AppShell";
@@ -330,6 +330,10 @@ export function TenantDetailPage() {
   );
 }
 
+/** An entry's link, with Back returning to this resident's profile. */
+const withBack = (link: string, t: TenantDetail) =>
+  `${link}${link.includes("?") ? "&" : "?"}${new URLSearchParams({ back: `/tenants/${t.id}`, backLabel: t.displayName })}`;
+
 /** How many of the newest show before "Show all". */
 const ACTIVITY_SHOWN = 8;
 
@@ -362,17 +366,32 @@ function FormActivityCard({ tenant: t }: { tenant: TenantDetail }) {
               ))}
             </ul>
           )}
-          <ul className="space-y-3">
-            {shown.map((a) => (
-              <li key={a.id} className="text-label">
-                <p className="font-semibold text-ink">{a.label ?? a.source}</p>
-                <p className="text-micro text-muted">
-                  {formatDateTime(a.occurredAt)}
-                  {a.recordedBy ? ` · ${a.recordedBy}` : ""}
-                  {a.source === "gravity_forms" ? " · old site" : ""}
-                </p>
-              </li>
-            ))}
+          <ul className="space-y-2">
+            {shown.map((a) => {
+              const text = (
+                <>
+                  <p className={cn("font-semibold", a.link ? "text-accent group-hover:underline" : "text-ink")}>{a.label ?? a.source}</p>
+                  <p className="text-micro text-muted">
+                    {formatDateTime(a.occurredAt)}
+                    {a.recordedBy ? ` · ${a.recordedBy}` : ""}
+                    {a.source === "gravity_forms" ? " · old site" : ""}
+                  </p>
+                </>
+              );
+              return (
+                <li key={a.id} className="text-label">
+                  {a.link ? (
+                    // The entry, with a way back to this profile (lib/backLink.ts).
+                    <Link to={withBack(a.link, t)} className="group -mx-2 flex items-center gap-2 rounded-input px-2 py-1 hover:bg-rowhover touch:min-h-11">
+                      <span className="min-w-0 flex-1">{text}</span>
+                      <ChevronRight className="h-4 w-4 flex-none text-muted" />
+                    </Link>
+                  ) : (
+                    text
+                  )}
+                </li>
+              );
+            })}
           </ul>
           {t.activities.length > ACTIVITY_SHOWN && (
             <Button variant="ghost" size="sm" className="mt-3 -ml-3" onClick={() => setAll((v) => !v)}>
