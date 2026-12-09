@@ -3,6 +3,7 @@ import { z } from "zod";
 import { prisma } from "../prisma.js";
 import { badRequest, HttpError } from "../http.js";
 import { maskSsn } from "./clientFields.js";
+import { EMAIL_HINT, normalizeEmail, normalizePhone, oneLine, PHONE_HINT } from "./formats.js";
 import { ageOn } from "./clientProfile.js";
 
 /**
@@ -37,10 +38,16 @@ export type IntakeFieldType =
   | "text"
   | "textarea"
   | "date"
+  /** A month and year, "YYYY-MM" (when they became homeless). */
+  | "month"
   | "select"
   | "multi"
   | "yesno"
+  /** A US number, kept as "(212) 555-0100"; one starting with + is kept as typed. */
   | "phone"
+  | "email"
+  /** Text, with the common languages offered as they type. */
+  | "language"
   /** Nine digits, kept in TenantProfile.ssn. */
   | "ssn"
   /** One person: { name, relationship, phone, address }. */
@@ -48,7 +55,11 @@ export type IntakeFieldType =
   /** Rows of { name, dose, frequency }. */
   | "medications"
   /** Free text, or the field's `none` answer ("Denies"). */
-  | "describe";
+  | "describe"
+  /** The roster's CARES number (Tenant.caresId): digits only. */
+  | "cares"
+  /** The roster's High Acuity flag. */
+  | "flag";
 
 export interface IntakeField {
   key: string;
@@ -65,10 +76,20 @@ export interface IntakeField {
   none?: string;
   /** Asked (and kept) only while another field holds one of these values (or, for a "multi", includes one). */
   showIf?: { key: string; in: readonly string[] };
-  /** Takes a whole row on wide screens. */
-  wide?: boolean;
+  /** Drawn under the question it depends on (showIf), in the same place, rather than as a question of its own. */
+  attach?: boolean;
+  /** Width on wide screens, in twelfths (default 6). Yes/no questions are always a whole row. */
+  span?: 3 | 4 | 6 | 8 | 12;
   /** Kept in a TenantProfile column rather than the JSON. */
   column?: "dateOfBirth" | "ssn";
+  /**
+   * The roster's own field: the Tenant column of the same name (CARES #, names,
+   * unit, bed…). Saved with the resident (POST/PATCH /api/tenants), never in the
+   * intake; listed here so every screen and the DHS printout lay them out together.
+   */
+  roster?: boolean;
+  /** Left out of the page while empty (an outside ID only imported residents have). */
+  hideEmpty?: boolean;
 }
 
 export interface IntakeSection {
@@ -82,24 +103,68 @@ export interface IntakeSection {
 
 const YES_NO = ["Yes", "No"] as const;
 
+/** Offered as someone types a language (any other is fine too). */
+export const COMMON_LANGUAGES = [
+  "English", "Spanish", "Haitian Creole", "French", "Russian", "Ukrainian", "Polish", "Yiddish", "Hebrew", "Arabic",
+  "Bengali", "Urdu", "Hindi", "Punjabi", "Chinese (Mandarin)", "Chinese (Cantonese)", "Korean", "Japanese", "Vietnamese",
+  "Tagalog", "Italian", "Portuguese", "Greek", "Albanian", "Wolof", "Fulani", "Twi", "Amharic", "Somali", "Swahili",
+  "American Sign Language",
+] as const;
+
+/**
+ * The shelter profile, in the order of the paper form: the resident's roster
+ * details (roster: true) and the intake's questions, a section at a time.
+ */
 export const INTAKE_SECTIONS: readonly IntakeSection[] = [
   {
-    key: "identity",
-    title: "Identity & contact",
+    key: "admission",
+    title: "Admission",
     sensitive: false,
     fields: [
-      { key: "aka", label: "Also known as (AKA)", type: "text", hint: "Other names they go by, if any." },
-      { key: "dateOfBirth", label: "Date of birth", type: "date", required: true, column: "dateOfBirth" },
-      { key: "cellPhone", label: "Cell phone", type: "phone", required: true, none: "No phone" },
-      { key: "pronouns", label: "Preferred pronouns", type: "select", required: true, options: ["He/him", "She/her", "They/them", "Other"] },
-      { key: "pronounsOther", label: "Other pronouns", type: "text", required: true, showIf: { key: "pronouns", in: ["Other"] } },
-      { key: "genderIdentity", label: "Gender identity", type: "select", required: true, options: ["Male", "Trans Male", "Gender Nonconforming", "Other"] },
-      { key: "genderIdentityOther", label: "Other gender identity", type: "text", required: true, showIf: { key: "genderIdentity", in: ["Other"] } },
+      { key: "moveInDate", label: "Date of admission", type: "date", required: true, roster: true, span: 4 },
+      { key: "unit", label: "Unit", type: "text", roster: true, span: 4, placeholder: "e.g. 3B" },
+      { key: "bed", label: "Bed", type: "text", roster: true, span: 4, placeholder: "e.g. 12" },
+      { key: "highAcuity", label: "High Acuity", type: "flag", roster: true, span: 12 },
+      { key: "externalId", label: "Outside ID", type: "text", roster: true, span: 6, hideEmpty: true, hint: "Their ID in another system, from an import." },
+      { key: "notes", label: "Staff notes", type: "textarea", roster: true, span: 12, hint: "Staff only: never sent outside Lantern Forms." },
+    ],
+  },
+  {
+    key: "identity",
+    title: "Identity",
+    sensitive: false,
+    fields: [
+      { key: "caresId", label: "CARES #", type: "cares", required: true, roster: true, span: 4, hint: "Their ID on every DHS form." },
+      { key: "firstName", label: "First name", type: "text", required: true, roster: true, span: 4 },
+      { key: "lastName", label: "Last name", type: "text", required: true, roster: true, span: 4 },
+      {
+        key: "preferredName",
+        label: "Preferred name / AKA",
+        type: "text",
+        roster: true,
+        span: 6,
+        hint: "What they like to be called, or another name they go by. Shown first everywhere.",
+      },
+      { key: "dateOfBirth", label: "Date of birth", type: "date", required: true, column: "dateOfBirth", span: 6 },
+      { key: "pronouns", label: "Preferred pronouns", type: "select", required: true, span: 6, options: ["He/him", "She/her", "They/them", "Other"] },
+      { key: "pronounsOther", label: "Their pronouns", type: "text", required: true, attach: true, showIf: { key: "pronouns", in: ["Other"] } },
+      { key: "genderIdentity", label: "Gender identity", type: "select", required: true, span: 6, options: ["Male", "Trans Male", "Gender Nonconforming", "Other"] },
+      { key: "genderIdentityOther", label: "Their gender identity", type: "text", required: true, attach: true, showIf: { key: "genderIdentity", in: ["Other"] } },
+    ],
+  },
+  {
+    key: "contact",
+    title: "Contact",
+    sensitive: false,
+    fields: [
+      { key: "cellPhone", label: "Cell phone", type: "phone", required: true, none: "No phone", span: 6 },
+      { key: "email", label: "Email", type: "email", span: 6 },
+      { key: "emergencyContact", label: "Emergency contact", type: "contact", required: true, none: "No emergency contact", span: 12 },
     ],
   },
   {
     key: "background",
-    title: "Race, ethnicity & language",
+    title: "Background",
     sensitive: false,
     fields: [
       {
@@ -107,38 +172,26 @@ export const INTAKE_SECTIONS: readonly IntakeSection[] = [
         label: "Race",
         type: "multi",
         required: true,
-        wide: true,
+        span: 12,
         hint: "Choose all that apply.",
         options: ["American Indian or Alaska Native", "Asian", "Black or African American", "Native Hawaiian or Other Pacific Islander", "White", "Client declined"],
         exclusive: ["Client declined"],
       },
-      { key: "ethnicity", label: "Ethnicity", type: "select", required: true, options: ["Hispanic/Latino", "Not Hispanic/Not Latino", "Client declined"] },
-      { key: "primaryLanguage", label: "Primary language", type: "text", required: true, placeholder: "e.g. English" },
-      { key: "secondLanguage", label: "Second language", type: "text" },
-      { key: "englishProficiency", label: "English proficiency", type: "select", required: true, options: ["Good", "Fair", "Poor"] },
-    ],
-  },
-  {
-    key: "status",
-    title: "Veteran & marital status",
-    sensitive: false,
-    fields: [
-      { key: "veteran", label: "Veteran", type: "yesno", required: true, options: YES_NO },
-      { key: "honorableDischarge", label: "Honorably discharged", type: "yesno", required: true, options: YES_NO, showIf: { key: "veteran", in: ["Yes"] } },
+      { key: "ethnicity", label: "Ethnicity", type: "select", required: true, span: 12, options: ["Hispanic/Latino", "Not Hispanic/Not Latino", "Client declined"] },
+      { key: "primaryLanguage", label: "Primary language", type: "language", required: true, span: 4 },
+      { key: "secondLanguage", label: "Second language", type: "language", span: 4 },
+      { key: "englishProficiency", label: "English proficiency", type: "select", required: true, span: 4, options: ["Good", "Fair", "Poor"] },
       {
         key: "maritalStatus",
         label: "Marital status",
         type: "select",
         required: true,
+        span: 12,
         options: ["Never married", "Now married", "Widowed", "Divorced", "Separated", "Common law / domestic partnership"],
       },
+      { key: "veteran", label: "Veteran", type: "yesno", required: true, options: YES_NO },
+      { key: "honorableDischarge", label: "Honorably discharged", type: "yesno", required: true, attach: true, options: YES_NO, showIf: { key: "veteran", in: ["Yes"] } },
     ],
-  },
-  {
-    key: "emergency",
-    title: "Emergency contact",
-    sensitive: false,
-    fields: [{ key: "emergencyContact", label: "Emergency contact", type: "contact", required: true, none: "No emergency contact", wide: true }],
   },
   {
     key: "daily",
@@ -152,7 +205,7 @@ export const INTAKE_SECTIONS: readonly IntakeSection[] = [
         type: "describe",
         required: true,
         none: "No help needed",
-        wide: true,
+        span: 12,
         placeholder: "What they need help with",
       },
     ],
@@ -169,31 +222,32 @@ export const INTAKE_SECTIONS: readonly IntakeSection[] = [
         required: true,
         none: "No SSN given",
         column: "ssn",
+        span: 6,
         hint: "Shown as its last four digits. The whole number is one more click, and each look is logged.",
       },
       { key: "usCitizen", label: "U.S. citizen", type: "yesno", required: true, options: YES_NO },
-      { key: "greenCard", label: "Has a green card", type: "yesno", required: true, options: YES_NO, showIf: { key: "usCitizen", in: ["No"] } },
+      { key: "greenCard", label: "Has a green card", type: "yesno", required: true, attach: true, options: YES_NO, showIf: { key: "usCitizen", in: ["No"] } },
     ],
   },
   {
     key: "homelessness",
-    title: "Homelessness & income",
+    title: "Housing & income",
     sensitive: true,
     fields: [
-      { key: "homelessSince", label: "When they became homeless", type: "text", required: true, placeholder: "e.g. March 2024" },
-      { key: "homelessReason", label: "Reason for homelessness", type: "textarea", required: true, wide: true },
+      { key: "homelessSince", label: "When they became homeless", type: "month", required: true, none: "Not sure", span: 6 },
+      { key: "homelessReason", label: "Reason for homelessness", type: "textarea", required: true, span: 12 },
       {
         key: "income",
         label: "Income",
         type: "multi",
         required: true,
-        wide: true,
+        span: 12,
         hint: "Choose all that apply.",
         options: ["SSI / SSD / Social Security", "Employment", "Public Assistance", "Other", "No income"],
         exclusive: ["No income"],
       },
-      { key: "incomeOther", label: "Other income", type: "text", required: true, showIf: { key: "income", in: ["Other"] } },
-      { key: "snap", label: "Receives SNAP", type: "yesno", required: true, options: YES_NO },
+      { key: "incomeOther", label: "Other income", type: "text", required: true, attach: true, showIf: { key: "income", in: ["Other"] } },
+      { key: "snap", label: "Receives SNAP (food stamps)", type: "yesno", required: true, options: YES_NO },
     ],
   },
   {
@@ -204,21 +258,24 @@ export const INTAKE_SECTIONS: readonly IntakeSection[] = [
       { key: "primaryCare", label: "Has a primary care provider", type: "yesno", required: true, options: YES_NO },
       { key: "mentalHealthProvider", label: "Has a mental health provider", type: "yesno", required: true, options: YES_NO },
       { key: "prescribedMedication", label: "Prescribed medication", type: "yesno", required: true, options: YES_NO },
-      { key: "medications", label: "Current medications", type: "medications", required: true, wide: true, showIf: { key: "prescribedMedication", in: ["Yes"] } },
-      { key: "sevenDaySupply", label: "Enough medication for the next 7 days", type: "yesno", required: true, options: YES_NO, showIf: { key: "prescribedMedication", in: ["Yes"] } },
-      { key: "physicalIllness", label: "Known physical illnesses", type: "describe", required: true, none: "Denies", wide: true, placeholder: "Describe" },
-      { key: "mentalIllness", label: "Known mental health illnesses", type: "describe", required: true, none: "Denies", wide: true, placeholder: "Describe" },
+      { key: "medications", label: "Current medications", type: "medications", required: true, attach: true, showIf: { key: "prescribedMedication", in: ["Yes"] } },
+      { key: "sevenDaySupply", label: "Enough medication for the next 7 days", type: "yesno", required: true, attach: true, options: YES_NO, showIf: { key: "prescribedMedication", in: ["Yes"] } },
+      { key: "physicalIllness", label: "Known physical illnesses", type: "describe", required: true, none: "Denies", span: 12, placeholder: "Describe" },
+      { key: "mentalIllness", label: "Known mental health illnesses", type: "describe", required: true, none: "Denies", span: 12, placeholder: "Describe" },
     ],
   },
 ];
 
-export const INTAKE_FIELDS: readonly (IntakeField & { sensitive: boolean })[] = INTAKE_SECTIONS.flatMap((s) => s.fields.map((f) => ({ ...f, sensitive: s.sensitive })));
+/** The intake's own questions: everything above but the roster's fields. */
+export const INTAKE_FIELDS: readonly (IntakeField & { sensitive: boolean })[] = INTAKE_SECTIONS.flatMap((s) =>
+  s.fields.filter((f) => !f.roster).map((f) => ({ ...f, sensitive: s.sensitive }))
+);
 const BY_KEY = new Map(INTAKE_FIELDS.map((f) => [f.key, f]));
 
 export const intakeField = (key: string) => BY_KEY.get(key);
 
-/** What the browser needs to draw the intake (GET /api/tenants/meta/intake-fields). */
-export const intakeFieldsView = () => ({ sections: INTAKE_SECTIONS });
+/** What the browser needs to draw the profile and the intake (GET /api/tenants/meta/intake-fields). */
+export const intakeFieldsView = () => ({ sections: INTAKE_SECTIONS, languages: COMMON_LANGUAGES });
 
 export const isShelter = (site: Pick<Site, "siteType"> | null | undefined) => site?.siteType === "shelter";
 
@@ -236,11 +293,17 @@ export class IntakeFieldError extends Error {
 }
 
 const DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
-const line = (max: number) => z.string().trim().max(max);
+const MONTH_RE = /^(\d{4})-(0[1-9]|1[0-2])$/;
+const today = () => new Date().toISOString().slice(0, 10);
+
+/** "english" → "English"; anything with a capital in it is left as typed. */
+const capitalized = (v: string) => (v === v.toLowerCase() ? v.replace(/(^|[\s(])(\p{L})/gu, (_m, a: string, b: string) => a + b.toUpperCase()) : v);
+
+const line = (max: number) => z.string().transform(oneLine).pipe(z.string().max(max));
 const contactSchema = z.object({
-  name: line(120).min(1, "add their name"),
-  relationship: line(80).min(1, "add how they're related"),
-  phone: line(40).min(1, "add a phone number"),
+  name: line(120).pipe(z.string().min(1, "add their name")),
+  relationship: line(80).pipe(z.string().min(1, "add how they're related")),
+  phone: z.string().max(40),
   address: line(300).optional(),
 });
 const medicationSchema = z.object({ name: line(120), dose: line(80).optional(), frequency: line(80).optional() });
@@ -255,18 +318,29 @@ export function parseIntakeValue(field: IntakeField, raw: unknown): IntakeValue 
   if (field.none && raw === field.none) return field.none;
   switch (field.type) {
     case "text":
+    case "language": {
+      if (typeof raw !== "string") throw bad("expected text.");
+      const v = oneLine(raw);
+      if (v.length > 300) throw bad("too long.");
+      return v ? (field.type === "language" ? capitalized(v) : v) : null;
+    }
     case "textarea":
     case "describe": {
       if (typeof raw !== "string") throw bad("expected text.");
       const v = raw.trim();
-      if (v.length > (field.type === "text" ? 300 : 4000)) throw bad("too long.");
+      if (v.length > 4000) throw bad("too long.");
       return v || null;
     }
     case "date": {
       if (typeof raw !== "string" || !DATE_RE.test(raw) || Number.isNaN(new Date(`${raw}T00:00:00Z`).getTime())) throw bad("expected a date.");
-      const year = Number(raw.slice(0, 4));
-      if (year < 1900 || raw > new Date().toISOString().slice(0, 10)) throw bad("that date is out of range.");
+      if (Number(raw.slice(0, 4)) < 1900 || raw > today()) throw bad("that date is out of range.");
       return raw;
+    }
+    case "month": {
+      const m = typeof raw === "string" ? MONTH_RE.exec(raw) : null;
+      if (!m) throw bad("choose a month and a year.");
+      if (Number(m[1]) < 1900 || raw > today().slice(0, 7)) throw bad("that month is out of range.");
+      return raw as string;
     }
     case "select":
     case "yesno": {
@@ -283,8 +357,13 @@ export function parseIntakeValue(field: IntakeField, raw: unknown): IntakeValue 
       return picked.length ? picked : null;
     }
     case "phone": {
-      const v = String(raw).trim();
-      if (v.length > 40 || !/^[\d\s()+.\-x]+$/i.test(v) || (v.match(/\d/g)?.length ?? 0) < 7) throw bad("that doesn't look like a phone number.");
+      const v = typeof raw === "string" ? normalizePhone(raw) : null;
+      if (!v) throw bad(PHONE_HINT);
+      return v;
+    }
+    case "email": {
+      const v = typeof raw === "string" ? normalizeEmail(raw) : null;
+      if (!v) throw bad(EMAIL_HINT);
       return v;
     }
     case "ssn": {
@@ -297,7 +376,9 @@ export function parseIntakeValue(field: IntakeField, raw: unknown): IntakeValue 
       const r = contactSchema.safeParse(raw);
       if (!r.success) throw bad(r.error.issues[0]?.message ?? "check the contact.");
       const c = r.data;
-      return { name: c.name, relationship: c.relationship, phone: c.phone, ...(c.address ? { address: c.address } : {}) };
+      const phone = normalizePhone(c.phone);
+      if (!phone) throw bad("enter their 10-digit phone number, like (212) 555-0100.");
+      return { name: c.name, relationship: c.relationship, phone, ...(c.address ? { address: c.address } : {}) };
     }
     case "medications": {
       const r = z.array(medicationSchema).max(30, "at most 30 medications").safeParse(raw);
@@ -310,6 +391,10 @@ export function parseIntakeValue(field: IntakeField, raw: unknown): IntakeValue 
         });
       return rows.length ? rows : null;
     }
+    case "cares":
+    case "flag":
+      // The roster's own fields: checked by routes/tenants.ts, never stored in the intake.
+      throw bad("is saved with the resident, not the intake.");
   }
 }
 
@@ -595,9 +680,9 @@ function conflict() {
 /** "date of birth, cell phone" — how an audit summary names the changed fields. */
 export function intakeWords(keys: string[]): string {
   return keys
-    .map((k) => (intakeField(k)?.label ?? k).toLowerCase().replace("u.s.", "U.S.").replace("(aka)", "(AKA)").replace("snap", "SNAP"))
+    .map((k) => (intakeField(k)?.label ?? k).toLowerCase().replace("u.s.", "U.S.").replace("snap", "SNAP"))
     .join(", ");
 }
 
 /** Audit actions for the intake. A resident's History shows them only with roster.intake. */
-export const INTAKE_AUDIT_ACTIONS = ["tenant.intake_updated"] as const;
+export const INTAKE_AUDIT_ACTIONS = ["tenant.intake_updated", "tenant.intake_exported"] as const;

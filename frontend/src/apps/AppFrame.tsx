@@ -372,7 +372,7 @@ export function AppFrame({
         return res.items.filter((t) => t.movedIn !== false).map((t) => ({
           id: t.id, siteId: t.siteId, name: t.displayName, firstName: t.firstName, lastName: t.lastName, preferredName: t.preferredName, unit: t.unit,
           moveInDate: t.moveInDate?.slice(0, 10) ?? null, lastActivityAt: t.lastActivityAt, needsAttention: t.needsAttention,
-          highAcuity: Boolean(t.highAcuity), caresId: t.caresId ?? null,
+          highAcuity: Boolean(t.highAcuity), caresId: t.caresId ?? null, bed: t.bed ?? null,
         }));
       },
       "roster.resident": async (id: string) => {
@@ -380,7 +380,7 @@ export function AppFrame({
         return {
           id: t.id, siteId: t.siteId, site: t.site ? { code: t.site.code, name: t.site.name } : null, name: t.displayName, firstName: t.firstName, lastName: t.lastName,
           preferredName: t.preferredName, unit: t.unit, status: t.status, moveInDate: t.moveInDate?.slice(0, 10) ?? null, moveOutDate: t.moveOutDate?.slice(0, 10) ?? null,
-          notes: t.notes, lastActivityAt: t.lastActivityAt, needsAttention: t.needsAttention, highAcuity: Boolean(t.highAcuity), caresId: t.caresId ?? null,
+          notes: t.notes, lastActivityAt: t.lastActivityAt, needsAttention: t.needsAttention, highAcuity: Boolean(t.highAcuity), caresId: t.caresId ?? null, bed: t.bed ?? null,
           activities: (t.activities ?? []).map((a) => ({ source: a.source, label: a.label, occurredAt: a.occurredAt, recordedBy: a.recordedBy })),
         };
       },
