@@ -103,6 +103,12 @@ export interface IntakeSection {
 
 const YES_NO = ["Yes", "No"] as const;
 
+export const NOT_STATED = "Prefer not to state";
+export const SEX_NOT_LISTED = "A sex not listed here";
+export const GENDER_NOT_LISTED = "A gender identity not listed here";
+const BIRTH_SEX = ["Female", "Male", "Intersex", SEX_NOT_LISTED, NOT_STATED] as const;
+const GENDER_IDENTITY = ["Woman", "Man", "Non-binary", "Genderqueer", GENDER_NOT_LISTED, NOT_STATED] as const;
+
 /** Offered as someone types a language (any other is fine too). */
 export const COMMON_LANGUAGES = [
   "English", "Spanish", "Haitian Creole", "French", "Russian", "Ukrainian", "Polish", "Yiddish", "Hebrew", "Arabic",
@@ -148,8 +154,27 @@ export const INTAKE_SECTIONS: readonly IntakeSection[] = [
       { key: "dateOfBirth", label: "Date of birth", type: "date", required: true, column: "dateOfBirth", span: 6 },
       { key: "pronouns", label: "Preferred pronouns", type: "select", required: true, span: 6, options: ["He/him", "She/her", "They/them", "Other"] },
       { key: "pronounsOther", label: "Their pronouns", type: "text", required: true, attach: true, showIf: { key: "pronouns", in: ["Other"] } },
-      { key: "genderIdentity", label: "Gender identity", type: "select", required: true, span: 6, options: ["Male", "Trans Male", "Gender Nonconforming", "Other"] },
-      { key: "genderIdentityOther", label: "Their gender identity", type: "text", required: true, attach: true, showIf: { key: "genderIdentity", in: ["Other"] } },
+      {
+        key: "birthSex",
+        label: "Birth sex",
+        type: "select",
+        required: true,
+        span: 12,
+        hint: "What sex were they assigned at birth?",
+        options: BIRTH_SEX,
+      },
+      { key: "birthSexOther", label: "Birth sex, in their words", type: "text", required: true, attach: true, showIf: { key: "birthSex", in: [SEX_NOT_LISTED] } },
+      {
+        key: "genderIdentity",
+        label: "Current gender identity",
+        type: "multi",
+        required: true,
+        span: 12,
+        hint: "What is their current gender identity? Choose all that apply.",
+        options: GENDER_IDENTITY,
+        exclusive: [NOT_STATED],
+      },
+      { key: "genderIdentityOther", label: "Gender identity, in their words", type: "text", required: true, attach: true, showIf: { key: "genderIdentity", in: [GENDER_NOT_LISTED] } },
     ],
   },
   {
@@ -455,9 +480,31 @@ function parseJson(text: string | null | undefined): IntakeValues {
 
 const ymd = (d: Date) => d.toISOString().slice(0, 10);
 
+/**
+ * Intakes recorded before the December 2026 change answered one gender question
+ * from the paper form's list (Male, Trans Male, Gender Nonconforming, Other).
+ * Read them as today's questions so nothing recorded is lost: Male → Man;
+ * Trans Male → Man, and Female at birth when that isn't answered; Gender
+ * Nonconforming → not listed, in their words; Other → not listed, with the words
+ * they gave. Saved this way the next time the section is saved.
+ */
+export function upgradeGender(v: IntakeValues): IntakeValues {
+  const g = v.genderIdentity;
+  if (typeof g !== "string") return v;
+  if (g === "Male" || g === "Trans Male") {
+    v.genderIdentity = ["Man"];
+    if (g === "Trans Male" && !v.birthSex) v.birthSex = "Female";
+  } else {
+    v.genderIdentity = [GENDER_NOT_LISTED];
+    if (g === "Gender Nonconforming") v.genderIdentityOther = "Gender nonconforming";
+    else if (g !== "Other" && !v.genderIdentityOther) v.genderIdentityOther = g;
+  }
+  return v;
+}
+
 /** The standard answers, with the date of birth. Never anything sensitive. */
 export function standardValues(p: TenantProfile | null): IntakeValues {
-  const v = parseJson(p?.intake);
+  const v = upgradeGender(parseJson(p?.intake));
   for (const k of Object.keys(v)) if (intakeField(k)?.sensitive !== false) delete v[k];
   if (p?.dateOfBirth) v.dateOfBirth = ymd(p.dateOfBirth);
   return v;
