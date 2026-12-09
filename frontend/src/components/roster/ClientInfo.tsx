@@ -1,6 +1,6 @@
 import { useMemo, useState } from "react";
 import { useQueryClient } from "@tanstack/react-query";
-import { ChevronDown, Eye, EyeOff, IdCard, Pencil, Plus, Trash2 } from "lucide-react";
+import { ChevronDown, Eye, EyeOff, IdCard, Lock, Pencil, Plus, Trash2 } from "lucide-react";
 import { Card } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Chip } from "@/components/ui/chip";
@@ -102,7 +102,8 @@ function SectionBlock(props: {
 }) {
   const { section, profile, editing } = props;
   const shown = section.fields.filter((f) => applies(f, profile.values));
-  const answered = shown.filter((f) => (f.type === "ssn" ? Boolean(profile.ssn) : !isEmpty(profile.values[f.key]))).length;
+  const counted = profile.ssnHidden ? shown.filter((f) => f.type !== "ssn") : shown;
+  const answered = counted.filter((f) => (f.type === "ssn" ? Boolean(profile.ssn) : !isEmpty(profile.values[f.key]))).length;
 
   return (
     <section>
@@ -111,7 +112,7 @@ function SectionBlock(props: {
           <ChevronDown className={cn("h-4 w-4 shrink-0 text-muted transition-transform", !props.open && "-rotate-90")} />
           <span className="font-heading text-body font-bold text-ink">{section.title}</span>
           <span className="text-micro text-muted">
-            {answered} of {shown.length}
+            {answered} of {counted.length}
           </span>
         </button>
         {props.canEdit && !editing && (
@@ -150,10 +151,19 @@ function SectionView({ section, tenant, profile, canSeeSsn }: { section: ClientS
 
 const Blank = () => <span className="text-muted">—</span>;
 
+/** A shelter resident's SSN is sensitive: only Admins, Site Managers and people an Admin allows see or change it. */
+const SensitiveHidden = () => (
+  <span className="inline-flex items-center gap-1.5 text-muted">
+    <Lock className="h-3.5 w-3.5 shrink-0" aria-hidden />
+    Sensitive. Only Admins, Site Managers and people an Admin allows can see it.
+  </span>
+);
+
 function FieldValue({ field, tenant, profile, canSeeSsn }: { field: ClientField; tenant: TenantDetail; profile: ClientProfile; canSeeSsn: boolean }) {
   const v = profile.values[field.key];
   switch (field.type) {
     case "ssn":
+      if (profile.ssnHidden) return <SensitiveHidden />;
       return profile.ssn ? <SsnValue tenantId={tenant.id} masked={profile.ssn.masked} canSeeSsn={canSeeSsn} /> : <Blank />;
     case "staff":
       return profile.caseLead ? (
@@ -280,7 +290,9 @@ function SectionEditor({ section, meta, tenant, profile, onEdit }: { section: Cl
       <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
         {fields.map((f) => (
           <Field key={f.key} label={f.label} hint={f.hint} className={cn((f.wide || f.type === "contacts" || f.type === "multi") && "sm:col-span-2")}>
-            {f.type === "ssn" ? (
+            {f.type === "ssn" && profile.ssnHidden ? (
+              <SensitiveHidden />
+            ) : f.type === "ssn" ? (
               <SsnInput current={profile.ssn?.masked ?? null} value={ssn} onChange={setSsn} cleared={clearSsn} onClear={setClearSsn} />
             ) : (
               <FieldInput field={f} value={draft[f.key]} onChange={(v) => set(f.key, v)} meta={meta} tenant={tenant} />

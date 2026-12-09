@@ -227,6 +227,8 @@ declare module "@lcs/sdk" {
     needsAttention: boolean;
     /** Flagged High Acuity on their roster page (the CSH High Acuity Pilot). */
     highAcuity: boolean;
+    /** Shelter residents: their DHS CARES number (digits), the client's ID on DHS forms. Null if none is on file. */
+    caresId: string | null;
   }
 
   /** One resident in full, with their recent activity (needs roster access, like their roster page). */
@@ -927,6 +929,8 @@ declare module "@lcs/server" {
     lastActivityAt: string | null;
     /** Flagged High Acuity on their roster page (the CSH High Acuity Pilot). */
     highAcuity: boolean;
+    /** Shelter residents: their DHS CARES number (digits), the client's ID on DHS forms. Null if none is on file. */
+    caresId: string | null;
   }
 
   /** ctx.roster.clientInfo(id): a resident's client information. */

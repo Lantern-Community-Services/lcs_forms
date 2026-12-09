@@ -87,6 +87,8 @@ export function serializeTenant(
     moveOutDate: t.moveOutDate,
     notes: t.notes,
     externalId: t.externalId,
+    /** Shelters: their DHS CARES number, the client's ID on every DHS form. */
+    caresId: t.caresId ?? null,
     highAcuity: Boolean(t.highAcuity),
     lastActivityAt: t.lastActivityAt,
     lastActivitySource: t.lastActivitySource,

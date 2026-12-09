@@ -81,7 +81,9 @@ function bypassApi(url) {
     // could offer a draft already filed elsewhere, and the device keeps its own copy anyway.
     /^\/api\/f\/[^/]+\/drafts(\/|$)/.test(p) ||
     // A resident's documents (an ID, a lease): never kept on the device.
-    /^\/api\/tenants\/[^/]+\/documents\//.test(p)
+    /^\/api\/tenants\/[^/]+\/documents\//.test(p) ||
+    // A shelter resident's sensitive intake answers and their SSN: never kept on the device.
+    /^\/api\/tenants\/[^/]+\/intake\/(sensitive|ssn)$/.test(p)
   );
 }
 

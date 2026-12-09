@@ -23,7 +23,7 @@ export const ROSTER_CAP = 5000;
 const LIST_COLUMNS = Prisma.raw(
   [
     "id", "siteId", "unit", "firstName", "lastName", "preferredName", "formerNames", "status",
-    "moveInDate", "moveOutDate", "externalId", "highAcuity", "lastActivityAt", "lastActivitySource",
+    "moveInDate", "moveOutDate", "externalId", "caresId", "highAcuity", "lastActivityAt", "lastActivitySource",
     "lastKeptAt", "attentionClockAt", "archivedAt", "archiveReason", "version",
     "unitId", "movedIn", "householdHeadId", "householdRelation", "awaySince", "awayReason",
     "createdAt", "updatedAt",
@@ -73,6 +73,8 @@ export async function loadRoster(
       // An old name finds them too (a JSON list of names, so LIKE inside it is enough).
       Prisma.sql`formerNames LIKE ${like} ESCAPE '\\'`,
       Prisma.sql`unit LIKE ${like} ESCAPE '\\'`,
+      // A shelter resident's CARES number.
+      Prisma.sql`caresId LIKE ${like} ESCAPE '\\'`,
     ];
     // With several sites in view, typing a site's name finds its residents.
     const siteMatches = sites.length > 1 ? sites.filter((s) => s.name.toLowerCase().includes(q.toLowerCase())) : [];
