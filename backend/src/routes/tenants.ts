@@ -16,6 +16,7 @@ import { caseLeadChoices, fieldWords, PROFILE_AUDIT_ACTIONS, profileView, savePr
 import { clockFrom, cutoff, displayName, HOLD_CLOCK, isOnHold, isSentToReview, publicTenant, REVIEW_CLOCK, serializeTenant } from "../services/roster.js";
 import { formerNamesAfter, nameHistory, parseFormerNames } from "../services/nameHistory.js";
 import { reviewsRoster } from "../services/permissions.js";
+import { residentActivity } from "../services/residentActivity.js";
 import { afterRestore, moveIn, releaseForRemoval, residencyOnFor } from "../services/residency.js";
 
 export const tenantsRouter = Router();
@@ -203,8 +204,9 @@ tenantsRouter.get(
     const t = await loadTenant(req, req.params.id);
     // Changes to client information are history only for people who may see it.
     const seesClientInfo = req.user?.permissions.includes("clients.view") ?? false;
-    const [activities, history, names] = await Promise.all([
-      prisma.tenantActivity.findMany({ where: { tenantId: t.id }, orderBy: { occurredAt: "desc" }, take: 25 }),
+    const [{ activities, formSummary }, history, names] = await Promise.all([
+      // Every form's entries about them, plus the activity log (services/residentActivity.ts).
+      residentActivity(t),
       prisma.auditEvent.findMany({
         where: { tenantId: t.id, ...(seesClientInfo ? {} : { action: { notIn: [...PROFILE_AUDIT_ACTIONS] } }) },
         orderBy: { createdAt: "desc" },
@@ -216,6 +218,7 @@ tenantsRouter.get(
     res.json({
       ...serializeTenant(t, await attentionHours()),
       activities,
+      formSummary,
       history: history.map((h) => auditView(h, req.user?.permissions.includes("audit.view") ?? false)),
       nameHistory: names,
     });

@@ -175,6 +175,20 @@ export interface TenantActivity {
   externalRef: string | null;
   occurredAt: string;
   recordedBy: string | null;
+  /** An entry on this site (any form that names them): which one, and its form. */
+  entryId?: string;
+  formSlug?: string;
+  formKind?: string;
+}
+
+/** One form's entries about a resident: how many, and the latest. */
+export interface ResidentFormSummary {
+  formId: string;
+  title: string;
+  slug: string;
+  kind: string;
+  count: number;
+  lastAt: string;
 }
 
 export interface AuditEvent {
@@ -195,6 +209,8 @@ export interface AuditEvent {
 
 export interface TenantDetail extends Tenant {
   activities: TenantActivity[];
+  /** Every form with entries about them, latest first. */
+  formSummary?: ResidentFormSummary[];
   history: AuditEvent[];
   /** Every rename, newest first, from the whole audit log (History stops at 40 events). */
   nameHistory?: { at: string; by: string; from: string; to: string }[];
