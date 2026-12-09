@@ -1556,7 +1556,9 @@ model Notification {
   /// The form it came from, for per-form preferences. Not a relation: the
   /// notification outlives a deleted form.
   formId      String?   @db.NVarChar(64)
-  /// In the bell and the list. False when they only wanted it by email.
+  /// In the bell and the list. False when they only wanted it by email, and
+  /// once they delete or clear it: the row stays (without body or emailDetail)
+  /// so its email's link still opens the page.
   inApp       Boolean   @default(true)
   /// Needs attention now (an incident, an approval that can't wait): always
   /// in the app, emailed at once rather than in a daily summary, and shown
