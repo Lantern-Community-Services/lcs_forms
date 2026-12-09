@@ -25,7 +25,7 @@ import { rosterApi, useRosterMutation, useSites, useTenant } from "@/lib/queries
 import { useAuth, useCaseManagement } from "@/lib/auth";
 import { ApiError } from "@/lib/api";
 import { cn, errorMessage, formatDate, formatDateInput, formatDateTime, quietFor, relativeTime, tintFor } from "@/lib/utils";
-import type { Tenant } from "@/lib/types";
+import type { Tenant, TenantDetail } from "@/lib/types";
 
 type FormState = { unit: string; firstName: string; lastName: string; preferredName: string; moveInDate: string; notes: string; externalId: string; highAcuity: boolean };
 const toForm = (t: Tenant): FormState => ({
@@ -284,25 +284,7 @@ export function TenantDetailPage() {
         )}
 
         <div className="grid items-start gap-4 md:grid-cols-2">
-          <Card className="page-list-item-enter p-5" style={{ animationDelay: "70ms" }}>
-            <p className="kicker mb-3 flex items-center gap-1.5"><ClipboardList className="h-3.5 w-3.5" /> Form activity</p>
-            {t.activities.length === 0 ? (
-              <EmptyState title="No form activity yet" hint="When a form names this person, it shows here and resets the review clock." />
-            ) : (
-              <ul className="space-y-3">
-                {t.activities.map((a) => (
-                  <li key={a.id} className="text-label">
-                    <p className="font-semibold text-ink">{a.label ?? a.source}</p>
-                    <p className="text-micro text-muted">
-                      {formatDateTime(a.occurredAt)}
-                      {a.externalRef ? ` · ref ${a.externalRef}` : ""}
-                      {a.recordedBy ? ` · ${a.recordedBy}` : ""}
-                    </p>
-                  </li>
-                ))}
-              </ul>
-            )}
-          </Card>
+          <FormActivityCard tenant={t} />
           {(t.nameHistory?.length ?? 0) > 0 && (
             <Card className="page-list-item-enter p-5" style={{ animationDelay: "90ms" }}>
               <p className="kicker mb-3 flex items-center gap-1.5"><UserPen className="h-3.5 w-3.5" /> Previous names</p>
@@ -345,6 +327,61 @@ export function TenantDetailPage() {
         }}
       />
     </div>
+  );
+}
+
+/** How many of the newest show before "Show all". */
+const ACTIVITY_SHOWN = 8;
+
+/**
+ * Every form that names this person: one chip per form (how many entries, the
+ * latest on hover), then the newest entries from all of them, with old-site
+ * (Gravity Forms) submissions and check-ins from the activity log mixed in.
+ */
+function FormActivityCard({ tenant: t }: { tenant: TenantDetail }) {
+  const [all, setAll] = useState(false);
+  const summary = t.formSummary ?? [];
+  const shown = all ? t.activities : t.activities.slice(0, ACTIVITY_SHOWN);
+  return (
+    <Card className="page-list-item-enter p-5" style={{ animationDelay: "70ms" }}>
+      <p className="kicker mb-3 flex items-center gap-1.5"><ClipboardList className="h-3.5 w-3.5" /> Form activity</p>
+      {t.activities.length === 0 && summary.length === 0 ? (
+        <EmptyState title="No form activity yet" hint="When a form names this person, it shows here and resets the review clock." />
+      ) : (
+        <>
+          {summary.length > 0 && (
+            <ul className="mb-4 flex flex-wrap gap-1.5" aria-label="Forms about this person">
+              {summary.map((f) => (
+                <li
+                  key={f.formId}
+                  className="rounded-pill bg-subtle px-2.5 py-1 text-micro"
+                  title={`${f.count} ${f.count === 1 ? "entry" : "entries"}, latest ${formatDateTime(f.lastAt)}`}
+                >
+                  <span className="font-bold text-ink">{f.title}</span> <span className="text-muted">{f.count}</span>
+                </li>
+              ))}
+            </ul>
+          )}
+          <ul className="space-y-3">
+            {shown.map((a) => (
+              <li key={a.id} className="text-label">
+                <p className="font-semibold text-ink">{a.label ?? a.source}</p>
+                <p className="text-micro text-muted">
+                  {formatDateTime(a.occurredAt)}
+                  {a.recordedBy ? ` · ${a.recordedBy}` : ""}
+                  {a.source === "gravity_forms" ? " · old site" : ""}
+                </p>
+              </li>
+            ))}
+          </ul>
+          {t.activities.length > ACTIVITY_SHOWN && (
+            <Button variant="ghost" size="sm" className="mt-3 -ml-3" onClick={() => setAll((v) => !v)}>
+              {all ? "Show fewer" : `Show all ${t.activities.length}`}
+            </Button>
+          )}
+        </>
+      )}
+    </Card>
   );
 }
 
