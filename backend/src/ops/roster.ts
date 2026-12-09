@@ -30,6 +30,7 @@ const residentFields = {
   notes: z.string().max(2000).nullable().optional(),
   externalId: z.string().max(80).nullable().optional().describe("The resident's id in the property-management system"),
   highAcuity: z.boolean().optional().describe("Elevated needs: more frequent check-ins, closer case management"),
+  caresId: z.string().max(40).nullable().optional().describe("Shelter residents: their DHS CARES number (digits). Required when adding someone at a shelter; no two active residents share one"),
 };
 
 /** Applicants' details; routes/applicants.ts checks them again. */
@@ -148,11 +149,16 @@ export const rosterOps = [
 
   defineOp({
     name: "add_resident",
-    description: "Add a resident to a site's roster.",
+    description:
+      "Add a resident to a site's roster. At a shelter they need caresId, lastName and the whole intake (intake: { question key: answer }; the questions are GET /api/tenants/meta/intake-fields, the shelters' paper Intake Form).",
     scope: "roster:write",
     as: "creator",
     http: { method: "POST", path: "/residents" },
-    shape: { site: z.string().describe("Site code or id"), ...residentFields },
+    shape: {
+      site: z.string().describe("Site code or id"),
+      ...residentFields,
+      intake: z.record(z.unknown()).optional().describe("Shelters only: the intake answers, keyed by question (services/shelterIntake.ts)"),
+    },
     run: (ctx, a) => ctx.route(tenantsRouter, { method: "POST", path: "/", body: a }),
   }),
 

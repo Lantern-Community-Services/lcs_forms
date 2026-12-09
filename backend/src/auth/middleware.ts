@@ -65,7 +65,7 @@ declare global {
  */
 interface PersonRow {
   id: string; name: string; email: string; status: string; roleKey: string; title: string | null;
-  calendarEditor: boolean; rosterEditor: boolean; clientInfoAccess: boolean; globalAdmin: boolean; viewAsEnabled: boolean;
+  calendarEditor: boolean; rosterEditor: boolean; clientInfoAccess: boolean; sensitiveInfoAccess: boolean; globalAdmin: boolean; viewAsEnabled: boolean;
   sites: string | null;
   groupOverrides: string | null;
 }
@@ -78,7 +78,7 @@ interface PersonRow {
 async function loadPerson(id: string) {
   const rows = await prisma.$queryRaw<PersonRow[]>`
     SELECT u.[id], u.[name], u.[email], u.[status], u.[roleKey], u.[title],
-      u.[calendarEditor], u.[rosterEditor], u.[clientInfoAccess], u.[globalAdmin], u.[viewAsEnabled],
+      u.[calendarEditor], u.[rosterEditor], u.[clientInfoAccess], u.[sensitiveInfoAccess], u.[globalAdmin], u.[viewAsEnabled],
       (SELECT s.[siteId] FROM [dbo].[UserSite] s WHERE s.[userId] = u.[id] AND s.[approved] = 1 FOR JSON PATH) AS [sites],
       (SELECT g.[groupId], g.[include] FROM [dbo].[StaffGroupMember] g WHERE g.[userId] = u.[id] FOR JSON PATH) AS [groupOverrides]
     FROM [dbo].[User] u WHERE u.[id] = ${id}`;
@@ -88,7 +88,7 @@ async function loadPerson(id: string) {
   const groupOverrides = (r.groupOverrides ? JSON.parse(r.groupOverrides) : []) as { groupId: string; include: boolean | number }[];
   return {
     ...r,
-    calendarEditor: Boolean(r.calendarEditor), rosterEditor: Boolean(r.rosterEditor), clientInfoAccess: Boolean(r.clientInfoAccess),
+    calendarEditor: Boolean(r.calendarEditor), rosterEditor: Boolean(r.rosterEditor), clientInfoAccess: Boolean(r.clientInfoAccess), sensitiveInfoAccess: Boolean(r.sensitiveInfoAccess),
     globalAdmin: Boolean(r.globalAdmin), viewAsEnabled: Boolean(r.viewAsEnabled),
     sites,
     groupOverrides: groupOverrides.map((g) => ({ groupId: g.groupId, include: Boolean(g.include) })),

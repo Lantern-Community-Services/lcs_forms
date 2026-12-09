@@ -66,6 +66,8 @@ const EMPTY_STATE: Record<Tab, string> = {
 
 /** Roles whose own permissions already include roster management: the switch would add nothing. */
 const MANAGES_ROSTER = ["admin", "site_manager"];
+/** Roles that see sensitive client information anyway (Admins, Site Managers), or never can (Arete Staff): no switch for them. */
+const NO_SENSITIVE_SWITCH = ["admin", "site_manager", "arete_staff"];
 
 /** A pending account's name is its email until the first sign-in brings the real one. */
 const hasName = (u: { name: string; email: string }) => u.name.trim().toLowerCase() !== u.email.toLowerCase();
@@ -93,6 +95,8 @@ type Draft = {
   rosterEditor: boolean;
   /** "Client information": sees and changes residents' client information. Only an Admin changes it. */
   clientInfoAccess: boolean;
+  /** "Can see sensitive client information": shelter residents' SSN, citizenship, income, health. Only an Admin changes it. */
+  sensitiveInfoAccess: boolean;
   /** A pending account (never signed in) this viewer may delete. */
   canDelete: boolean;
   /**
@@ -195,11 +199,13 @@ export function AdminPeople() {
       const roster = draft.canEditRole && !draft.isSelf ? { rosterEditor: draft.rosterEditor } : {};
       // Client information: an Admin's switch, for an existing account that isn't an Admin.
       const client = everyone && draft.id && draft.roleKey !== "admin" ? { clientInfoAccess: draft.clientInfoAccess } : {};
+      // Sensitive client information: an Admin's switch, for a role that doesn't have it already (and never Arete Staff).
+      const sensitive = everyone && draft.id && !NO_SENSITIVE_SWITCH.includes(draft.roleKey) ? { sensitiveInfoAccess: draft.sensitiveInfoAccess } : {};
       // View as: a Super Admin's to give an Admin. Leaving Admin drops it on the server.
       const viewAs = managesAdmins && !draft.superAdmin && !draft.isSelf && draft.roleKey === "admin" ? { viewAsEnabled: draft.viewAsEnabled } : {};
       // Job title: an Admin's to set (it decides staff groups); the server refuses it from anyone else.
       const title = everyone ? { title: draft.title?.trim() || null } : {};
-      if (draft.id) await api.patch(`/users/${draft.id}`, { roleKey: draft.roleKey, status: draft.status, siteIds: draft.siteIds, ...(draft.canEditRole && !draft.superAdmin ? title : {}), ...calendar, ...roster, ...client, ...viewAs });
+      if (draft.id) await api.patch(`/users/${draft.id}`, { roleKey: draft.roleKey, status: draft.status, siteIds: draft.siteIds, ...(draft.canEditRole && !draft.superAdmin ? title : {}), ...calendar, ...roster, ...client, ...sensitive, ...viewAs });
       else await api.post("/users", { email: draft.email.trim(), roleKey: draft.roleKey, siteIds: draft.siteIds, ...title, ...calendar });
       toast(draft.id ? "Saved." : `Added ${draft.email.trim()}. Their name and title fill in when they first sign in.`);
       // A new account lands in Pending; show it there.
@@ -249,6 +255,7 @@ export function AdminPeople() {
       calendarEditor: Boolean(u.calendarEditor),
       rosterEditor: Boolean(u.rosterEditor),
       clientInfoAccess: Boolean(u.clientInfoAccess),
+      sensitiveInfoAccess: Boolean(u.sensitiveInfoAccess),
       viewAsEnabled: Boolean(u.viewAsEnabled),
       canDelete: u.canDelete,
       superAdmin: Boolean(u.globalAdmin),
@@ -272,7 +279,7 @@ export function AdminPeople() {
           ? "Add someone by work email ahead of time and they sign straight in. Anyone else who signs in can request access; let them in from Requests, with their role and sites."
           : "People at your sites. New people are let in by an Admin; you can change what the people at your sites can do."}
         actions={
-          <Button onClick={() => setDraft({ name: "", email: "", roleKey: "site_staff", status: "invited", hasSignedIn: false, siteIds: [], otherSites: 0, canEditRole: true, calendarEditor: false, rosterEditor: false, clientInfoAccess: false, viewAsEnabled: false, canDelete: false, superAdmin: false, isSelf: false })}>
+          <Button onClick={() => setDraft({ name: "", email: "", roleKey: "site_staff", status: "invited", hasSignedIn: false, siteIds: [], otherSites: 0, canEditRole: true, calendarEditor: false, rosterEditor: false, clientInfoAccess: false, sensitiveInfoAccess: false, viewAsEnabled: false, canDelete: false, superAdmin: false, isSelf: false })}>
             <UserPlus className="h-4 w-4" /> Add person
           </Button>
         }
@@ -322,6 +329,7 @@ export function AdminPeople() {
                     {u.calendarEditor && u.roleKey !== "admin" && <Tag tone="accent" title="Can edit the calendar">Calendar</Tag>}
                     {u.rosterEditor && !MANAGES_ROSTER.includes(u.roleKey) && <Tag tone="accent" title="Can manage the roster">Roster</Tag>}
                     {u.clientInfoAccess && u.roleKey !== "admin" && <Tag tone="accent" title="Can see and edit client information">Client info</Tag>}
+                    {u.sensitiveInfoAccess && !NO_SENSITIVE_SWITCH.includes(u.roleKey) && <Tag tone="accent" title="Can see sensitive client information">Sensitive info</Tag>}
                     {u.viewAsEnabled && u.roleKey === "admin" && !u.globalAdmin && <Tag tone="accent" title="Can view the site as others">View as</Tag>}
                     <span className="hidden text-label text-ink sm:block">{u.role.name}</span>
                     {/* Only Deactivated mixes statuses (denied and deactivated); the other tabs say it already. */}
@@ -434,7 +442,7 @@ export function AdminPeople() {
                   <span>
                     <span className="block text-body font-semibold text-ink">Can see client information</span>
                     <span className="block text-micro text-muted">
-                      See and edit residents' client information at their sites: date of birth, demographics, program and funding, referral, household. The SSN shows as its last four digits. Admins always can.
+                      See and edit residents' client information at their sites: date of birth, demographics, program and funding, referral, household. The SSN shows as its last four digits (at shelters, only for people who can see sensitive client information). Admins always can.
                       {!clientInfoOn && " Case management is turned off in Admin → Settings, so this does nothing until it's on."}
                     </span>
                   </span>
@@ -443,6 +451,20 @@ export function AdminPeople() {
               )}
               {!everyone && draft.clientInfoAccess && draft.roleKey !== "admin" && (
                 <p className="rounded-input bg-subtle px-3 py-2 text-label text-muted">Can see client information at their sites. Only an Admin can change that.</p>
+              )}
+              {everyone && draft.id && !draft.superAdmin && !NO_SENSITIVE_SWITCH.includes(draft.roleKey) && (
+                <label className="flex cursor-pointer items-start justify-between gap-3 rounded-input border border-hairline px-3 py-2.5">
+                  <span>
+                    <span className="block text-body font-semibold text-ink">Can see sensitive client information</span>
+                    <span className="block text-micro text-muted">
+                      Shelter residents' Social Security Number (last four digits; the whole number on request, and each look is logged), citizenship, homelessness history, income and health, at their sites. Admins and Site Managers always can; Arete Staff never.
+                    </span>
+                  </span>
+                  <Switch checked={draft.sensitiveInfoAccess} onCheckedChange={(sensitiveInfoAccess) => setDraft({ ...draft, sensitiveInfoAccess })} className="mt-0.5" />
+                </label>
+              )}
+              {!everyone && draft.sensitiveInfoAccess && !NO_SENSITIVE_SWITCH.includes(draft.roleKey) && (
+                <p className="rounded-input bg-subtle px-3 py-2 text-label text-muted">Can see sensitive client information at their sites. Only an Admin can change that.</p>
               )}
               {managesAdmins && draft.id && !draft.superAdmin && !draft.isSelf && draft.roleKey === "admin" && (
                 <label className="flex cursor-pointer items-start justify-between gap-3 rounded-input border border-hairline px-3 py-2.5">

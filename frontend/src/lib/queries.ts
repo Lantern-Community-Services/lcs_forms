@@ -10,6 +10,9 @@ import type {
   ManagedUser, RoleSummary, Settings, Site, Tenant, TenantDetail, WebhookRow,
   ClientFieldsMeta,
   ClientProfileResponse,
+  IntakeSection,
+  ShelterIntakeResponse,
+  ShelterIntakeSensitive,
 } from "./types";
 
 /**
@@ -126,6 +129,34 @@ export function useCaseLeadChoices(id: string, enabled: boolean) {
     staleTime: 5 * 60_000,
   });
 }
+
+/** A shelter resident's intake: the standard sections (enabled false anywhere else). */
+export function useShelterIntake(id: string | undefined, enabled: boolean) {
+  return useQuery({
+    queryKey: ["roster", "intake", id ?? ""],
+    queryFn: () => api.get<ShelterIntakeResponse>(`/tenants/${id}/intake`),
+    enabled: Boolean(id) && enabled && !isSample(id ?? ""),
+  });
+}
+
+/** The sensitive sections. Kept in memory only while the page shows them: never stored on the device. */
+export function useShelterIntakeSensitive(id: string | undefined, enabled: boolean) {
+  return useQuery({
+    queryKey: ["roster", "intake", id ?? "", "sensitive"],
+    queryFn: () => api.get<ShelterIntakeSensitive>(`/tenants/${id}/intake/sensitive`),
+    enabled: Boolean(id) && enabled && !isSample(id ?? ""),
+    gcTime: 0,
+  });
+}
+
+export function useIntakeFields(enabled = true) {
+  return useQuery({ queryKey: ["meta", "intake-fields"], queryFn: () => api.get<{ sections: IntakeSection[] }>("/tenants/meta/intake-fields"), enabled, staleTime: Infinity });
+}
+
+export const intakeApi = {
+  update: (id: string, body: { version: number; changes: Record<string, unknown> }) => api.patch<ShelterIntakeResponse>(`/tenants/${id}/intake`, body),
+  revealSsn: (id: string) => api.post<{ ssn: string }>(`/tenants/${id}/intake/ssn`),
+};
 
 export const clientApi = {
   update: (id: string, body: { version: number; changes: Record<string, unknown> }) => api.patch<ClientProfileResponse>(`/tenants/${id}/profile`, body),
