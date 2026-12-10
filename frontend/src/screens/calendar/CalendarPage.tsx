@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { Link, useSearchParams } from "react-router-dom";
 import { useQueryClient } from "@tanstack/react-query";
 import { CalendarDays, ChevronLeft, ChevronRight, DoorOpen, Filter, Mail, Plus, Tags } from "lucide-react";
@@ -28,6 +28,7 @@ import { EventEditor, type EditorTarget } from "./EventEditor";
 import { CategoriesDialog } from "./CategoriesDialog";
 import { RoomsDialog } from "./RoomsDialog";
 import { OutlookDialog } from "./OutlookDialog";
+import { ConfirmMicrosoftDialog, type ConfirmReason } from "./ConfirmMicrosoftDialog";
 import { useTour } from "@/lib/tour/TourProvider";
 import { PageHelp } from "@/components/PageHelp";
 
@@ -119,6 +120,39 @@ export function CalendarPage() {
   // Not in the middle of the welcome tour.
   const touring = Boolean(useTour().active);
   const offerOutlook = Boolean(outlook && !outlook.answered && !notNow && !touring);
+  // They asked for events added quietly, and the app can't reach their Outlook (they signed out on a
+  // device, or Microsoft wants them to sign in again): nothing new arrives until it's back. Not one to
+  // put off: it stays until they've confirmed their Microsoft account.
+  const needsReconnect = Boolean(
+    outlook?.enabled && outlook.answered && !outlook.canWriteMine && outlook.canReconnect &&
+      (outlook.everySite || outlook.siteIds.length > 0) && (!outlook.emailTeams || !outlook.emailOther) &&
+      !touring && !offerOutlook
+  );
+  // Confirming their Microsoft account (its own popup, not to be skipped): after each save of "Add to
+  // my Outlook", from the banner, and again when they come back from Microsoft without it confirmed.
+  const [confirmFor, setConfirmFor] = useState<ConfirmReason | null>(null);
+  // Back from Microsoft (lib/auth reconnectOutlook): say how it went, then take it off the address.
+  const reconnected = params.get("outlook");
+  // Said once, though the effect can run twice before the address changes (React's development mode does that).
+  const toldReconnect = useRef<string | null>(null);
+  useEffect(() => {
+    if (!reconnected || toldReconnect.current === reconnected) return;
+    toldReconnect.current = reconnected;
+    if (reconnected === "reconnected") {
+      toast("Your Outlook is connected. Changes reach it in a few minutes.", "success");
+      void qc.invalidateQueries({ queryKey: ["calendar", "outlook"] });
+    } else if (reconnected === "off") toast("Sending to Outlook isn't switched on for this site.", "info");
+    // Not confirmed (backed out, or someone else's account): the popup again, saying so.
+    else setConfirmFor(reconnected === "other-account" ? "other-account" : "failed");
+    setParams(
+      (prev) => {
+        const next = new URLSearchParams(prev);
+        next.delete("outlook");
+        return next;
+      },
+      { replace: true }
+    );
+  }, [reconnected]); // eslint-disable-line react-hooks/exhaustive-deps
   const outlookButton = (
     <Button data-tour="calendar-outlook" variant="secondary" size={phone ? "icon" : "md"} onClick={() => setShowOutlook(true)} aria-label="Add to my Outlook" title="Add to my Outlook" className={phone ? "h-9 w-9 touch:h-11 touch:w-11" : undefined}>
       <Mail className="h-4 w-4" />
@@ -360,6 +394,14 @@ export function CalendarPage() {
         </div>
       )}
 
+      {needsReconnect && (
+        <div className="mx-3 mb-2 flex flex-none flex-wrap items-center gap-x-3 gap-y-2 rounded-panel bg-status-amberBg px-3.5 py-2 text-label text-status-amberText md:mx-7">
+          <Mail className="h-4 w-4 shrink-0" aria-hidden />
+          <span className="min-w-0 flex-1">Your Outlook calendar isn't being updated: confirm your Microsoft account to fix it. You stay signed in.</span>
+          <Button size="sm" variant="secondary" onClick={() => setConfirmFor("missing")}>Confirm account</Button>
+        </div>
+      )}
+
       {/* The calendar itself: one glass card that fills the rest of the screen. */}
       <div className="relative mx-2 mb-2 min-h-0 flex-1 overflow-hidden rounded-card border border-hairline bg-surface shadow-card md:mx-7 md:mb-5">{content}</div>
 
@@ -376,7 +418,8 @@ export function CalendarPage() {
         }}
       />
       <EventEditor target={editor} onClose={() => setEditor(null)} />
-      <OutlookDialog open={showOutlook} onClose={() => setShowOutlook(false)} />
+      <OutlookDialog open={showOutlook} onClose={() => setShowOutlook(false)} onSaved={(removing) => setConfirmFor(removing ? "removing" : "saved")} />
+      <ConfirmMicrosoftDialog reason={confirmFor} email={outlook?.email ?? ""} />
       {manage && <CategoriesDialog open={showCategories} onClose={() => setShowCategories(false)} />}
       {manage && <RoomsDialog open={showRooms} onClose={() => setShowRooms(false)} />}
       {requestForm && <RequestPrompt slot={requestFor} formUrl={requestForm.url} onClose={() => setRequestFor(null)} />}

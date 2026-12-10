@@ -5,7 +5,7 @@ import { env } from "../env.js";
 import { asyncHandler, badRequest, forbidden, notFound } from "../http.js";
 import { SWEEP_DELAY_MS, lastCalendarLock, lockMailboxCalendars, mailboxesConfigured, markUpcomingDirty, meetingProvidersFor, noteCalendarChange, outlookConfigured, runQueue } from "../services/outlookSync.js";
 import { availabilityQuery, listRooms, roomAvailability, roomBody } from "../services/calendarRooms.js";
-import { withGraphToken } from "../services/graphTokens.js";
+import { graphTokensEnabled, withGraphToken } from "../services/graphTokens.js";
 import { requireAuth, requirePermission } from "../auth/middleware.js";
 import { actorOf, audit } from "../services/audit.js";
 import { isDay } from "../calendar/recurrence.js";
@@ -281,6 +281,12 @@ calendarRouter.get(
        * events come as invites, whatever they picked.
        */
       canWriteMine: (await withGraphToken([req.user!.userId])).has(req.user!.userId),
+      /**
+       * Whether they can give the app their Microsoft sign-in back from here, without signing out
+       * (GET /api/auth/microsoft/reconnect): this server keeps sign-ins for Outlook, and it's them
+       * signed in, not someone viewing the site as them.
+       */
+      canReconnect: graphTokensEnabled() && !req.user!.viewAs,
       email: me?.email ?? "",
       answered: Boolean(me?.calendarSyncSetAt),
       everySite: Boolean(me?.calendarSyncEverySite),

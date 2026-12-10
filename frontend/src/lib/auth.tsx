@@ -69,6 +69,19 @@ export function signInWithMicrosoft(returnTo?: string, opts: SignInOptions = {})
   window.location.href = `${API_BASE}/auth/microsoft?${params}`;
 }
 
+/**
+ * Give Lantern Forms back this person's Microsoft sign-in for their own Outlook, staying signed in
+ * here (GET /api/auth/microsoft/reconnect). A browser already signed in to Microsoft comes straight
+ * back with no screen; otherwise Microsoft asks. It lands back on this page with `?outlook=` saying
+ * how it went (the calendar reads it).
+ */
+export function reconnectOutlook() {
+  const here = new URL(window.location.href);
+  here.searchParams.delete("outlook");
+  const params = new URLSearchParams({ returnTo: `${here.pathname}${here.search}` });
+  window.location.assign(`${API_BASE}/auth/microsoft/reconnect?${params}`);
+}
+
 export function AuthProvider({ children }: { children: ReactNode }) {
   const [user, setUser] = useState<User | null>(null);
   const [loading, setLoading] = useState(true);

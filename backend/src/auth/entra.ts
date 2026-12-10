@@ -53,6 +53,16 @@ interface OidcTransaction {
    * anything that does not know about the box behaves as it always did.
    */
   stay?: boolean;
+  /**
+   * Set when someone already signed in is only giving the app their Microsoft sign-in back, for
+   * their own Outlook ("Reconnect" in the calendar's Outlook popup, routes/auth.ts): the id of the
+   * account it's for. The callback then keeps the token for that account alone, and touches neither
+   * the session nor the profile. `hint`: their email, for Microsoft's login_hint. `quiet`: asked
+   * with prompt=none, so Microsoft answers without a screen when their browser is signed in to it.
+   */
+  reconnect?: string;
+  hint?: string;
+  quiet?: boolean;
 }
 
 let client: ConfidentialClientApplication | null = null;
@@ -135,7 +145,11 @@ export function accountSelectionParams(
 
 export async function beginSignIn(
   returnTo: string,
-  { selectAccount = false, stay = true }: { selectAccount?: boolean; stay?: boolean } = {}
+  {
+    selectAccount = false,
+    stay = true,
+    reconnect,
+  }: { selectAccount?: boolean; stay?: boolean; reconnect?: { userId: string; email: string; quiet: boolean } } = {}
 ): Promise<{ authUrl: string; tx: string }> {
   const { verifier, challenge } = await cryptoProvider.generatePkceCodes();
   const state = crypto.randomBytes(16).toString("hex");
@@ -146,13 +160,33 @@ export async function beginSignIn(
     codeChallenge: challenge,
     codeChallengeMethod: "S256",
     state,
-    ...accountSelectionParams(selectAccount, env.ssoAllowedDomains),
+    // A reconnect is for one known account: Microsoft is told which (so a browser signed in to
+    // several goes straight to it), and asked first without a screen at all.
+    ...(reconnect
+      ? { loginHint: reconnect.email, ...(reconnect.quiet ? { prompt: "none" } : {}) }
+      : accountSelectionParams(selectAccount, env.ssoAllowedDomains)),
   });
 
-  const tx = jwt.sign({ state, verifier, returnTo, stay } satisfies OidcTransaction, env.jwtSecret, {
-    expiresIn: TX_TTL_SECONDS,
-  });
+  const t: OidcTransaction = reconnect
+    ? { state, verifier, returnTo, reconnect: reconnect.userId, hint: reconnect.email, quiet: reconnect.quiet }
+    : { state, verifier, returnTo, stay };
+  const tx = jwt.sign(t, env.jwtSecret, { expiresIn: TX_TTL_SECONDS });
   return { authUrl, tx };
+}
+
+/**
+ * The transaction a callback carries, when it's signed and in date: how the callback knows,
+ * when Microsoft comes back with an error rather than a code, that it was a reconnect (and
+ * so the person is still signed in, and goes back where they were rather than to /signin).
+ */
+export function readTransaction(txCookie: string | undefined): Pick<OidcTransaction, "returnTo" | "reconnect" | "hint" | "quiet"> | null {
+  if (!txCookie) return null;
+  try {
+    const tx = jwt.verify(txCookie, env.jwtSecret) as OidcTransaction;
+    return { returnTo: safeReturnTo(tx.returnTo), reconnect: tx.reconnect, hint: tx.hint, quiet: tx.quiet };
+  } catch {
+    return null;
+  }
 }
 
 export interface EntraIdentity {
@@ -206,7 +240,14 @@ export async function completeSignIn(
   code: string,
   state: string,
   txCookie: string | undefined
-): Promise<{ identity: EntraIdentity; returnTo: string; stay: boolean; graph: { refreshToken: string; scopes: string[] } | null }> {
+): Promise<{
+  identity: EntraIdentity;
+  returnTo: string;
+  stay: boolean;
+  graph: { refreshToken: string; scopes: string[] } | null;
+  /** A reconnect (see OidcTransaction): the account it's for. */
+  reconnect: string | null;
+}> {
   if (!txCookie) throw new Error("Sign-in session expired. Please try again.");
 
   let tx: OidcTransaction;
@@ -264,6 +305,7 @@ export async function completeSignIn(
     // Absent means yes — see the note on OidcTransaction.
     stay: tx.stay !== false,
     graph: refreshToken && result.scopes.some((s) => /calendars\.readwrite/i.test(s)) ? { refreshToken, scopes: result.scopes } : null,
+    reconnect: tx.reconnect ?? null,
   };
 }
 
