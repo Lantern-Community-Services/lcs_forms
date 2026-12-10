@@ -1,11 +1,10 @@
 import { useMemo, useState } from "react";
 import { useQueryClient } from "@tanstack/react-query";
-import { ChevronDown, Eye, EyeOff, IdCard, Lock, Pencil, Plus, Trash2 } from "lucide-react";
+import { ChevronDown, Eye, EyeOff, IdCard, Pencil, Plus, Trash2 } from "lucide-react";
 import { Card } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Chip } from "@/components/ui/chip";
 import { Input, Textarea } from "@/components/ui/input";
-import { BirthDateInput } from "@/components/ui/birth-date-input";
 import { Field } from "@/components/ui/label";
 import { Select } from "@/components/ui/select";
 import { Spinner } from "@/components/ui/misc";
@@ -13,7 +12,6 @@ import { useToast } from "@/components/ui/toast";
 import { ApiError } from "@/lib/api";
 import { useAuth } from "@/lib/auth";
 import { clientApi, useCaseLeadChoices, useClientFields, useClientProfile } from "@/lib/queries";
-import { emailProblem, pastDateProblem, phoneProblem, tidyEmail, typeEmail, typePhone } from "@/lib/formats";
 import { cn, errorMessage, formatDateTime } from "@/lib/utils";
 import type { ClientField, ClientFieldsMeta, ClientProfile, ClientSection, ClientValue, ContactRow, TenantDetail } from "@/lib/types";
 
@@ -24,37 +22,17 @@ import type { ClientField, ClientFieldsMeta, ClientProfile, ClientSection, Clien
  * on its own and is edited on its own, so a long record never turns into one
  * giant form and two people editing different sections rarely collide.
  */
-export function ClientInfoCard({ tenant, embedded, omit }: {
-  tenant: TenantDetail;
-  /** Sections only, inside another card (a shelter resident's profile), under a "Case management" line. */
-  embedded?: boolean;
-  /** Fields the other card already asks: left out here, and a section with none left is dropped. */
-  omit?: string[];
-}) {
+export function ClientInfoCard({ tenant }: { tenant: TenantDetail }) {
   const { can } = useAuth();
   const allowed = can("clients.view");
   const { data, isLoading } = useClientProfile(tenant.id, allowed);
   const on = Boolean(data?.enabled);
-  const { data: fullMeta } = useClientFields(allowed && on);
-  const [open, setOpen] = useState<Set<string>>(() => new Set(embedded ? [] : ["identity", "program"]));
+  const { data: meta } = useClientFields(allowed && on);
+  const [open, setOpen] = useState<Set<string>>(() => new Set(["identity", "program"]));
   const [editing, setEditing] = useState<string | null>(null);
-  const meta = useMemo(() => {
-    if (!fullMeta || !omit?.length) return fullMeta;
-    const sections = fullMeta.sections
-      .map((s) => ({ ...s, fields: s.fields.filter((f) => !omit.includes(f.key)) }))
-      .filter((s) => s.fields.length > 0);
-    return { ...fullMeta, sections };
-  }, [fullMeta, omit]);
 
   if (!allowed || (!isLoading && !on)) return null;
   if (!data || !data.enabled || !meta) {
-    if (embedded) {
-      return (
-        <p className="flex items-center gap-2 px-3 py-3 text-label text-muted">
-          <Spinner className="h-4 w-4" /> Loading case management…
-        </p>
-      );
-    }
     return (
       <Card className="mb-4 flex items-center gap-2 p-5 text-label text-muted">
         <Spinner className="h-4 w-4" /> Loading client information…
@@ -71,31 +49,6 @@ export function ClientInfoCard({ tenant, embedded, omit }: {
       return n;
     });
 
-  const blocks = meta.sections.map((section) => (
-    <SectionBlock
-      key={section.key}
-      section={section}
-      meta={meta}
-      tenant={tenant}
-      profile={profile}
-      canEdit={canEdit}
-      canSeeSsn={canSeeSsn}
-      open={open.has(section.key) || editing === section.key}
-      onToggle={() => toggle(section.key)}
-      editing={editing === section.key}
-      onEdit={(on) => setEditing(on ? section.key : null)}
-    />
-  ));
-
-  if (embedded) {
-    return (
-      <>
-        <p className="kicker flex items-center gap-1.5 bg-subtle px-3 py-2"><IdCard className="h-3.5 w-3.5" /> Case management</p>
-        {blocks}
-      </>
-    );
-  }
-
   return (
     <Card className="page-list-item-enter mb-4 p-5" style={{ animationDelay: "50ms" }}>
       <div className="mb-3 flex flex-wrap items-baseline justify-between gap-2">
@@ -106,7 +59,23 @@ export function ClientInfoCard({ tenant, embedded, omit }: {
           {profile.updatedAt ? `Updated ${formatDateTime(profile.updatedAt)}${profile.updatedBy ? ` by ${profile.updatedBy}` : ""}` : "Nothing recorded yet"}
         </p>
       </div>
-      <div className="divide-y divide-hairline rounded-card border border-hairline">{blocks}</div>
+      <div className="divide-y divide-hairline rounded-card border border-hairline">
+        {meta.sections.map((section) => (
+          <SectionBlock
+            key={section.key}
+            section={section}
+            meta={meta}
+            tenant={tenant}
+            profile={profile}
+            canEdit={canEdit}
+            canSeeSsn={canSeeSsn}
+            open={open.has(section.key) || editing === section.key}
+            onToggle={() => toggle(section.key)}
+            editing={editing === section.key}
+            onEdit={(on) => setEditing(on ? section.key : null)}
+          />
+        ))}
+      </div>
     </Card>
   );
 }
@@ -133,8 +102,7 @@ function SectionBlock(props: {
 }) {
   const { section, profile, editing } = props;
   const shown = section.fields.filter((f) => applies(f, profile.values));
-  const counted = profile.ssnHidden ? shown.filter((f) => f.type !== "ssn") : shown;
-  const answered = counted.filter((f) => (f.type === "ssn" ? Boolean(profile.ssn) : !isEmpty(profile.values[f.key]))).length;
+  const answered = shown.filter((f) => (f.type === "ssn" ? Boolean(profile.ssn) : !isEmpty(profile.values[f.key]))).length;
 
   return (
     <section>
@@ -143,7 +111,7 @@ function SectionBlock(props: {
           <ChevronDown className={cn("h-4 w-4 shrink-0 text-muted transition-transform", !props.open && "-rotate-90")} />
           <span className="font-heading text-body font-bold text-ink">{section.title}</span>
           <span className="text-micro text-muted">
-            {answered} of {counted.length}
+            {answered} of {shown.length}
           </span>
         </button>
         {props.canEdit && !editing && (
@@ -182,19 +150,10 @@ function SectionView({ section, tenant, profile, canSeeSsn }: { section: ClientS
 
 const Blank = () => <span className="text-muted">—</span>;
 
-/** A shelter resident's SSN is sensitive: only Admins, Site Managers and people an Admin allows see or change it. */
-const SensitiveHidden = () => (
-  <span className="inline-flex items-center gap-1.5 text-muted">
-    <Lock className="h-3.5 w-3.5 shrink-0" aria-hidden />
-    Sensitive. Only Admins, Site Managers and people an Admin allows can see it.
-  </span>
-);
-
 function FieldValue({ field, tenant, profile, canSeeSsn }: { field: ClientField; tenant: TenantDetail; profile: ClientProfile; canSeeSsn: boolean }) {
   const v = profile.values[field.key];
   switch (field.type) {
     case "ssn":
-      if (profile.ssnHidden) return <SensitiveHidden />;
       return profile.ssn ? <SsnValue tenantId={tenant.id} masked={profile.ssn.masked} canSeeSsn={canSeeSsn} /> : <Blank />;
     case "staff":
       return profile.caseLead ? (
@@ -297,8 +256,6 @@ function SectionEditor({ section, meta, tenant, profile, onEdit }: { section: Cl
   const dirty = Object.keys(changes).length > 0;
 
   async function save() {
-    const problem = changeProblem(section, changes);
-    if (problem) return toast(problem, "error");
     setSaving(true);
     try {
       const res = await clientApi.update(tenant.id, { version: profile.version, changes });
@@ -323,9 +280,7 @@ function SectionEditor({ section, meta, tenant, profile, onEdit }: { section: Cl
       <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
         {fields.map((f) => (
           <Field key={f.key} label={f.label} hint={f.hint} className={cn((f.wide || f.type === "contacts" || f.type === "multi") && "sm:col-span-2")}>
-            {f.type === "ssn" && profile.ssnHidden ? (
-              <SensitiveHidden />
-            ) : f.type === "ssn" ? (
+            {f.type === "ssn" ? (
               <SsnInput current={profile.ssn?.masked ?? null} value={ssn} onChange={setSsn} cleared={clearSsn} onClear={setClearSsn} />
             ) : (
               <FieldInput field={f} value={draft[f.key]} onChange={(v) => set(f.key, v)} meta={meta} tenant={tenant} />
@@ -345,24 +300,6 @@ function SectionEditor({ section, meta, tenant, profile, onEdit }: { section: Cl
 
 const inputCls = "min-h-[44px] md:min-h-9";
 
-/** The first phone number or email address among the changes that isn't one (lib/formats.ts), as a sentence. */
-function changeProblem(section: ClientSection, changes: Record<string, unknown>): string | null {
-  for (const f of section.fields) {
-    const v = changes[f.key];
-    if (v === null || v === undefined) continue;
-    const p =
-      f.type === "phone" ? phoneProblem(String(v)) : f.type === "email" ? emailProblem(String(v)) : f.column === "dateOfBirth" && v !== "" ? pastDateProblem(String(v)) : null;
-    if (p) return `${f.label}: ${p}`;
-    if (f.type === "contacts" && Array.isArray(v)) {
-      for (const c of v as ContactRow[]) {
-        const cp = (c.phone && phoneProblem(c.phone)) || (c.email && emailProblem(c.email));
-        if (cp) return `${c.name || "A contact"}: ${cp}`;
-      }
-    }
-  }
-  return null;
-}
-
 /** Blank rows dropped and blank parts left out, the way the server stores them. */
 function cleanContacts(rows: ContactRow[]): ContactRow[] {
   return rows
@@ -376,27 +313,13 @@ function FieldInput({ field, value, onChange, meta, tenant }: { field: ClientFie
     case "textarea":
       return <Textarea value={str} onChange={(e) => onChange(e.target.value)} />;
     case "date":
-      if (field.column === "dateOfBirth") return <BirthDateInput value={str || undefined} onChange={(v) => onChange(v ?? "")} label={field.label} />;
       return <Input type="date" value={str} onChange={(e) => onChange(e.target.value)} className={inputCls} />;
     case "year":
       return <Input type="number" inputMode="numeric" min={1900} max={new Date().getFullYear()} value={str} onChange={(e) => onChange(e.target.value ? Number(e.target.value) : undefined)} className={inputCls} />;
     case "phone":
-      return <Input type="tel" inputMode="tel" autoComplete="off" value={str} onChange={(e) => onChange(typePhone(e.target.value) || undefined)} placeholder="(212) 555-0100" className={cn(inputCls, "tabular")} />;
+      return <Input type="tel" autoComplete="off" value={str} onChange={(e) => onChange(e.target.value)} className={inputCls} />;
     case "email":
-      return (
-        <Input
-          type="email"
-          inputMode="email"
-          autoComplete="off"
-          autoCapitalize="none"
-          spellCheck={false}
-          value={str}
-          onChange={(e) => onChange(typeEmail(e.target.value) || undefined)}
-          onBlur={() => str && onChange(tidyEmail(str))}
-          placeholder="name@example.com"
-          className={inputCls}
-        />
-      );
+      return <Input type="email" autoComplete="off" value={str} onChange={(e) => onChange(e.target.value)} className={inputCls} />;
     case "select":
       return (
         <Select value={str} onChange={(e) => onChange(e.target.value || undefined)} placeholder="—" className={inputCls}
@@ -487,8 +410,8 @@ function ContactsInput({ value, onChange }: { value: ContactRow[]; onChange: (ro
         <div key={i} className="grid grid-cols-1 gap-2 rounded-input border border-hairline p-2 sm:grid-cols-[1fr_1fr_1fr_1fr_auto]">
           <Input placeholder="Name" value={row.name} onChange={(e) => update(i, { name: e.target.value })} className={inputCls} aria-label="Contact name" />
           <Input placeholder="Relationship" value={row.relationship ?? ""} onChange={(e) => update(i, { relationship: e.target.value })} className={inputCls} aria-label="Relationship" />
-          <Input placeholder="Phone" type="tel" inputMode="tel" value={row.phone ?? ""} onChange={(e) => update(i, { phone: typePhone(e.target.value) })} className={cn(inputCls, "tabular")} aria-label="Phone" />
-          <Input placeholder="Email" type="email" inputMode="email" autoCapitalize="none" spellCheck={false} value={row.email ?? ""} onChange={(e) => update(i, { email: typeEmail(e.target.value) })} onBlur={() => row.email && update(i, { email: tidyEmail(row.email) })} className={inputCls} aria-label="Email" />
+          <Input placeholder="Phone" type="tel" value={row.phone ?? ""} onChange={(e) => update(i, { phone: e.target.value })} className={inputCls} aria-label="Phone" />
+          <Input placeholder="Email" type="email" value={row.email ?? ""} onChange={(e) => update(i, { email: e.target.value })} className={inputCls} aria-label="Email" />
           <Button variant="ghost" size="icon" onClick={() => onChange(value.filter((_, j) => j !== i))} aria-label="Remove this contact" className="justify-self-end">
             <Trash2 className="h-4 w-4" />
           </Button>

@@ -1,5 +1,4 @@
 import { z } from "zod";
-import { EMAIL_HINT, normalizeEmail, normalizePhone, PHONE_HINT } from "./formats.js";
 
 /**
  * Client information: what PlanStreet keeps on a case (its Case Detail page and
@@ -314,28 +313,8 @@ const DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
 const contactRow = z.object({
   name: z.string({ required_error: "each contact needs a name" }).trim().min(1, "each contact needs a name").max(120),
   relationship: z.string().trim().max(80).optional(),
-  phone: z
-    .string()
-    .trim()
-    .max(40)
-    .optional()
-    .transform((v, ctx) => {
-      if (!v) return v;
-      const n = normalizePhone(v);
-      if (!n) ctx.addIssue({ code: "custom", message: `A contact's phone: ${PHONE_HINT}` });
-      return n ?? v;
-    }),
-  email: z
-    .string()
-    .trim()
-    .max(254)
-    .optional()
-    .transform((v, ctx) => {
-      if (!v) return v;
-      const n = normalizeEmail(v);
-      if (!n) ctx.addIssue({ code: "custom", message: `A contact's email: ${EMAIL_HINT}` });
-      return n ?? v;
-    }),
+  phone: z.string().trim().max(40).optional(),
+  email: z.union([z.literal(""), z.string().trim().email("An emergency contact's email doesn't look right").max(200)]).optional(),
 });
 
 export class ClientFieldError extends Error {}
@@ -378,14 +357,14 @@ export function parseClientValue(field: ClientField, raw: unknown): ClientValue 
       return n;
     }
     case "phone": {
-      const v = typeof raw === "string" ? normalizePhone(raw) : null;
-      if (!v) throw bad(PHONE_HINT);
+      const v = String(raw).trim();
+      if (v.length > 40 || !/^[\d\s()+.\-x]+$/i.test(v) || (v.match(/\d/g)?.length ?? 0) < 7) throw bad("that doesn't look like a phone number.");
       return v;
     }
     case "email": {
-      const v = typeof raw === "string" ? normalizeEmail(raw) : null;
-      if (!v) throw bad(EMAIL_HINT);
-      return v;
+      const r = z.string().trim().email().max(200).safeParse(raw);
+      if (!r.success) throw bad("that doesn't look like an email address.");
+      return r.data;
     }
     case "ssn": {
       const digits = String(raw).replace(/\D/g, "");
