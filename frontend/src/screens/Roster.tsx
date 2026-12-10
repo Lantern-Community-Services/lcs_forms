@@ -223,8 +223,7 @@ export function RosterPage() {
     const people = (list: Tenant[]) =>
       list
         // An old name finds them too (formerNames, kept on each rename).
-        // So does a shelter resident's CARES number, and their bed.
-        .filter((t) => match([t.displayName, t.firstName, t.lastName, t.preferredName, t.unit, t.bed, t.caresId, multiSite ? t.site?.name : null, ...(t.formerNames ?? [])]))
+        .filter((t) => match([t.displayName, t.firstName, t.lastName, t.preferredName, t.unit, multiSite ? t.site?.name : null, ...(t.formerNames ?? [])]))
         .map((t): Row => ({ kind: "tenant", key: t.id, siteId: t.siteId, siteName: t.site?.name ?? siteById.get(t.siteId)?.name ?? "", t }));
     if (tab === "attention") return people(all.filter((t) => t.needsAttention));
     if (tab === "active" || tab === "archived") return people(all);
@@ -710,9 +709,6 @@ const RosterRow = memo(function RosterRow({
                       : `Added ${formatDate(t.createdAt)}`}
             </span>
             {t.preferredName && <span className="hidden truncate text-micro text-muted lg:block">{t.firstName} {t.lastName}</span>}
-            {(t.caresId || t.bed) && (
-              <span className="block truncate text-micro tabular text-muted">{[t.bed && `Bed ${t.bed}`, t.caresId && `CARES # ${t.caresId}`].filter(Boolean).join(" · ")}</span>
-            )}
             {formerly && <span className="block truncate text-micro text-muted">Formerly {formerly}</span>}
           </span>
         </Link>

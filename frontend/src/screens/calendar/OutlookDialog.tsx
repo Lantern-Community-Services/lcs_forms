@@ -28,8 +28,19 @@ const REMINDERS = [
  * their calendar with their own Microsoft sign-in, no email. Opens by itself the first time someone visits the calendar; after
  * that it's the Outlook button. Saving nothing is an answer too ("None for me").
  * Each save also cleans up their Outlook a few minutes later: what they don't get any more comes out.
+ * Both use their Microsoft sign-in, so a save hands over (`onSaved`) to the separate popup that
+ * confirms it (ConfirmMicrosoftDialog); nothing about that is in this one.
  */
-export function OutlookDialog({ open, onClose }: { open: boolean; onClose: () => void }) {
+export function OutlookDialog({
+  open,
+  onClose,
+  onSaved,
+}: {
+  open: boolean;
+  onClose: () => void;
+  /** Saved, and their Microsoft account is to be confirmed next. `removing`: nothing's left coming to their Outlook. */
+  onSaved?: (removing: boolean) => void;
+}) {
   const toast = useToast();
   const { data } = useOutlookPrefs();
   const { data: categories } = useCalendarCategories();
@@ -55,6 +66,12 @@ export function OutlookDialog({ open, onClose }: { open: boolean; onClose: () =>
     save.mutate(body, {
       onSuccess: () => {
         const any = body.everySite || body.siteIds.length > 0;
+        // Confirming their Microsoft account comes next, in its own popup (not for someone viewing the site as them, or with Outlook off).
+        if (onSaved && data?.enabled && data.canReconnect) {
+          onClose();
+          onSaved(!any);
+          return;
+        }
         toast(
           !data?.enabled
             ? any ? "Saved." : "Saved. Nothing will be added to your Outlook."

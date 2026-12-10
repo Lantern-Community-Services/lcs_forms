@@ -1,5 +1,5 @@
 import { useEffect } from "react";
-import { Link, useNavigate, useParams, useSearchParams } from "react-router-dom";
+import { Link, useNavigate, useParams } from "react-router-dom";
 import { AlertTriangle, Bell, CheckCheck, FileText, Megaphone, MessageSquare, MoreHorizontal, Settings2, Trash2, UserPlus, UserRound, House } from "lucide-react";
 import { Page, PageHeader, DesktopBackLink } from "@/components/shell/AppShell";
 import { PhoneHeader } from "@/components/shell/PhoneHeader";
@@ -10,7 +10,6 @@ import { Tag } from "@/components/ui/badge";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
 import { EmptyState, LoadMore, LoadingState } from "@/components/ui/misc";
 import { useToast } from "@/components/ui/toast";
-import { ApiError } from "@/lib/api";
 import { useSearchParam } from "@/lib/useSearchParam";
 import {
   useNotification, useNotificationActions, useNotificationList, useUnreadCount, useUrgentCount, type AppNotification, type NotificationFilter,
@@ -241,59 +240,39 @@ function NotificationRow({ n }: { n: AppNotification }) {
   );
 }
 
-/** A page of this site named in a link's "to", never another site's address ("//host", "/\host"). */
-const sitePath = (to: string | null) => (to && /^\/(?![/\\])/.test(to) ? to : null);
-
 /**
  * /notifications/:id — where a notification email's link lands: mark it read,
  * then go to its page (or the list, when it has none). From a forwarded email
  * (someone else's), it goes to the page, which decides what they may see.
- * Emails name the page in the link too (?to=), so they still open it when the
- * notification itself can't be read: long gone, or the server didn't answer.
  */
 export function NotificationOpenPage() {
   const { id } = useParams();
-  const [search] = useSearchParams();
   const navigate = useNavigate();
-  const to = sitePath(search.get("to"));
-  const { data, error, isError, isFetching, refetch } = useNotification(id);
+  const { data, isError } = useNotification(id);
   const { setRead } = useNotificationActions();
   useEffect(() => {
-    if (!data) {
-      if (isError && to) navigate(to, { replace: true });
-      return;
-    }
+    if (!data) return;
     // A forwarded email's link: someone else's notification, so just go where it points.
     if ("forwarded" in data) return void navigate(data.link, { replace: true });
     if (!data.read) setRead.mutate({ id: data.id, read: true });
     navigate(data.link ?? "/notifications", { replace: true });
-  }, [data, isError]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [data]); // eslint-disable-line react-hooks/exhaustive-deps
 
-  // Nothing to open: an older email (no page in its link) whose notification is gone, or a failed request.
-  const stuck = isError && !to;
-  const gone = error instanceof ApiError && error.status === 404;
   return (
     <Page className="max-w-[720px]">
       <DesktopBackLink to="/notifications">Notifications</DesktopBackLink>
-      {!stuck ? (
-        <LoadingState label="Opening…" />
-      ) : gone ? (
+      {isError ? (
         <EmptyState
           icon={<Bell className="h-8 w-8" />}
-          title="This link doesn't open anything now"
-          hint="It's from an older email whose notification has since been cleared. What it was about is still in Lantern Forms: open the form it came from and look under Entries."
+          title="That notification isn't here"
+          hint="It may have been cleared, or it was sent to someone else. Your other notifications are on the Notifications page."
         />
       ) : (
-        <EmptyState
-          icon={<Bell className="h-8 w-8" />}
-          title="Couldn't open that just now"
-          hint={errorMessage(error, "Check your connection and try again.")}
-        />
+        <LoadingState label="Opening…" />
       )}
-      {stuck && (
-        <div className="flex justify-center gap-2">
-          {!gone && <Button disabled={isFetching} onClick={() => void refetch()}>Try again</Button>}
-          <Button variant="secondary" onClick={() => navigate(gone ? "/forms" : "/notifications")}>{gone ? "Go to Forms" : "See your notifications"}</Button>
+      {isError && (
+        <div className="flex justify-center">
+          <Button variant="secondary" onClick={() => navigate("/notifications")}>See your notifications</Button>
         </div>
       )}
     </Page>

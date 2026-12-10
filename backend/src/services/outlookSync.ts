@@ -215,6 +215,23 @@ const CLOCK_SLACK_MS = 5 * 60_000;
 function sentWithoutTag(x: Tagged, ev: MeetingRow): boolean {
   if (x.extensions?.length || x.isCancelled || x.isOrganizer === false) return false;
   if (!(x.attendees?.length || x.isOnlineMeeting)) return false;
+  return wroteFor(x, ev);
+}
+
+/**
+ * Is this untagged item in someone's own calendar the quiet copy the app wrote for this event? A
+ * copy's write can fail the same way a meeting's send does (Exchange answering 409 after making
+ * it, or a timeout), leaving a copy with no tag whose id the app never heard. Known like a meeting
+ * (sentWithoutTag), but with nobody invited and no Teams meeting of its own.
+ */
+function copyWithoutTag(x: Tagged, ev: MeetingRow): boolean {
+  if (x.extensions?.length || x.isCancelled || x.isOrganizer === false) return false;
+  if (x.attendees?.length || x.isOnlineMeeting) return false;
+  return wroteFor(x, ev);
+}
+
+/** What the app writes in every invite and copy for this event: its closing line and link, the event's start, after the event was made (and its title, when the link only names the day). */
+function wroteFor(x: Tagged, ev: MeetingRow): boolean {
   // Exchange rewraps the HTML it keeps, so a line break can stand where the app wrote a space.
   const html = (x.body?.content ?? "").replace(/\s+/g, " ");
   const link = linkOf(ev);
@@ -238,7 +255,23 @@ type MeetingRow = Parameters<typeof linkOf>[0] &
  * meeting (quiet copies, ones waiting to be cancelled).
  * Never throws for Graph's sake: a failed look is logged, and `looked` is false.
  */
-async function meetingsSentFor(userId: string, ev: MeetingRow, skip: Set<string>): Promise<{ found: SentMeeting[]; looked: boolean }> {
+function meetingsSentFor(userId: string, ev: MeetingRow, skip: Set<string>): Promise<{ found: SentMeeting[]; looked: boolean }> {
+  return sentFor(userId, ev, skip, "meeting");
+}
+
+/**
+ * The quiet copies of this event the app has written into this person's own calendar, oldest
+ * first: found by the app's tag, or (copyWithoutTag) by what the app wrote in one that never got
+ * it. Looked for before a copy is written afresh, so a write that failed on its way back (after
+ * Exchange made the copy) is carried on with, and extras come out, rather than a second copy
+ * beside the first. `skip`: the app's items there that are on their way out.
+ */
+function copiesSentFor(userId: string, ev: MeetingRow, skip: Set<string>): Promise<{ found: SentMeeting[]; looked: boolean }> {
+  return sentFor(userId, ev, skip, "copy");
+}
+
+async function sentFor(userId: string, ev: MeetingRow, skip: Set<string>, kind: "meeting" | "copy"): Promise<{ found: SentMeeting[]; looked: boolean }> {
+  const meeting = kind === "meeting";
   // The window is in UTC to Graph and the day is New York's: a day either side.
   const filter = `start/dateTime ge '${addDays(ev.startDate, -1)}T00:00:00' and start/dateTime lt '${addDays(ev.startDate, 2)}T00:00:00'`;
   const select = "id,subject,createdDateTime,start,body,isCancelled,isOrganizer,isOnlineMeeting,attendees,onlineMeeting";
@@ -252,12 +285,13 @@ async function meetingsSentFor(userId: string, ev: MeetingRow, skip: Set<string>
         if (x.isCancelled || x.isOrganizer === false || skip.has(x.id)) continue;
         const tag = x.extensions?.[0];
         if (!tag) {
-          if (sentWithoutTag(x, ev)) found.push(x);
+          if (meeting ? sentWithoutTag(x, ev) : copyWithoutTag(x, ev)) found.push(x);
           continue;
         }
         if (tag.calendarEventId !== ev.id) continue;
-        // A meeting, not a copy: tagged so, or (tagged before kinds were) one with people or a Teams link.
-        if (tag.kind ? tag.kind !== "meeting" : !(x.attendees?.length || x.isOnlineMeeting)) continue;
+        // The kind looked for: tagged so, or (tagged before kinds were) a meeting has people or a Teams link and a copy neither.
+        const isMeeting = Boolean(x.attendees?.length || x.isOnlineMeeting);
+        if (tag.kind ? tag.kind !== kind : isMeeting !== meeting) continue;
         found.push(x);
       }
       const next: string | undefined = res?.["@odata.nextLink"];
@@ -265,14 +299,16 @@ async function meetingsSentFor(userId: string, ev: MeetingRow, skip: Set<string>
     }
   } catch (e) {
     if (e instanceof NoGraphToken) throw e;
-    console.error(`[outlook] event ${ev.id}: couldn't look for meetings already sent: ${e instanceof Error ? e.message : String(e)}`);
+    console.error(`[outlook] event ${ev.id}: couldn't look for ${meeting ? "meetings already sent" : "copies already written"}: ${e instanceof Error ? e.message : String(e)}`);
     return { found: [], looked: false };
   }
-  // One without the tag that another event's meeting is known by (that one lost its tag) is that event's, not this one's.
+  // One without the tag that another event's meeting (or copy) is known by, which lost its tag, is that event's, not this one's.
   const untagged = found.filter((x) => !x.extensions?.length).map((x) => x.id);
-  const others = untagged.length
-    ? new Set((await prisma.calendarEvent.findMany({ where: { outlookEventId: { in: untagged }, NOT: { id: ev.id } }, select: { outlookEventId: true } })).map((r) => r.outlookEventId))
-    : new Set<string | null>();
+  const others = !untagged.length
+    ? new Set<string | null>()
+    : meeting
+      ? new Set((await prisma.calendarEvent.findMany({ where: { outlookEventId: { in: untagged }, NOT: { id: ev.id } }, select: { outlookEventId: true } })).map((r) => r.outlookEventId))
+      : new Set((await prisma.calendarCopy.findMany({ where: { userId, outlookEventId: { in: untagged }, NOT: { eventId: ev.id } }, select: { outlookEventId: true } })).map((r) => r.outlookEventId));
   return {
     looked: true,
     found: found
@@ -549,7 +585,10 @@ export async function syncEvent(id: string): Promise<void> {
   // people added or removed (any other change emails every attendee "updated").
   const { attendees: _attendees, ...withoutPeople } = meeting;
   const coreHash = needMeeting ? sha1({ organizerId, meeting: withoutPeople, body, exceptions }) : "none";
-  const hash = `${meetingHash}|${sha1({ meetingHash, quietKey, fallback: [...fallback], category: ev.category?.name, exceptions, body })}|${coreHash}`;
+  // The middle has the event itself too (title, times, place), not only through meetingHash: with no
+  // meeting that's "none", and a change to an event only quiet copies carry was taken for no change,
+  // so their copies kept the old title and time. It's only the middle: the meeting isn't sent again for it.
+  const hash = `${meetingHash}|${sha1({ meetingHash, event: withoutPeople, quietKey, fallback: [...fallback], category: ev.category?.name, exceptions, body })}|${coreHash}`;
   // Saved when the meeting went out as it should but something else needs another go (a quiet copy failed,
   // someone turned out to need the invite instead): the meeting's own fingerprints stay, so the next run
   // leaves the meeting alone, and the middle never matches, so the run isn't skipped as unchanged.
@@ -685,7 +724,14 @@ export async function syncEvent(id: string): Promise<void> {
     if (row?.outlookEventId && row.hash === copyHash && !row.error) continue;
     try {
       let copyId = row?.outlookEventId ?? null;
-      if (copyId && (await ownership(p.userId, copyId)) !== "ours") copyId = null; // they deleted their copy: write it again
+      if (copyId) {
+        const own = await ownership(p.userId, copyId);
+        // They deleted their copy: it's written again (below).
+        if (own === "gone") copyId = null;
+        // Its tag has gone, but its id came back from the app's own write to this calendar, so it's
+        // still this event's copy: tagged again and kept. Taking it for theirs would write a second.
+        else if (own === "notOurs") await retag(p.userId, copyId, id, "copy");
+      }
       if (copyId) {
         try {
           await graph(p.userId, "PATCH", item(copyId), copy);
@@ -694,8 +740,36 @@ export async function syncEvent(id: string): Promise<void> {
           copyId = null;
         }
       }
+      // The app has written here before (a write that failed, a copy they deleted): a copy it wrote
+      // and never heard back about (Exchange answered 409 or timed out after making it, and what a 409
+      // leaves has no tag) is carried on with, and any extras come out, rather than one more beside them.
+      let extras: string[] = [];
+      if (!copyId && row) {
+        const trashed = await prisma.calendarOutlookTrash.findMany({ where: { ownerId: p.userId }, select: { outlookEventId: true } });
+        const skip = new Set([...trashed.map((t) => t.outlookEventId), ...(outlookId ? [outlookId] : [])]);
+        const { found, looked } = await copiesSentFor(p.userId, ev, skip);
+        // An earlier write failed and their calendar can't be looked through now: Exchange may well have
+        // made that copy, so another isn't written blind. It waits for a run that can look.
+        if (!looked && row.error && !row.outlookEventId) {
+          throw new Error("Couldn't look in their Outlook for the copy an earlier try may have written, so it isn't written again yet. It's tried again.");
+        }
+        if (found.length) {
+          copyId = found[0].id;
+          if (!found[0].tagged) await retag(p.userId, copyId, id, "copy");
+          await graph(p.userId, "PATCH", item(copyId), copy);
+          extras = found.slice(1).map((x) => x.id);
+          console.warn(
+            `[outlook] event ${id}: ${found.length} cop${found.length === 1 ? "y" : "ies"} already in ${p.email}'s Outlook the app had lost track of: carried on with one` +
+              `${extras.length ? `, removed ${extras.length} extra` : ""}.`
+          );
+        }
+      }
       if (!copyId) copyId = (await graph<{ id: string }>(p.userId, "POST", "/events", { ...copy, ...tagFor(id, "copy") }))!.id;
       await saveCopy(id, p.userId, { mailbox: p.email, outlookEventId: copyId, hash: null, error: null, fallbackInvite: false });
+      for (const x of extras) {
+        // Best effort: one left behind is the clean-up's (sweepOutlook) to take out.
+        await deleteItem(p.userId, x, true).catch((e) => console.warn(`[outlook] event ${id}: couldn't remove an extra copy from ${p.email}'s Outlook: ${e instanceof Error ? e.message : String(e)}`));
+      }
       if (recurrence) await applyExceptions(p.userId, copyId, ev, false);
       await saveCopy(id, p.userId, { mailbox: p.email, hash: copyHash });
     } catch (e) {
@@ -1096,6 +1170,13 @@ const WROTE_SINCE = "2026-10-01T00:00:00Z";
 const SWEEP_PAGES = 500;
 /** Words in the body of every invite and copy the app writes (bodyHtml), and of its cancellations (cancelMeeting). */
 const OUR_TEXT = /From the Lantern Forms calendar|Removed from the Lantern Forms calendar|Open it in Lantern Forms/;
+/**
+ * A quiet copy's own words, both lines of them (bodyHtml), as Outlook's plain-text preview has them.
+ * How a copy the app wrote is known when it never got the app's tag (copyWithoutTag, for the sweep).
+ */
+const OUR_COPY_TEXT = /Open it in Lantern Forms for the details\. ?From the Lantern Forms calendar\. Changes made in Outlook aren.t kept; change it in Lantern Forms\./;
+/** Clean-ups done in one run of the queue, so a batch of them (calendar_sweep_strays) never holds up events for long. */
+const SWEEPS_PER_RUN = 20;
 
 type Listed = {
   id: string;
@@ -1136,15 +1217,30 @@ async function listCalendar(userId: string): Promise<{ items: Listed[]; complete
 }
 
 /**
+ * An untagged item in someone's own calendar that is one of the app's quiet copies: theirs, nobody
+ * invited, no Teams meeting, not cancelled, in the copy's own words. Exchange keeps paragraphs as
+ * line breaks in the preview, and may rewrap a line, so whitespace is evened out first.
+ */
+function looksLikeOurCopy(x: Listed): boolean {
+  if (x.isOrganizer === false || x.isCancelled || x.attendees?.length || x.isOnlineMeeting) return false;
+  return OUR_COPY_TEXT.test((x.bodyPreview ?? "").replace(/\s+/g, " "));
+}
+
+/**
  * Clean up one person's own Outlook, with their own sign-in. Deleted:
  *   - the app's quiet copies they shouldn't have: ones it lost track of (a write that failed on
  *     its way back after Exchange made it, so it was written again), and copies of past events
  *     they wouldn't get now. Upcoming events' copies are syncEvent's: it keeps them in line, and
  *     re-checks each one after a popup save, so those it still tracks are left alone here;
+ *   - the app's quiet copies that never got its tag: a write Exchange answered 409 (or timed out)
+ *     after making the copy leaves one with everything but the tag, and the app wrote another.
+ *     Known by the copy's own two lines (OUR_COPY_TEXT) on an item of theirs with nobody invited;
+ *     the one the app keeps (tracked) stays, as above (seen for real on 2026-12-10);
  *   - the app's invites that were cancelled: taking someone off a meeting (or cancelling it)
  *     sends a cancellation, and Outlook keeps "Canceled: ..." in the calendar until it's removed.
  * Never a meeting they organized for others (it would be called off for everyone), and nothing
- * else of theirs: only items with the app's tag, and cancelled invites with the app's own words.
+ * else of theirs: only items with the app's tag, copies in the app's own words, and cancelled
+ * invites in the app's own words.
  * Throws NoGraphToken when there's no sign-in of theirs to use.
  */
 export async function sweepOutlook(userId: string): Promise<{ copies: number; invites: number; complete: boolean }> {
@@ -1154,6 +1250,13 @@ export async function sweepOutlook(userId: string): Promise<{ copies: number; in
     select: { id: true, outlookEventId: true, event: { select: { lastDate: true, allSites: true, categoryId: true, pending: true, sites: { select: { siteId: true } } } } },
   });
   const tracked = new Map(rows.map((r) => [r.outlookEventId!, r]));
+  // Meetings sent from their Outlook, the app's or waiting to be called off: never taken for an untagged copy.
+  const meetings = new Set(
+    [
+      ...(await prisma.calendarEvent.findMany({ where: { outlookOrganizerId: userId, outlookEventId: { not: null } }, select: { outlookEventId: true } })),
+      ...(await prisma.calendarOutlookTrash.findMany({ where: { ownerId: userId, meeting: true }, select: { outlookEventId: true } })),
+    ].map((m) => m.outlookEventId)
+  );
   // A past event's copy stays while they'd still get the event (it's their history), and comes out once they wouldn't.
   const yesterday = addDays(new Date().toISOString().slice(0, 10), -1);
   const unwanted = new Set<string>();
@@ -1178,6 +1281,13 @@ export async function sweepOutlook(userId: string): Promise<{ copies: number; in
       await deleteItem(userId, x.id, true);
       if (row) await prisma.calendarCopy.deleteMany({ where: { id: row.id } });
       copies++;
+    } else if (!tag && looksLikeOurCopy(x) && !meetings.has(x.id)) {
+      // Kept while it's the copy the app tracks (it lost its tag; syncEvent tags it again) and they'd still get it.
+      const row = tracked.get(x.id);
+      if (row && !unwanted.has(row.id)) continue;
+      await deleteItem(userId, x.id, true);
+      if (row) await prisma.calendarCopy.deleteMany({ where: { id: row.id } });
+      copies++;
     } else if (x.isCancelled && x.isOrganizer === false && (tag || OUR_TEXT.test(x.bodyPreview ?? ""))) {
       await deleteItem(userId, x.id, true);
       invites++;
@@ -1189,21 +1299,23 @@ export async function sweepOutlook(userId: string): Promise<{ copies: number; in
   return { copies, invites, complete };
 }
 
-/** Clean-ups that are due (User.calendarSweepAt), for those the app has a sign-in for; the rest wait for their next one. */
+/**
+ * Clean-ups that are due (User.calendarSweepAt), for those the app has a sign-in for; the rest wait for their next one.
+ * At most SWEEPS_PER_RUN, longest waiting first; the queue comes round again soon for the rest.
+ */
 async function runSweeps(): Promise<{ done: number; failed: number; waiting: number }> {
   let done = 0;
   let failed = 0;
   let waiting = 0;
-  const due = await prisma.user.findMany({ where: { calendarSweepAt: { lte: new Date() } }, select: { id: true, calendarSweepAt: true } });
+  const due = await prisma.user.findMany({ where: { calendarSweepAt: { lte: new Date() } }, select: { id: true, calendarSweepAt: true }, orderBy: { calendarSweepAt: "asc" } });
   if (!due.length) return { done, failed, waiting };
   const holders = await withGraphToken(due.map((u) => u.id));
-  for (const u of due) {
+  waiting = due.filter((u) => !holders.has(u.id)).length;
+  const now = due.filter((u) => holders.has(u.id));
+  if (now.length > SWEEPS_PER_RUN) kick(SETTLE_MS);
+  for (const u of now.slice(0, SWEEPS_PER_RUN)) {
     // Settled only if it wasn't asked for again meanwhile (the popup saved once more).
     const settle = (at: Date | null) => prisma.user.updateMany({ where: { id: u.id, calendarSweepAt: u.calendarSweepAt }, data: { calendarSweepAt: at } });
-    if (!holders.has(u.id)) {
-      waiting++;
-      continue;
-    }
     try {
       const r = await sweepOutlook(u.id);
       if (r.copies || r.invites || !r.complete) {
