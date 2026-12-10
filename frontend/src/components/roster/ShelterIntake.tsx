@@ -7,6 +7,8 @@ import { Checkbox } from "@/components/ui/checkbox";
 import { Input, Textarea } from "@/components/ui/input";
 import { Field } from "@/components/ui/label";
 import { Select } from "@/components/ui/select";
+import { BirthDateInput } from "@/components/ui/birth-date-input";
+import { SuggestInput } from "@/components/ui/suggest-input";
 import { Spinner } from "@/components/ui/misc";
 import { useToast } from "@/components/ui/toast";
 import { HighAcuityFlag, HighAcuityToggle } from "@/components/roster/HighAcuity";
@@ -205,7 +207,7 @@ type QuestionsCtx = {
   problemFor: (f: IntakeField) => string | null;
   touch: (key: string) => void;
   ssnOnFile?: string | null;
-  listId: string;
+  languages: string[];
 };
 
 /**
@@ -232,22 +234,16 @@ export function IntakeQuestions({ sections, values, onChange, errors, ssnOnFile,
   extra?: Record<string, React.ReactNode>;
 }) {
   const [touched, setTouched] = useState<Set<string>>(() => new Set());
-  const listId = `${useId()}-languages`;
   const ctx: QuestionsCtx = {
     values,
     onChange,
     ssnOnFile,
-    listId,
+    languages,
     touch: (k) => setTouched((s) => (s.has(k) ? s : new Set(s).add(k))),
     problemFor: (f) => errors?.[f.key] ?? (touched.has(f.key) ? formatProblem(f, values[f.key]) : null),
   };
   return (
     <div className="space-y-5">
-      {languages.length > 0 && (
-        <datalist id={listId}>
-          {languages.map((l) => <option key={l} value={l} />)}
-        </datalist>
-      )}
       {sections.map((s) =>
         boxed ? (
           <fieldset key={s.key} id={idPrefix ? `${idPrefix}-${s.key}` : undefined} className="min-w-0 scroll-mt-2 rounded-card border border-hairline bg-surface">
@@ -320,7 +316,7 @@ function QuestionCell({ field: f, ctx, followUps }: { field: IntakeField; ctx: Q
         <HighAcuityToggle checked={ctx.values[f.key] === "Yes"} onChange={(on) => ctx.onChange(f.key, on ? "Yes" : undefined)} />
       ) : (
         <Field label={<>{f.label}{f.required && <Star />}</>} hint={hintFor(f, ctx.ssnOnFile)}>
-          <IntakeInput field={f} value={ctx.values[f.key]} onChange={(v) => ctx.onChange(f.key, v)} ssnOnFile={ctx.ssnOnFile} listId={ctx.listId} />
+          <IntakeInput field={f} value={ctx.values[f.key]} onChange={(v) => ctx.onChange(f.key, v)} ssnOnFile={ctx.ssnOnFile} languages={ctx.languages} />
         </Field>
       )}
       <Problem text={ctx.problemFor(f)} />
@@ -341,7 +337,7 @@ function FollowUp({ field: c, ctx }: { field: IntakeField; ctx: QuestionsCtx }) 
         <YesNoLine field={c} value={ctx.values[c.key]} onChange={(v) => ctx.onChange(c.key, v)} />
       ) : (
         <Field label={<>{c.label}{c.required && <Star />}</>} hint={c.hint}>
-          <IntakeInput field={c} value={ctx.values[c.key]} onChange={(v) => ctx.onChange(c.key, v)} listId={ctx.listId} />
+          <IntakeInput field={c} value={ctx.values[c.key]} onChange={(v) => ctx.onChange(c.key, v)} languages={ctx.languages} />
         </Field>
       )}
       <Problem text={ctx.problemFor(c)} />
@@ -516,12 +512,12 @@ function NoneBox({ label, on, onChange }: { label: string; on: boolean; onChange
   );
 }
 
-function IntakeInput({ field, value, onChange, ssnOnFile, listId }: {
+function IntakeInput({ field, value, onChange, ssnOnFile, languages = [] }: {
   field: IntakeField;
   value: IntakeValue | undefined;
   onChange: (v: IntakeValue | undefined) => void;
   ssnOnFile?: string | null;
-  listId?: string;
+  languages?: string[];
 }) {
   const none = Boolean(field.none) && value === field.none;
   const str = typeof value === "string" && !none ? value : "";
@@ -538,6 +534,8 @@ function IntakeInput({ field, value, onChange, ssnOnFile, listId }: {
         </>
       );
     case "date":
+      // A date of birth is typed, or picked year → month → day; other dates (admission) are recent.
+      if (field.column === "dateOfBirth") return <BirthDateInput value={str || undefined} onChange={onChange} label={field.label} />;
       return <Input type="date" value={str} min="1900-01-01" max={formatDateInput(new Date())} onChange={(e) => text(e.target.value)} className={inputCls} />;
     case "month":
       return <MonthInput field={field} value={value} onChange={onChange} />;
@@ -591,14 +589,12 @@ function IntakeInput({ field, value, onChange, ssnOnFile, listId }: {
       return <Input value={str} onChange={(e) => text(typeCares(e.target.value))} inputMode="numeric" autoComplete="off" placeholder="Digits only" className={cn(inputCls, "font-mono")} />;
     case "language":
       return (
-        <Input
+        <SuggestInput
           value={str}
-          list={listId}
-          onChange={(e) => text(e.target.value)}
+          suggestions={languages}
+          onChange={text}
           onBlur={() => str && str !== tidyLanguage(str) && text(tidyLanguage(str))}
-          autoComplete="off"
-          placeholder="Start typing…"
-          className={inputCls}
+          label={field.label}
         />
       );
     case "yesno":

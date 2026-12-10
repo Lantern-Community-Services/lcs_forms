@@ -84,7 +84,8 @@ const todayYmd = () => {
 /** A date that can't be in the future (a birth date, an admission): what's wrong with it, or null. */
 export function pastDateProblem(v: string | undefined | null): string | null {
   if (!v) return null;
-  if (!/^\d{4}-\d{2}-\d{2}$/.test(v)) return "Choose a date.";
+  if (/^\d{1,2}\/\d{1,2}\/\d{4}$/.test(v)) return "There's no such day. Check the month and the day.";
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(v)) return "Enter the whole date: MM/DD/YYYY.";
   if (Number(v.slice(0, 4)) < 1900) return "That date is too long ago.";
   if (v > todayYmd()) return "That date is in the future.";
   return null;
