@@ -5,6 +5,7 @@ import { Input } from "@/components/ui/input";
 import { Field } from "@/components/ui/label";
 import { Select } from "@/components/ui/select";
 import { HighAcuityToggle } from "@/components/roster/HighAcuity";
+import { ShelterAddResident } from "@/components/roster/ShelterAddResident";
 import { useToast } from "@/components/ui/toast";
 import { useIsPhone } from "@/lib/useMediaQuery";
 import { rosterApi, useRosterMutation } from "@/lib/queries";
@@ -88,6 +89,11 @@ export function AddResident({ open, onOpenChange, sites }: {
     } catch (e) {
       setError(errorMessage(e, "Could not add."));
     }
+  }
+
+  // A shelter asks the whole intake, CARES number first (ShelterAddResident).
+  if (site?.siteType === "shelter") {
+    return <ShelterAddResident open={open} onOpenChange={onOpenChange} sites={sites} siteCode={siteCode} onSiteCode={setSiteCode} />;
   }
 
   const title = `Add to ${siteName ?? "roster"}`;
