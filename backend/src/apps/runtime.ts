@@ -908,7 +908,7 @@ const VIEW_AS_BLOCKED = new Set([
 /** Answers the server code's ctx.* calls, on behalf of `user` (null = an API key / MCP). */
 function hostFor(app: LoadedApp, user: CurrentUser | null) {
   const canSite = (siteId: string) => !user || user.siteIds === null || user.siteIds.includes(siteId);
-  const siteOut = (s: Site) => ({ id: s.id, code: s.code, name: s.name, siteType: s.siteType });
+  const siteOut = (s: Site) => ({ id: s.id, code: s.code, name: s.name, siteType: s.siteType, address: s.address ?? null });
   const residentOut = (t: Tenant) => ({
     id: t.id, siteId: t.siteId, name: displayName(t), firstName: t.firstName, lastName: t.lastName, preferredName: t.preferredName, unit: t.unit, status: t.status,
     moveInDate: t.moveInDate?.toISOString().slice(0, 10) ?? null, lastActivityAt: t.lastActivityAt?.toISOString() ?? null,
