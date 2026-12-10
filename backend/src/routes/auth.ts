@@ -3,7 +3,7 @@ import { z } from "zod";
 import { prisma } from "../prisma.js";
 import { asyncHandler, badRequest, forbidden, notFound, unauthorized } from "../http.js";
 import { AUTH_COOKIE, ONBOARDING_COOKIE, VIEW_AS_COOKIE, VIEW_AS_TTL_MS, signOnboarding, signSession, signViewAs, type OnboardingPass } from "../auth/auth.js";
-import { OIDC_TX_COOKIE, beginSignIn, completeSignIn, isAllowedDomain, safeReturnTo } from "../auth/entra.js";
+import { OIDC_TX_COOKIE, beginSignIn, completeSignIn, isAllowedDomain, readTransaction, safeReturnTo } from "../auth/entra.js";
 import { canViewAs, currentUserById, mayViewAs, requireAuth } from "../auth/middleware.js";
 import { appBaseUrl, devAuthEnabled, env, isProd, ssoConfigured, testSite } from "../env.js";
 import { caseManagementEnabled, guestDomains } from "../services/settings.js";
@@ -12,7 +12,7 @@ import { audit, fromRequest } from "../services/audit.js";
 import { locate } from "../services/geoip.js";
 import { notifyQuietly } from "../services/notifications.js";
 import { ROLES, SITE_ROLE_KEYS, roleFor, roleNameFor } from "../services/permissions.js";
-import { dropGraphToken, saveGraphToken } from "../services/graphTokens.js";
+import { dropGraphToken, graphTokensEnabled, saveGraphToken } from "../services/graphTokens.js";
 import { noteGraphTokenArrived } from "../services/outlookSync.js";
 import { randomAvatarColor } from "../services/avatars.js";
 
@@ -70,6 +70,80 @@ authRouter.get(
 );
 
 /**
+ * How a reconnect ended, for the screen it started on: `?outlook=` on the path it came from
+ * (the calendar says what happened, then takes it off the address).
+ *   reconnected    the app has their Microsoft sign-in again
+ *   other-account  Microsoft signed in someone else (a shared device): nothing kept
+ *   failed         Microsoft said no, or they backed out
+ *   off            this server doesn't keep sign-ins for Outlook
+ */
+type ReconnectOutcome = "reconnected" | "other-account" | "failed" | "off";
+function backFromReconnect(res: Response, returnTo: string, outcome: ReconnectOutcome) {
+  const u = new URL(safeReturnTo(returnTo), "http://app.invalid");
+  u.searchParams.set("outlook", outcome);
+  res.redirect(`${appBaseUrl}${u.pathname}${u.search}${u.hash}`);
+}
+/** What Microsoft answers prompt=none with when it needs the person on a screen of its own. */
+const NEEDS_A_SCREEN = new Set(["login_required", "interaction_required", "consent_required", "account_selection_required"]);
+
+/**
+ * Confirm someone's Microsoft account for their own Outlook, and keep the fresh sign-in that comes
+ * back, without signing out of Lantern Forms. Signing out (from any device) forgets it, and Microsoft
+ * can stop honouring it; until it's back, quiet copies wait and their Outlook isn't cleaned up. The
+ * calendar's Outlook popup sends them here after every save (None for me too), and its banner while
+ * it's missing. Asked first with prompt=none: a browser signed in to Microsoft comes straight back
+ * with no screen at all. When Microsoft needs a screen, the callback sends them round again, asking.
+ * Only for the person really signed in, not someone viewed as.
+ */
+authRouter.get(
+  "/microsoft/reconnect",
+  asyncHandler(async (req, res) => {
+    const returnTo = safeReturnTo(req.query.returnTo);
+    if (!req.user) return res.redirect(`${appBaseUrl}/signin`);
+    if (req.user.viewAs) return backFromReconnect(res, returnTo, "failed");
+    if (!ssoConfigured || !graphTokensEnabled()) return backFromReconnect(res, returnTo, "off");
+    const { authUrl, tx } = await beginSignIn(returnTo, { reconnect: { userId: req.user.userId, email: req.user.email, quiet: req.query.ask !== "1" } });
+    res.cookie(OIDC_TX_COOKIE, tx, { ...COOKIE_ATTRS, maxAge: 10 * 60 * 1000 });
+    res.redirect(authUrl);
+  })
+);
+
+/**
+ * The callback's end of a reconnect: the token is kept only for the account it was started for,
+ * and only if Microsoft signed in that same account (by its object id once linked, else its email).
+ * The session and the profile are left as they are.
+ */
+async function finishReconnect(
+  req: Request,
+  res: Response,
+  forId: string,
+  identity: { email: string; oid: string },
+  graph: { refreshToken: string; scopes: string[] } | null,
+  returnTo: string
+) {
+  const user = await prisma.user.findUnique({ where: { id: forId }, select: { id: true, name: true, email: true, status: true, entraObjectId: true } });
+  if (!user || user.status !== "active") return backFromReconnect(res, returnTo, "failed");
+  const same = user.entraObjectId ? user.entraObjectId === identity.oid : user.email.toLowerCase() === identity.email.toLowerCase();
+  if (!same) {
+    console.warn(`[auth] Outlook reconnect for ${user.email} came back signed in as ${identity.email}: nothing kept.`);
+    return backFromReconnect(res, returnTo, "other-account");
+  }
+  if (!graph) return backFromReconnect(res, returnTo, "failed");
+  // New (it was missing): everything upcoming is sent again for them. Otherwise just a run of the queue.
+  const isNew = await saveGraphToken(user.id, graph.refreshToken, graph.scopes);
+  await noteGraphTokenArrived(user.id, isNew);
+  // Recorded when it was missing (signed out, or Microsoft had stopped honouring it); confirming it on every save isn't news.
+  if (isNew) {
+    await audit({
+      actor: { id: user.id, name: user.name, ...fromRequest(req) },
+      action: "user.outlook_reconnected",
+      summary: `${user.name} reconnected their Outlook (gave Lantern Forms their Microsoft sign-in again, without signing out)`,
+    }).catch((err) => console.error("[auth] couldn't record an Outlook reconnect:", err));
+  }
+  backFromReconnect(res, returnTo, "reconnected");
+}
+
+/**
  * A sign-in in the audit log, with where it came from: the IP, the device and
  * the place (looked up on this server, services/geoip.ts). Admins see them in
  * Activity, Super Admins in the person's Records. Never holds up a sign-in.
@@ -89,7 +163,19 @@ authRouter.get(
   asyncHandler(async (req, res) => {
     const clearTx = () => res.clearCookie(OIDC_TX_COOKIE, COOKIE_ATTRS);
     if (typeof req.query.error === "string") {
+      const tx = readTransaction(req.cookies?.[OIDC_TX_COOKIE]);
       clearTx();
+      if (tx?.reconnect) {
+        // Asked without a screen, and Microsoft needs one (not signed in to it in this browser, say):
+        // round again, asking. Anything else, or after asking, they're still signed in to Lantern
+        // Forms: back where they were, told it didn't work.
+        if (tx.quiet && NEEDS_A_SCREEN.has(req.query.error) && tx.hint) {
+          const { authUrl, tx: next } = await beginSignIn(tx.returnTo, { reconnect: { userId: tx.reconnect, email: tx.hint, quiet: false } });
+          res.cookie(OIDC_TX_COOKIE, next, { ...COOKIE_ATTRS, maxAge: 10 * 60 * 1000 });
+          return res.redirect(authUrl);
+        }
+        return backFromReconnect(res, tx.returnTo, "failed");
+      }
       const d = typeof req.query.error_description === "string" ? req.query.error_description.split(/[\r\n]/)[0] : req.query.error;
       return failTo(res, d);
     }
@@ -100,14 +186,28 @@ authRouter.get(
       return failTo(res, "Microsoft did not return an authorization code.");
     }
 
-    let identity, returnTo, stay, graph;
+    let identity, returnTo, stay, graph, reconnect;
     try {
-      ({ identity, returnTo, stay, graph } = await completeSignIn(code, state, req.cookies?.[OIDC_TX_COOKIE]));
+      ({ identity, returnTo, stay, graph, reconnect } = await completeSignIn(code, state, req.cookies?.[OIDC_TX_COOKIE]));
     } catch (err) {
+      const tx = readTransaction(req.cookies?.[OIDC_TX_COOKIE]);
       clearTx();
+      if (tx?.reconnect) {
+        console.warn("[auth] Outlook reconnect failed:", err instanceof Error ? err.message : err);
+        return backFromReconnect(res, tx.returnTo, "failed");
+      }
       return failTo(res, err instanceof Error ? err.message : "Microsoft sign-in failed.");
     }
     clearTx();
+
+    if (reconnect) {
+      try {
+        return await finishReconnect(req, res, reconnect, identity, graph, returnTo);
+      } catch (err) {
+        console.error("[auth] Outlook reconnect failed after token redemption:", err);
+        return backFromReconnect(res, returnTo, "failed");
+      }
+    }
 
     try {
       // The Microsoft object id (oid) never changes for an account; the email claim can be

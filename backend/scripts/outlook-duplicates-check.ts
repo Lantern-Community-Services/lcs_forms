@@ -11,7 +11,12 @@
  *   - the organizer's meeting that lost the app's tag is tagged again and kept;
  *   - one deleted in Outlook is still sent afresh (once);
  *   - nothing that isn't this event's meeting is touched: another event's, a copy, and the
- *     organizer's own meetings that only look like it.
+ *     organizer's own meetings that only look like it;
+ *   - the same for quiet copies written into someone's own calendar: a write Exchange answers
+ *     409 to (or that times out) after making the copy is carried on with, not written twice
+ *     (seen for real on 2026-12-10); a copy that lost its tag is tagged again and kept; extras
+ *     come out when a copy is next written; look-alikes are left alone; a change to an event
+ *     only copies carry (no meeting) reaches the copies (its fingerprint used to miss it).
  * Against a throwaway database and a fake Graph kept in memory: any other network
  * call fails the check, so nothing leaves this computer.
  *
@@ -71,6 +76,8 @@ const t0 = Date.now();
 let n = 0;
 /** What the next meeting POST does after Exchange has made it: answer 409, or never answer (a timeout). */
 let failNextCreate: "409" | "timeout" | null = null;
+/** The same for the next quiet copy written. */
+let failNextCopy: "409" | "timeout" | null = null;
 /** Exchange can't list the calendar just now. */
 let failList = false;
 /** The last meeting the app sent, as it sent it. */
@@ -131,8 +138,9 @@ const fakeGraph = (async (input: string | URL | Request, init?: RequestInit) => 
   if (method === "GET" && path === "/calendar") return json(200, { allowedOnlineMeetingProviders: ["teamsForBusiness"] });
   if (method === "POST" && path === "/events") {
     const meeting = Boolean(body.isOnlineMeeting) || (body.attendees ?? []).length > 0;
-    const fail = meeting ? failNextCreate : null;
-    if (fail) failNextCreate = null;
+    const fail = meeting ? failNextCreate : failNextCopy;
+    if (meeting) failNextCreate = null;
+    else failNextCopy = null;
     if (meeting) lastSent = body;
     // A 409 as Exchange gave it for real: the meeting is made and everyone is emailed, and the save
     // that fails is the one that would have written the app's tag. So what's left has none.
@@ -378,10 +386,122 @@ await syncEvent(lunch.id);
 check(posts() === sent && !hostCal().has(lunchStray.id) && cancels(lunchStray.id) === 1, "it's still known by its title, time and link, and called off");
 check(hostCal().has(lunchNotes.id) && cancels(lunchNotes.id) === 0, "one with another title is left alone");
 
+// ── 9. Quiet copies: written once, whatever Exchange answers ────────────────
+
+const site = await prisma.site.create({ data: { code: `dups-${stamp}`, name: `Dups Hall ${stamp}` } });
+// Follows the site and wants everything added quietly, with their own Microsoft sign-in.
+const quietOne = await prisma.user.create({
+  data: {
+    name: "Quiet Person", email: `quiet.${stamp}@example.org`, roleKey: "admin", status: "active",
+    calendarSyncSetAt: new Date(), calendarEmailTeams: false, calendarEmailOther: false, calendarFollows: { create: { siteId: site.id } },
+  },
+});
+const audit = await prisma.calendarEvent.create({
+  data: {
+    title: "FY27 RD1 Internal Audit - Audubon", allSites: false, startDate: "2026-12-18", startTime: "10:00", endDate: "2026-12-18", endTime: "12:00",
+    firstDate: "2026-12-18", lastDate: "2026-12-18", createdByName: "Someone", sites: { create: { siteId: site.id } }, createdById: host.id,
+  },
+});
+const quietCal = () => calendarOf(quietOne.id);
+const copyRow = () => prisma.calendarCopy.findFirst({ where: { eventId: audit.id, userId: quietOne.id } });
+const copiesOf = (title = audit.title) => [...quietCal().values()].filter((x) => x.subject === title && !x.attendees.length && !x.isOnlineMeeting);
+const retitle = (title: string) => prisma.calendarEvent.update({ where: { id: audit.id }, data: { title, outlookDirty: true } });
+/** As when the event changes in some way its copy doesn't show: written again, not skipped as unchanged. */
+const nudge = async () => {
+  await prisma.calendarEvent.update({ where: { id: audit.id }, data: { outlookHash: null, outlookDirty: true } });
+  await prisma.calendarCopy.updateMany({ where: { eventId: audit.id, userId: quietOne.id }, data: { hash: "stale" } });
+};
+
+failNextCopy = "409";
+sent = posts();
+await syncEvent(audit.id);
+let c = await copyRow();
+check(posts() === sent + 1 && copiesOf().length === 1 && !copiesOf()[0].extensions.length, "a copy Exchange answers 409 to is made anyway, without the app's tag");
+check(c && c.error && !c.outlookEventId, "the app notes the failure and doesn't know the copy's id");
+const madeCopy = copiesOf()[0];
+check(madeCopy.body.content.includes("/calendar?view=day&amp;date=2026-12-18"), "its link is to the day on the calendar");
+sent = posts();
+await syncEvent(audit.id);
+c = await copyRow();
+check(posts() === sent, "the retry writes no second copy");
+check(c?.outlookEventId === madeCopy.id && !c.error, "it carries on with the one Exchange made");
+check(madeCopy.extensions[0]?.calendarEventId === audit.id && madeCopy.extensions[0]?.kind === "copy", "and gives it the tag it never got");
+check(copiesOf().length === 1, "one copy in their calendar");
+
+// The same after a timeout (there the copy has its tag), and while their calendar can't be looked through.
+quietCal().delete(madeCopy.id);
+await prisma.calendarCopy.deleteMany({ where: { eventId: audit.id } });
+await nudge();
+failNextCopy = "timeout";
+await syncEvent(audit.id);
+check(copiesOf().length === 1 && !(await copyRow())?.outlookEventId, "a copy write that times out after Exchange made it is noted as failed");
+const timedOut = copiesOf()[0];
+failList = true;
+sent = posts();
+await syncEvent(audit.id);
+check(posts() === sent && copiesOf().length === 1 && (await copyRow())?.error, "while their calendar can't be looked through, the failed copy isn't written again");
+failList = false;
+await syncEvent(audit.id);
+c = await copyRow();
+check(posts() === sent && c?.outlookEventId === timedOut.id && !c.error, "once it can be, the copy Exchange made is carried on with");
+
+// ── 10. A copy that lost the app's tag: tagged again and kept ───────────────
+
+timedOut.extensions = [];
+await retitle("FY27 RD1 Internal Audit - Audubon (moved)");
+sent = posts();
+await syncEvent(audit.id);
+c = await copyRow();
+check(posts() === sent && c?.outlookEventId === timedOut.id, "a copy that lost its tag isn't written again beside it (it was before)");
+check(timedOut.extensions[0]?.calendarEventId === audit.id && timedOut.subject === "FY27 RD1 Internal Audit - Audubon (moved)", "it's tagged again and changed where it is");
+
+// ── 11. Extra copies already written: one kept, the rest out ────────────────
+
+const afterChange = (await prisma.calendarEvent.findUniqueOrThrow({ where: { id: audit.id } })).title;
+const copyBody = { subject: afterChange, start: { dateTime: "2026-12-18T10:00:00" }, body: { content: timedOut.body.content } };
+const strayCopy = makeItem(quietOne.id, { ...copyBody, extensions: [] });
+const taggedExtra = makeItem(quietOne.id, { ...copyBody, extensions: [{ extensionName: EXTENSION, calendarEventId: audit.id, kind: "copy" }] });
+// Look-alikes: their own appointment at the same time, a copy with another title, a copy of the event at another time,
+// another event's copy that lost its tag (the app tracks it as that event's), and an invite they were sent.
+const otherEvent = await prisma.calendarEvent.create({
+  data: { title: afterChange, allSites: false, startDate: "2026-12-18", startTime: "10:00", endDate: "2026-12-18", endTime: "12:00", firstDate: "2026-12-18", lastDate: "2026-12-18", createdByName: "Someone" },
+});
+const copyLooks = {
+  "their own appointment with the same title and time": makeItem(quietOne.id, { ...copyBody, body: { content: "<p>Bring the binder.</p>" } }),
+  "a copy with another title on that day": makeItem(quietOne.id, { ...copyBody, subject: "Staff lunch" }),
+  "one at another time": makeItem(quietOne.id, { ...copyBody, start: { dateTime: "2026-12-18T15:00:00" } }),
+  "an invite they were sent": makeItem(quietOne.id, copyBody, { isOrganizer: false }),
+  "another event's copy that lost its tag": makeItem(quietOne.id, copyBody),
+};
+await prisma.calendarCopy.create({ data: { eventId: otherEvent.id, userId: quietOne.id, mailbox: quietOne.email, outlookEventId: copyLooks["another event's copy that lost its tag"].id, hash: "h" } });
+// The copy the app knows is deleted in Outlook: the next write looks before writing.
+quietCal().delete(timedOut.id);
+await nudge();
+sent = posts();
+await syncEvent(audit.id);
+c = await copyRow();
+const keptCopy = [strayCopy, taggedExtra].sort((a, b) => a.createdDateTime.localeCompare(b.createdDateTime))[0];
+check(posts() === sent, "no new copy written while one is already there");
+check(c?.outlookEventId === keptCopy.id && quietCal().has(keptCopy.id), "the oldest copy already there is the one kept");
+check(keptCopy.extensions[0]?.calendarEventId === audit.id, "with the app's tag on it");
+check(!quietCal().has(strayCopy.id === keptCopy.id ? taggedExtra.id : strayCopy.id), "the extra copy comes out");
+for (const [what, it] of Object.entries(copyLooks)) check(quietCal().has(it.id), `left alone: ${what}`);
+
+// ── 12. Deleted in Outlook, nothing else there: written afresh, once ────────
+
+quietCal().delete(keptCopy.id);
+await nudge();
+sent = posts();
+await syncEvent(audit.id);
+c = await copyRow();
+check(posts() === sent + 1 && c?.outlookEventId && quietCal().get(c.outlookEventId)?.extensions[0]?.calendarEventId === audit.id, "a copy deleted in Outlook is written afresh, once");
+for (const [what, it] of Object.entries(copyLooks)) check(quietCal().has(it.id), `still left alone: ${what}`);
+
 // ── Clean up ────────────────────────────────────────────────────────────────
 
-await prisma.calendarEvent.deleteMany({ where: { id: { in: [ev.id, twin.id, lunch.id] } } });
+await prisma.calendarEvent.deleteMany({ where: { id: { in: [ev.id, twin.id, lunch.id, audit.id, otherEvent.id] } } });
 await prisma.builtForm.delete({ where: { id: form.id } });
-await prisma.user.deleteMany({ where: { id: { in: [host.id, guestA.id, guestB.id] } } });
+await prisma.user.deleteMany({ where: { id: { in: [host.id, guestA.id, guestB.id, quietOne.id] } } });
+await prisma.site.delete({ where: { id: site.id } });
 await prisma.$disconnect();
 console.log(`\nAll ${passed} checks passed.`);
