@@ -107,6 +107,15 @@ export const env = {
   tokenEncryptionKey: (process.env.TOKEN_ENCRYPTION_KEY ?? "").trim(),
 
   /**
+   * Encrypts residents' Social Security Numbers in the database: 32 random bytes,
+   * base64 (openssl rand -base64 32), from Key Vault in Azure. Unlike the token key
+   * it must never change or be lost: the numbers can't be read without it. Without
+   * it on App Service an SSN can't be saved; locally a key is derived from
+   * JWT_SECRET. See services/ssnCrypto.ts.
+   */
+  ssnEncryptionKey: (process.env.SSN_ENCRYPTION_KEY ?? "").trim(),
+
+  /**
    * Claude, for reading receipts in code forms (ai.readReceipt; services/receiptReader.ts).
    *   ANTHROPIC_API_KEY   an Anthropic API key (an App Service setting in Azure); unset turns the feature off
    *   RECEIPT_MODEL       the model, default claude-opus-5-5

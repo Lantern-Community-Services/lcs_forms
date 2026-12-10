@@ -2,9 +2,9 @@ import { Prisma, type Site, type Tenant, type TenantProfile } from "@prisma/clie
 import { z } from "zod";
 import { prisma } from "../prisma.js";
 import { badRequest, HttpError } from "../http.js";
-import { maskSsn } from "./clientFields.js";
 import { EMAIL_HINT, normalizeEmail, normalizePhone, oneLine, PHONE_HINT } from "./formats.js";
 import { ageOn } from "./clientProfile.js";
+import { ssnColumns, ssnDiffers, ssnView } from "./ssnCrypto.js";
 
 /**
  * Shelter intake: the questions on the shelters' paper intake form (Intake
@@ -540,7 +540,7 @@ export function sensitiveView(p: TenantProfile | null) {
   return {
     version: p?.version ?? 0,
     values: sensitiveValues(p),
-    ssn: p?.ssn ? { last4: p.ssn.slice(-4), masked: maskSsn(p.ssn)! } : null,
+    ssn: ssnView(p),
   };
 }
 
@@ -608,11 +608,11 @@ function split(values: IntakeValues): IntakeChanges {
   return out;
 }
 
-/** The columns and JSON for a new resident's TenantProfile. */
-export function newIntakeRow(c: IntakeChanges, userId: string | null) {
+/** The columns and JSON for a new resident's TenantProfile (the SSN encrypted for that resident). */
+export function newIntakeRow(tenantId: string, c: IntakeChanges, userId: string | null) {
   return {
     dateOfBirth: c.dateOfBirth ? new Date(`${c.dateOfBirth}T00:00:00Z`) : null,
-    ssn: c.ssn ?? null,
+    ...ssnColumns(tenantId, c.ssn ?? null),
     intake: JSON.stringify(c.standard),
     intakeSensitive: JSON.stringify(c.sensitive),
     updatedById: userId,
@@ -691,13 +691,15 @@ export async function saveIntake(opts: {
     // Sensitive answers are named in the summary, never written into the change list.
     if (!f.sensitive) diff[f.key] = { from: from ?? null, to: to ?? null };
   }
-  const ssnChanged = (ssn !== undefined && ssn !== (before?.ssn ?? null)) || !same(prevSens.ssn, parts.sensitive.ssn);
+  const digitsChanged = ssn !== undefined && ssnDiffers(before, ssn);
+  const ssnChanged = digitsChanged || !same(prevSens.ssn, parts.sensitive.ssn);
   if (ssnChanged) changed.push("ssn");
   if (changed.length === 0) return null;
 
   const fields = {
     dateOfBirth: nextDob ? new Date(`${nextDob}T00:00:00Z`) : null,
-    ...(ssn !== undefined ? { ssn } : {}),
+    // Encrypted, with its last four beside it (services/ssnCrypto.ts); only written when it changed.
+    ...(digitsChanged ? ssnColumns(opts.tenant.id, ssn ?? null) : {}),
     intake: JSON.stringify(parts.standard),
     intakeSensitive: JSON.stringify(parts.sensitive),
     updatedById: opts.userId,

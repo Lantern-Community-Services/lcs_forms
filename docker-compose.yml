@@ -63,6 +63,7 @@ services:
       # Required: the API refuses to start in production without it.
       JWT_SECRET: ${JWT_SECRET:-}
       TOKEN_ENCRYPTION_KEY: ${TOKEN_ENCRYPTION_KEY:-}
+      SSN_ENCRYPTION_KEY: ${SSN_ENCRYPTION_KEY:-}
       CORS_ORIGIN: ${APP_BASE_URL:-http://localhost:5200}
       APP_BASE_URL: ${APP_BASE_URL:-http://localhost:5200}
       TRUST_PROXY: ${TRUST_PROXY:-1}
