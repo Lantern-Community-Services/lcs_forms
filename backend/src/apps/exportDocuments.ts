@@ -210,6 +210,16 @@ function imageOf(dataUrl: string | undefined) {
   }
 }
 
+/** How wide an image is once fitted to w × h: read from a PNG's header; anything else is taken to fill w. */
+function fittedWidth(img: Buffer, w: number, h: number) {
+  if (img.length > 24 && img.readUInt32BE(0) === 0x89504e47) {
+    const iw = img.readUInt32BE(16);
+    const ih = img.readUInt32BE(20);
+    if (iw > 0 && ih > 0) return Math.min(w, (iw * h) / ih);
+  }
+  return w;
+}
+
 /** Draws an image fitted to w × h at (x, y); one PDFKit can't read is left out rather than failing the file. */
 function drawImage(doc: Doc, img: Buffer | null, x: number, y: number, w: number, h: number) {
   if (!img) return;
@@ -662,10 +672,22 @@ function drawSignatures(doc: Doc, b: Extract<Block, { type: "signatures" }>, pag
       }
       doc.moveTo(lx, lineY).lineTo(x + w, lineY).lineWidth(0.7).strokeColor(look.official ? "#555555" : BOX_LINE).stroke();
       const img = imageOf(it.image);
-      if (img) drawImage(doc, img, lx + 2, y + 1, Math.min(w - (lx - x) - 4, 160), SIG_H - 2);
+      // A signature and a printed name on one line ("Report Prepared By/Signature: ___"): the name keeps the room
+      // it needs, the signature gets the rest (at least 40pt), and the name follows the signature as drawn, on one
+      // line: a long one is set smaller (down to 7pt), and cut short only if even that doesn't fit.
+      const room = x + w - lx;
+      doc.font("Helvetica").fontSize(s);
+      const nameW = it.value ? doc.widthOfString(it.value) + 8 : 0;
+      const box = img ? Math.max(0, Math.min(160, it.value ? Math.max(40, room - 6 - nameW) : room - 4)) : 0;
+      const imgW = img ? fittedWidth(img, box, SIG_H - 2) : 0;
+      if (img) drawImage(doc, img, lx + 2, y + 1, box, SIG_H - 2);
       if (it.value) {
-        const vx = img ? lx + Math.min(w - (lx - x), 170) : lx + 2;
-        doc.font("Helvetica").fontSize(s).fillColor(look.ink).text(it.value, vx, lineY - capH + 1, { width: Math.max(10, x + w - vx - 2), lineBreak: false, ellipsis: true });
+        const vx = img ? lx + 2 + imgW + 6 : lx + 2;
+        const vw = Math.max(10, x + w - vx - 2);
+        const full = doc.font("Helvetica").fontSize(s).widthOfString(it.value);
+        const vs = full > vw ? Math.max(7, (s * vw) / full) : s;
+        const vh = lineH(doc, vs);
+        doc.fontSize(vs).fillColor(look.ink).text(it.value, vx, lineY - vh + 1, { width: vw, height: vh, lineBreak: false, ellipsis: true });
       }
       if (below && it.label) doc.font("Helvetica").fontSize(s).fillColor(look.ink).text(it.label, x, lineY + 3, { width: w, lineBreak: false });
       x += w + GAP;
