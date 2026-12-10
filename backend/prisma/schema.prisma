@@ -93,6 +93,11 @@ model Tenant {
   notes         String?   @db.NVarChar(Max)
   /// Identifier in an upstream system (Yardi, property-management export…).
   externalId    String?   @db.NVarChar(255)
+  /// Shelter residents: their DHS CARES number, the client's ID on every DHS form.
+  /// Digits only. No two active residents share one (routes/tenants.ts checks).
+  caresId       String?   @db.NVarChar(20)
+  /// Shelter residents: their bed, beside the unit (room or dorm) they're in.
+  bed           String?   @db.NVarChar(40)
   /// Elevated needs: more frequent check-ins, closer case management. Shown
   /// as a flag on the roster.
   highAcuity    Boolean   @default(false)
@@ -156,6 +161,7 @@ model Tenant {
   @@index([householdHeadId])
   @@index([updatedAt])
   @@index([lastName, firstName])
+  @@index([caresId])
 }
 
 /// A signal that a tenant is still around: a form submission that named them,
@@ -198,6 +204,12 @@ model TenantProfile {
   caseLeadId        String?   @db.NVarChar(64)
   /// Every other field, as JSON { key: value }.
   data              String    @default("{}") @db.NVarChar(Max)
+  /// Shelter intake (services/shelterIntake.ts), the answers anyone at the site may see, as JSON.
+  /// The date of birth and SSN are the columns above.
+  intake            String?   @db.NVarChar(Max)
+  /// Shelter intake, the sensitive answers (citizenship, homelessness, income, health), as JSON.
+  /// Only for clients.sensitive, and never stored on a device (public/sw.js).
+  intakeSensitive   String?   @db.NVarChar(Max)
   /// Optimistic concurrency, as on Tenant: every save presents the version it read.
   version           Int       @default(1)
   updatedById       String?   @db.NVarChar(64)
@@ -1093,6 +1105,11 @@ model User {
   /// program, referral, household) at their sites, whatever their role. Only an
   /// Admin turns it on; Admins always can. See permissions.ts CLIENT_INFO.
   clientInfoAccess          Boolean                @default(false)
+  /// "Can see sensitive client information": shelter residents' SSN (last four; the whole
+  /// number on request, logged), citizenship, homelessness history, income and health, at
+  /// their sites. Only an Admin turns it on; Admins and Site Managers always can, Arete
+  /// Staff never. See permissions.ts clients.sensitive.
+  sensitiveInfoAccess       Boolean                @default(false)
   /// Where the person works, chosen on their first sign-in: a JSON list of
   /// site ids and/or "main_office". Shown on their request; not access.
   locations                 String?                @db.NVarChar(Max)
@@ -1541,7 +1558,9 @@ model Notification {
   /// The form it came from, for per-form preferences. Not a relation: the
   /// notification outlives a deleted form.
   formId      String?   @db.NVarChar(64)
-  /// In the bell and the list. False when they only wanted it by email.
+  /// In the bell and the list. False when they only wanted it by email, and
+  /// once they delete or clear it: the row stays (without body or emailDetail)
+  /// so its email's link still opens the page.
   inApp       Boolean   @default(true)
   /// Needs attention now (an incident, an approval that can't wait): always
   /// in the app, emailed at once rather than in a daily summary, and shown
