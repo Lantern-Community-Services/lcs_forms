@@ -2,7 +2,7 @@ import PDFDocument from "pdfkit";
 import type { Tenant, TenantProfile } from "@prisma/client";
 import { ageOn } from "./clientProfile.js";
 import { LANTERN_LOGO_PNG } from "./lanternLogo.js";
-import { GENDER_NOT_LISTED, NOT_STATED, sensitiveValues, standardValues, type Contact, type IntakeValues, type Medication } from "./shelterIntake.js";
+import { GENDER_NOT_LISTED, NOT_STATED, SEX_NOT_LISTED, sensitiveValues, standardValues, type Contact, type IntakeValues, type Medication } from "./shelterIntake.js";
 
 /**
  * A shelter resident's intake printed as the shelters' paper form, "<Shelter>
@@ -100,26 +100,28 @@ export async function intakeDhsPdf(input: IntakePdfInput): Promise<Buffer> {
   });
   if (!sensitive) restricted(doc, L + 36, rows[4] + 8, "Restricted");
 
-  // Gender identity, race and ethnicity: tick boxes in two columns.
+  // Birth sex and current gender identity: the intake's own choices, in four
+  // columns, the "not listed" one with a line for their words. (The paper form's
+  // Male / Trans Male / Gender Nonconforming / Other came before these questions.)
   const C1 = 92;
   const C2 = 347;
-  // The paper form's boxes are Male, Trans Male, Gender Nonconforming and Other.
-  // From today's questions: Man is Male, or Trans Male when Female at birth;
-  // Non-binary and Genderqueer are Gender Nonconforming; anything else is written
-  // on the Other line in their words.
+  const COLS = [92, 207, 322, 437];
+  const birthSex = str(std.birthSex);
+  bold(doc, "Birth Sex:", 72, 270);
+  ["Female", "Male", "Intersex"].forEach((o, i) => check(doc, COLS[i], 285, o, birthSex === o));
+  const sexWords = birthSex === SEX_NOT_LISTED ? str(std.birthSexOther) : "";
+  if (!notListed(doc, 301, SEX_NOT_LISTED, birthSex === SEX_NOT_LISTED, sexWords)) overflow.push({ label: "Birth sex, in their words", text: sexWords });
+  check(doc, COLS[3], 301, NOT_STATED, birthSex === NOT_STATED);
+
   const genders = list(std.genderIdentity);
-  const man = genders.includes("Man");
-  const bornFemale = str(std.birthSex) === "Female";
-  const otherWords = genders
-    .filter((g) => g === "Woman" || g === GENDER_NOT_LISTED || g === NOT_STATED)
-    .map((g) => (g === GENDER_NOT_LISTED ? str(std.genderIdentityOther) || "Not listed" : g));
-  bold(doc, "Gender Identity:", 72, 270);
-  check(doc, C1, 285, "Male", man && !bornFemale);
-  check(doc, C1, 301, "Trans Male", man && bornFemale);
-  check(doc, C2, 285, "Gender Nonconforming", genders.includes("Non-binary") || genders.includes("Genderqueer"));
-  check(doc, C2, 301, "Other:", otherWords.length > 0);
-  rule(doc, 393, 526, 310);
-  if (otherWords.length) fill(doc, otherWords.join(", "), 396, 300, 128);
+  bold(doc, "Current Gender Identity:  (may select more than one)", 72, 316);
+  ["Woman", "Man", "Non-binary", "Genderqueer"].forEach((o, i) => check(doc, COLS[i], 331, o, genders.includes(o)));
+  const genderWords = genders.includes(GENDER_NOT_LISTED) ? str(std.genderIdentityOther) : "";
+  if (!notListed(doc, 347, GENDER_NOT_LISTED, genders.includes(GENDER_NOT_LISTED), genderWords)) overflow.push({ label: "Gender identity, in their words", text: genderWords });
+  check(doc, COLS[3], 347, NOT_STATED, genders.includes(NOT_STATED));
+
+  // Everything under them sits where the paper form has it, moved down to make room.
+  doc.save().translate(0, 47);
 
   const race = list(std.race);
   bold(doc, "Race:  (may select more than one)", 72, 316);
@@ -193,6 +195,7 @@ export async function intakeDhsPdf(input: IntakePdfInput): Promise<Buffer> {
       }
     });
   }
+  doc.restore();
 
   plain(doc, "10/23/2025", 72, 770);
   printedLine(doc, input);
@@ -405,6 +408,23 @@ function labeled(doc: PDF, label: string, value: string, x: number, top: number,
   const room = width - lw - 20;
   if (room >= 70) fill(doc, value, x + 6 + lw + 8, top + 5, room);
   else fill(doc, value, x + 6, top + height - 12.5, width - 12, 9.5);
+}
+
+/**
+ * A "not listed here" tick box, with a line after it holding their words.
+ * False when the words don't fit even shrunk: the line gets what fits and the
+ * caller sends them to the extra page.
+ */
+function notListed(doc: PDF, y: number, label: string, on: boolean, words: string): boolean {
+  const x = 92;
+  check(doc, x, y, `${label}:`, on);
+  const start = x + 15 + doc.font("Helvetica").fontSize(9.5).widthOfString(`${label}:`) + 4;
+  const end = 425;
+  rule(doc, start, end, y + 9);
+  if (!on || !words) return true;
+  const room = end - start - 5;
+  fill(doc, words, start + 3, y - 1, room);
+  return doc.font("Helvetica").fontSize(7).widthOfString(words) <= room;
 }
 
 /** A tick box with its label; ticked boxes get an X. */
