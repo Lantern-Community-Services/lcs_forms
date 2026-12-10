@@ -5,6 +5,7 @@ import { Card } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Chip } from "@/components/ui/chip";
 import { Input, Textarea } from "@/components/ui/input";
+import { BirthDateInput } from "@/components/ui/birth-date-input";
 import { Field } from "@/components/ui/label";
 import { Select } from "@/components/ui/select";
 import { Spinner } from "@/components/ui/misc";
@@ -12,7 +13,7 @@ import { useToast } from "@/components/ui/toast";
 import { ApiError } from "@/lib/api";
 import { useAuth } from "@/lib/auth";
 import { clientApi, useCaseLeadChoices, useClientFields, useClientProfile } from "@/lib/queries";
-import { emailProblem, phoneProblem, tidyEmail, typeEmail, typePhone } from "@/lib/formats";
+import { emailProblem, pastDateProblem, phoneProblem, tidyEmail, typeEmail, typePhone } from "@/lib/formats";
 import { cn, errorMessage, formatDateTime } from "@/lib/utils";
 import type { ClientField, ClientFieldsMeta, ClientProfile, ClientSection, ClientValue, ContactRow, TenantDetail } from "@/lib/types";
 
@@ -349,7 +350,8 @@ function changeProblem(section: ClientSection, changes: Record<string, unknown>)
   for (const f of section.fields) {
     const v = changes[f.key];
     if (v === null || v === undefined) continue;
-    const p = f.type === "phone" ? phoneProblem(String(v)) : f.type === "email" ? emailProblem(String(v)) : null;
+    const p =
+      f.type === "phone" ? phoneProblem(String(v)) : f.type === "email" ? emailProblem(String(v)) : f.column === "dateOfBirth" && v !== "" ? pastDateProblem(String(v)) : null;
     if (p) return `${f.label}: ${p}`;
     if (f.type === "contacts" && Array.isArray(v)) {
       for (const c of v as ContactRow[]) {
@@ -374,6 +376,7 @@ function FieldInput({ field, value, onChange, meta, tenant }: { field: ClientFie
     case "textarea":
       return <Textarea value={str} onChange={(e) => onChange(e.target.value)} />;
     case "date":
+      if (field.column === "dateOfBirth") return <BirthDateInput value={str || undefined} onChange={(v) => onChange(v ?? "")} label={field.label} />;
       return <Input type="date" value={str} onChange={(e) => onChange(e.target.value)} className={inputCls} />;
     case "year":
       return <Input type="number" inputMode="numeric" min={1900} max={new Date().getFullYear()} value={str} onChange={(e) => onChange(e.target.value ? Number(e.target.value) : undefined)} className={inputCls} />;
