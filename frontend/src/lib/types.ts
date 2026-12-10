@@ -579,6 +579,11 @@ export interface OutlookPrefs {
    * haven't signed out). Without it everything comes as an invite.
    */
   canWriteMine: boolean;
+  /**
+   * They can give the app their Microsoft sign-in back without signing out (Reconnect): the
+   * server keeps sign-ins for Outlook, and it's them, not someone viewing the site as them.
+   */
+  canReconnect?: boolean;
   email: string;
   answered: boolean;
   everySite: boolean;

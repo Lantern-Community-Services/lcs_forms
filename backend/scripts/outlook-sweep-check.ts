@@ -8,7 +8,12 @@
  *   - someone still following keeps their copies (past events' too), losing only lost ones;
  *   - nothing happens before it's due; without a sign-in it waits for one; a failure is tried later;
  *   - Exchange refusing the date filter falls back to the whole calendar, page by page;
- *   - the calendar_sweep migration queues one for exactly the people who chose "None for me".
+ *   - copies the app wrote that never got its tag (Exchange answering 409 after making one, so
+ *     the app wrote another: seen for real on 2026-12-10) come out too, known by the copy's own
+ *     words; the copy the app keeps, meetings sent for others and anything else of theirs stay;
+ *   - at most 20 clean-ups a run, longest waiting first, the rest on the next;
+ *   - the calendar_sweep migration queues one for exactly the people who chose "None for me",
+ *     and calendar_sweep_strays one for everyone the app may have written copies for.
  * Against a throwaway database and a fake Graph kept in memory: any other network call fails
  * the check, so nothing leaves this computer.
  *
@@ -215,6 +220,25 @@ const p = {
 // Nora's: one copy she shouldn't have.
 const noraCopy = await copy(nora.id, past, true);
 
+// Copies the app wrote that never got its tag, as Outlook's preview has them (read from a real one on 2026-12-10).
+const COPY_PREVIEW = "Open it in Lantern Forms for the details.\r\n\r\nFrom the Lantern Forms calendar. Changes made in Outlook aren't kept; change it in Lantern Forms.";
+const s = {
+  mikesStray: put(mike.id, { subject: "FY27 RD1 Internal Audit - Audubon", bodyPreview: COPY_PREVIEW }),
+  mikesTeamsStray: put(mike.id, { subject: "Case review", bodyPreview: `Join the Teams meeting\r\n\r\n${COPY_PREVIEW}` }),
+  // One the app tracks that lost its tag, of a past event he wouldn't get now.
+  mikesUntaggedTracked: put(mike.id, { subject: pastLost.title, bodyPreview: COPY_PREVIEW }),
+  mikesUntaggedMeeting: put(mike.id, { subject: "Audit walkthrough (sent, no tag)", attendees: [{}], bodyPreview: COPY_PREVIEW }),
+  mikesUntaggedTeams: put(mike.id, { subject: "Teams huddle (sent, no tag)", isOnlineMeeting: true, bodyPreview: COPY_PREVIEW }),
+  inviteWithCopyWords: put(mike.id, { subject: "Someone's invite quoting it", isOrganizer: false, bodyPreview: COPY_PREVIEW }),
+  cancelledWithCopyWords: put(mike.id, { subject: "Cancelled appointment", isCancelled: true, bodyPreview: COPY_PREVIEW }),
+  ownNoteQuotingIt: put(mike.id, { subject: "Notes", bodyPreview: "From the Lantern Forms calendar. Changes made in Outlook aren't kept; change it in Lantern Forms." }),
+  patsStray: put(pat.id, { subject: upcoming.title, bodyPreview: COPY_PREVIEW }),
+  // Pat's copy of the ongoing series, tracked, that lost its tag: still the one the app keeps.
+  patsUntaggedTracked: put(pat.id, { subject: weekly.title, bodyPreview: COPY_PREVIEW }),
+};
+await prisma.calendarCopy.create({ data: { eventId: pastLost.id, userId: mike.id, mailbox: "x@example.org", outlookEventId: s.mikesUntaggedTracked.id, hash: "h" } });
+await prisma.calendarCopy.create({ data: { eventId: weekly.id, userId: pat.id, mailbox: "x@example.org", outlookEventId: s.patsUntaggedTracked.id, hash: "h" } });
+
 const has = (userId: string, it: Item) => calendarOf(userId).has(it.id);
 const sweepAt = async (userId: string) => (await prisma.user.findUniqueOrThrow({ where: { id: userId }, select: { calendarSweepAt: true } })).calendarSweepAt;
 const due = (userIds: string[], at = new Date(Date.now() - 1000)) => prisma.user.updateMany({ where: { id: { in: userIds } }, data: { calendarSweepAt: at } });
@@ -230,6 +254,20 @@ await prisma.user.updateMany({ where: { id: { in: [mike.id, pat.id, nora.id, una
 await prisma.$executeRawUnsafe(exec);
 check((await sweepAt(mike.id)) && (await sweepAt(nora.id)), "it queues one for people who turned it off");
 check(!(await sweepAt(pat.id)) && !(await sweepAt(una.id)), "not for someone still following, nor someone never asked");
+await prisma.user.updateMany({ where: { id: { in: [mike.id, pat.id, nora.id, una.id] } }, data: { calendarSweepAt: null } });
+
+// The calendar_sweep_strays migration: one for everyone who answered, or has copies the app wrote.
+const strays = readFileSync(new URL("../prisma/migrations/20261210180000_calendar_sweep_strays/migration.sql", import.meta.url), "utf8");
+const update = /(UPDATE u SET[\s\S]*?);\s*COMMIT/.exec(strays)?.[1];
+check(update, "the strays migration has its UPDATE");
+await prisma.$executeRawUnsafe(update);
+check((await sweepAt(mike.id)) && (await sweepAt(pat.id)) && (await sweepAt(nora.id)), "it queues one for everyone who answered, following or not");
+check(!(await sweepAt(una.id)), "not for someone never asked who has no copies");
+await prisma.user.updateMany({ where: { id: { in: [mike.id, pat.id, nora.id, una.id] } }, data: { calendarSweepAt: null } });
+const unasCopy = await prisma.calendarCopy.create({ data: { eventId: past.id, userId: una.id, mailbox: "x@example.org", outlookEventId: "una-item", hash: "h" } });
+await prisma.$executeRawUnsafe(update);
+check(await sweepAt(una.id), "but for someone never asked who has a copy the app wrote");
+await prisma.calendarCopy.delete({ where: { id: unasCopy.id } });
 await prisma.user.updateMany({ where: { id: { in: [mike.id, pat.id, nora.id, una.id] } }, data: { calendarSweepAt: null } });
 
 // ── 1. Not due yet: the popup's save re-sends events first, nothing swept ──
@@ -260,6 +298,14 @@ check(!has(mike.id, m.cancelledInvite) && !has(mike.id, m.cancelledByRemoval) &&
 check(has(mike.id, m.meetingHeSent) && has(mike.id, m.legacyMeetingHeSent), "meetings he sent for others stay (removing one would call it off)");
 check(has(mike.id, m.inviteStillOn), "an invite that wasn't cancelled stays");
 check(has(mike.id, m.someoneElsesCancelled) && has(mike.id, m.ownAppointment) && has(mike.id, m.oldOwnAppointment), "his own things stay, cancelled or not");
+check(!has(mike.id, s.mikesStray) && !has(mike.id, s.mikesTeamsStray), "copies the app wrote that never got its tag come out (a Teams event's too)");
+check(
+  !has(mike.id, s.mikesUntaggedTracked) && !(await prisma.calendarCopy.findFirst({ where: { userId: mike.id, eventId: pastLost.id } })),
+  "a tracked copy that lost its tag, of an event he wouldn't get now, comes out and is forgotten"
+);
+check(has(mike.id, s.mikesUntaggedMeeting) && has(mike.id, s.mikesUntaggedTeams), "meetings he sent in the app's words but without its tag stay");
+check(has(mike.id, s.inviteWithCopyWords) && has(mike.id, s.cancelledWithCopyWords), "an invite to him and a cancelled item in the copy's words stay");
+check(has(mike.id, s.ownNoteQuotingIt), "his own item with only part of the copy's words stays");
 const mikeLists = lists(mike.id);
 check(mikeLists.length > 1 && mikeLists.every((c) => filterOf(c) === "createdDateTime ge 2026-10-01T00:00:00Z"), "it looks only since the app began writing, page by page");
 check(!calls.some((c) => c.userId === mike.id && c.method === "DELETE" && [m.meetingHeSent, m.inviteStillOn, m.ownAppointment].some((x) => c.path === `/events/${x.id}`)), "no delete was even tried on what stays");
@@ -272,6 +318,8 @@ await runQueue();
 check(!(await sweepAt(pat.id)), "Pat's clean-up is done");
 check(has(pat.id, p.pastCopy) && has(pat.id, p.upcomingCopy), "copies of events Pat still gets stay, past ones included");
 check(!has(pat.id, p.lost) && !has(pat.id, p.cancelledInvite), "a lost copy and a cancelled invite come out");
+check(!has(pat.id, s.patsStray), "an untagged copy beside the one the app keeps comes out");
+check(has(pat.id, s.patsUntaggedTracked), "the copy the app tracks stays though it lost its tag (the event's next send tags it again)");
 const patLists = lists(pat.id);
 check(patLists.some((c) => filterOf(c) !== null) && patLists.some((c) => filterOf(c) === null), "Exchange refusing the date filter: the whole calendar is looked through instead");
 
@@ -313,10 +361,30 @@ useGraphForTests(
 await runQueue();
 check(calls.length > before && (await sweepAt(mike.id))?.getTime() === resaved.getTime(), "a save during a clean-up keeps the next one due");
 
+// ── 6. A crowd due at once: 20 a run, longest waiting first ─────────────────
+
+useGraphForTests(fakeGraph, async (userId) => (signedIn.has(userId) ? `token-${userId}` : null));
+const crowd = [];
+for (let i = 0; i < 22; i++) crowd.push(await person(`Crowd ${i}`, { calendarSyncSetAt: null }));
+for (const [i, c] of crowd.entries()) {
+  signedIn.add(c.id);
+  await due([c.id], new Date(Date.now() - (crowd.length - i) * 1000));
+}
+await runQueue();
+const stillDue = [];
+for (const c of crowd) if (await sweepAt(c.id)) stillDue.push(c.id);
+check(stillDue.length === 2 && stillDue.includes(crowd[20].id) && stillDue.includes(crowd[21].id), "22 due at once: the 20 waiting longest are done in one run");
+await runQueue();
+let left = 0;
+for (const c of crowd) if (await sweepAt(c.id)) left++;
+check(left === 0, "the other 2 on the next");
+
 // ── Clean up ────────────────────────────────────────────────────────────────
 
 await prisma.calendarEvent.deleteMany({ where: { id: { in: [past.id, pastLost.id, upcoming.id, weekly.id] } } });
-await prisma.user.deleteMany({ where: { id: { in: [mike.id, pat.id, nora.id, una.id] } } });
+await prisma.user.deleteMany({ where: { id: { in: [mike.id, pat.id, nora.id, una.id, ...crowd.map((c) => c.id)] } } });
 await prisma.site.delete({ where: { id: site.id } });
 await prisma.$disconnect();
 console.log(`\nAll ${passed} checks passed.`);
+// The queue may have set itself to come round again (kick): nothing's left for it here.
+process.exit(0);
