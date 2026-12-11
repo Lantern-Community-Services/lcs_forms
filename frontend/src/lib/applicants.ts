@@ -84,6 +84,8 @@ export interface Applicant {
   eligibilityNotes: string | null;
   /** The intake's answers by client information key. Demographics, veteran status, emergency contacts and data quality only come with clients.view. */
   client: Record<string, ClientValue>;
+  /** Their SSN's last four, never the whole number: only with clients.view. Moves to their profile when they're accepted. */
+  ssn: { last4: string; masked: string } | null;
   stage: string;
   stageLabel: string;
   stageDate: string;
@@ -127,6 +129,8 @@ export interface ApplicantContact {
 }
 
 export interface ApplicantsMeta {
+  /** "Show" on an SSN shows this person the whole number (Admins). */
+  canSeeSsn?: boolean;
   /** The document checklist's file picker types. */
   documentAccept?: string;
   waitingOn: { key: string; label: string; hint: string }[];
@@ -179,6 +183,8 @@ export interface ApplicantDetails {
   eligibilityNotes?: string | null;
   /** Intake answers to set (null clears one); the ones not sent stay as they are. */
   client?: Record<string, unknown>;
+  /** Their SSN: left out keeps the one on file. */
+  ssn?: string | null;
 }
 
 export function useApplicantsMeta(enabled = true) {
@@ -245,6 +251,8 @@ export const applicantsApi = {
   logContact: (id: string, body: { date?: string; method: string; result: string; note?: string | null; stopWaiting?: boolean }) =>
     api.post<Applicant>(`/applicants/${id}/contacts`, body),
   removeContact: (id: string, contactId: string) => api.delete<Applicant>(`/applicants/${id}/contacts/${contactId}`),
+  /** The whole SSN, for Admins: the look goes in the audit log. */
+  revealSsn: (id: string) => api.post<{ ssn: string }>(`/applicants/${encodeURIComponent(id)}/ssn`, {}),
 };
 
 /** Staff who can be the applicant's case lead (people approved for their site). */

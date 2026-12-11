@@ -196,8 +196,12 @@ model TenantProfile {
   tenantId          String    @id @db.NVarChar(64)
   tenant            Tenant    @relation(fields: [tenantId], references: [id], onDelete: Cascade)
   dateOfBirth       DateTime? @db.Date
-  /// Nine digits. Never sent whole except to clients.ssn (Admins), and each time audited.
-  ssn               String?   @db.NVarChar(9)
+  /// The SSN, encrypted with SSN_ENCRYPTION_KEY and bound to this row ("v1.<iv>.<tag>.<ciphertext>",
+  /// services/ssnCrypto.ts); nine plain digits only until encryptStoredSsns() runs. Decrypted only when
+  /// someone asks for the whole number (each time audited), never sent whole otherwise.
+  ssn               String?   @db.NVarChar(200)
+  /// The SSN's last four digits, for the "•••-••-1234" screens show without decrypting it.
+  ssnLast4          String?   @db.NVarChar(4)
   /// Program (building – funder – population), one of clientFields PROGRAMS.
   program           String?   @db.NVarChar(255)
   /// User id of their case lead. Not a relation: a removed user stays named in the audit log.
@@ -237,6 +241,11 @@ model Applicant {
   lastName         String          @default("") @db.NVarChar(255)
   preferredName    String?         @db.NVarChar(255)
   dateOfBirth      DateTime?       @db.Date
+  /// Their SSN, encrypted with SSN_ENCRYPTION_KEY and bound to this row (services/ssnCrypto.ts), like a
+  /// resident's. Moves to their profile when they're accepted, and is cleared here.
+  ssn              String?         @db.NVarChar(200)
+  /// The SSN's last four digits, for the "•••-••-1234" the screens show without decrypting it.
+  ssnLast4         String?         @db.NVarChar(4)
   phone            String?         @db.NVarChar(40)
   email            String?         @db.NVarChar(200)
   /// clientFields referralSource options (HASA, DSS/HRA, …).

@@ -30,6 +30,7 @@ import {
   type IntakeChanges,
 } from "../services/shelterIntake.js";
 import { intakeDhsPdf } from "../services/shelterIntakePdf.js";
+import { openSsn } from "../services/ssnCrypto.js";
 import { clockFrom, cutoff, displayName, HOLD_CLOCK, isOnHold, isSentToReview, publicTenant, REVIEW_CLOCK, serializeTenant } from "../services/roster.js";
 import { formerNamesAfter, nameHistory, parseFormerNames } from "../services/nameHistory.js";
 import { reviewsRoster } from "../services/permissions.js";
@@ -377,8 +378,11 @@ tenantsRouter.post(
   asyncHandler(async (req, res) => {
     await clientInfoGate(req, "clients.ssn");
     const t = await loadTenant(req, req.params.id);
-    const p = await prisma.tenantProfile.findUnique({ where: { tenantId: t.id }, select: { ssn: true } });
+    const p = await prisma.tenantProfile.findUnique({ where: { tenantId: t.id }, select: { tenantId: true, ssn: true } });
     if (!p?.ssn) throw notFound("No Social Security Number on file.");
+    // Decrypted here, for this request only (services/ssnCrypto.ts).
+    const ssn = openSsn(p);
+    if (!ssn) throw new HttpError(503, "The Social Security Number on file couldn't be decrypted. Tell IT: the SSN encryption key may be missing or changed.");
     await audit({
       actor: actorOf(req),
       action: "tenant.ssn_viewed",
@@ -387,7 +391,7 @@ tenantsRouter.post(
       summary: `Viewed the full Social Security Number of ${displayName(t)}`,
     });
     res.setHeader("Cache-Control", "no-store");
-    res.json({ ssn: formatSsn(p.ssn) });
+    res.json({ ssn: formatSsn(ssn) });
   })
 );
 
@@ -487,8 +491,11 @@ tenantsRouter.post(
   requirePermission("roster.view"),
   asyncHandler(async (req, res) => {
     const t = await intakeTenant(req, "clients.sensitive");
-    const p = await prisma.tenantProfile.findUnique({ where: { tenantId: t.id }, select: { ssn: true } });
+    const p = await prisma.tenantProfile.findUnique({ where: { tenantId: t.id }, select: { tenantId: true, ssn: true } });
     if (!p?.ssn) throw notFound("No Social Security Number on file.");
+    // Decrypted here, for this request only (services/ssnCrypto.ts).
+    const ssn = openSsn(p);
+    if (!ssn) throw new HttpError(503, "The Social Security Number on file couldn't be decrypted. Tell IT: the SSN encryption key may be missing or changed.");
     await audit({
       actor: actorOf(req),
       action: "tenant.ssn_viewed",
@@ -497,7 +504,7 @@ tenantsRouter.post(
       summary: `Viewed the full Social Security Number of ${displayName(t)}`,
     });
     res.setHeader("Cache-Control", "no-store");
-    res.json({ ssn: formatSsn(p.ssn) });
+    res.json({ ssn: formatSsn(ssn) });
   })
 );
 
@@ -514,13 +521,15 @@ tenantsRouter.post(
     const t = await intakeTenant(req);
     const sensitive = req.user!.permissions.includes("clients.sensitive");
     const p = await prisma.tenantProfile.findUnique({ where: { tenantId: t.id } });
-    const pdf = await intakeDhsPdf({ tenant: t, siteName: t.site.name, profile: p, sensitive, printedBy: req.user!.name, at: new Date() });
+    // The whole SSN is decrypted only for someone who may see it (services/ssnCrypto.ts).
+    const fullSsn = sensitive ? openSsn(p) : null;
+    const pdf = await intakeDhsPdf({ tenant: t, siteName: t.site.name, profile: p, sensitive, ssn: fullSsn, printedBy: req.user!.name, at: new Date() });
     await audit({
       actor: actorOf(req),
       action: "tenant.intake_exported",
       tenantId: t.id,
       siteId: t.siteId,
-      summary: `Printed the intake (DHS form) for ${displayName(t)}${sensitive && p?.ssn ? ", with the full Social Security Number" : sensitive ? "" : ", without the sensitive answers"}`,
+      summary: `Printed the intake (DHS form) for ${displayName(t)}${fullSsn ? ", with the full Social Security Number" : sensitive ? "" : ", without the sensitive answers"}`,
     });
     const base = `Intake - ${t.lastName || t.firstName}${t.lastName ? `, ${t.firstName}` : ""}${t.caresId ? ` - CARES ${t.caresId}` : ""}`;
     const ascii = base.normalize("NFKD").replace(/[^ -~]/g, "").replace(/["\/:*?<>|]/g, "");
@@ -626,7 +635,7 @@ tenantsRouter.post(
         },
         include: { site: { select: SITE_SELECT } },
       });
-      if (intake) await tx.tenantProfile.create({ data: { tenantId: created.id, ...newIntakeRow(intake, req.user!.userId) } });
+      if (intake) await tx.tenantProfile.create({ data: { tenantId: created.id, ...newIntakeRow(created.id, intake, req.user!.userId) } });
       return created;
     });
     let profile: Awaited<ReturnType<typeof saveProfile>> = null;

@@ -14,6 +14,7 @@ import {
 } from "./clientFields.js";
 import { displayName } from "./roster.js";
 import { DOCUMENT_AUDIT_ACTIONS } from "./clientDocuments.js";
+import { ssnColumns, ssnDiffers, ssnLast4, ssnView } from "./ssnCrypto.js";
 
 /**
  * Reading and saving a resident's client information (TenantProfile). The
@@ -75,7 +76,7 @@ export async function profileView(tenant: TenantWithSite, p: TenantProfile | nul
     /** 0 = nothing saved yet; a save presents it like a Tenant's version. */
     version: p?.version ?? 0,
     values,
-    ssn: p?.ssn && !opts.hideSsn ? { last4: p.ssn.slice(-4), masked: maskSsn(p.ssn) } : null,
+    ssn: opts.hideSsn ? null : ssnView(p),
     /** This person may neither see nor change the SSN (a shelter resident, no clients.sensitive). */
     ssnHidden: Boolean(opts.hideSsn),
     age: ageOn(values.dateOfBirth as string | undefined),
@@ -183,7 +184,8 @@ export async function saveProfile(opts: {
     if (f.type === "ssn") continue;
     if (!sameValue(prev[f.key], next[f.key])) diff[f.key] = { from: prev[f.key] ?? null, to: next[f.key] ?? null };
   }
-  if (ssn !== undefined && ssn !== (before?.ssn ?? null)) diff.ssn = { from: maskSsn(before?.ssn), to: maskSsn(ssn) };
+  const ssnChanged = ssn !== undefined && ssnDiffers(before, ssn);
+  if (ssnChanged) diff.ssn = { from: maskSsn(ssnLast4(before)), to: maskSsn(ssn) };
   const changed = Object.keys(diff);
   if (changed.length === 0) return null;
   // Still named in the summary (changed), never shown, not even its last four.
@@ -196,7 +198,8 @@ export async function saveProfile(opts: {
     dateOfBirth: next.dateOfBirth ? new Date(`${next.dateOfBirth}T00:00:00Z`) : null,
     program: (next.program as string | undefined) ?? null,
     caseLeadId: (next.caseLead as string | undefined) ?? null,
-    ...(ssn !== undefined ? { ssn } : {}),
+    // Encrypted, with its last four beside it (services/ssnCrypto.ts); only written when it changed.
+    ...(ssnChanged ? ssnColumns(tenant.id, ssn ?? null) : {}),
     data: JSON.stringify(data),
     updatedById: opts.userId,
   };
