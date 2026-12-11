@@ -4,10 +4,11 @@ import { Building2, CheckCircle2, ChevronDown, ChevronRight, ChevronsDownUp, Che
 import { Page } from "@/components/shell/AppShell";
 import { PhoneHeader } from "@/components/shell/PhoneHeader";
 import { PageHelp } from "@/components/PageHelp";
-import { applicantMatches, parseRosterSearch, tenantMatches, unitMatches, type SearchView } from "@/lib/rosterSearch";
+import { applicantMatches, floorOf, parseRosterSearch, tenantMatches, unitMatches, type RosterSearch, type SearchView } from "@/lib/rosterSearch";
+import { candidatesFor, suggest, tally, type Tally } from "@/lib/rosterSuggest";
+import { RosterSearchBox } from "@/components/roster/RosterSearchBox";
 import { Card } from "@/components/ui/card";
 import { Button, buttonVariants } from "@/components/ui/button";
-import { SearchInput } from "@/components/ui/input";
 import { Avatar } from "@/components/ui/avatar";
 import { TenantStatusBadge } from "@/components/ui/badge";
 import { EmptyState } from "@/components/ui/misc";
@@ -304,7 +305,8 @@ export function RosterPage() {
     () => ["active", "archived", ...(applicantsOn ? (["applicants"] as const) : []), ...(unitsMode ? (["ready", "vacant"] as const) : [])],
     [applicantsOn, unitsMode]
   );
-  const search = useMemo(() => parseRosterSearch(query, { sites: selected, programs, views: searchViews }), [query, selected, programs, searchViews]);
+  const searchCtx = useMemo(() => ({ sites: selected, programs, views: searchViews }), [selected, programs, searchViews]);
+  const search = useMemo(() => parseRosterSearch(query, searchCtx), [query, searchCtx]);
   const lastSearchView = useRef<SearchView | undefined>(undefined);
   useEffect(() => {
     if (search.view && search.view !== lastSearchView.current && search.view !== tab) setTab(search.view === "active" ? null : search.view);
@@ -312,14 +314,52 @@ export function RosterPage() {
   }, [search.view, tab, setTab]);
   const unitTypeById = useMemo(() => new Map((unitData?.units ?? []).map((u) => [u.id, u.unitType])), [unitData]);
   const headIds = useMemo(() => new Set(active.map((t) => t.householdHeadId).filter((id): id is string => Boolean(id))), [active]);
+  const matchEnv = useMemo(
+    () => ({
+      siteName: (id: string) => siteById.get(id)?.name ?? "",
+      unitType: (id: string | null | undefined) => (id ? unitTypeById.get(id) ?? null : null),
+      isHead: (id: string) => headIds.has(id),
+    }),
+    [siteById, unitTypeById, headIds]
+  );
+
+  // Filters to offer under the search box (lib/rosterSuggest.ts), for the filter in view, each with
+  // how many it finds there. Removed people only load on Removed, so it's only counted there.
+  const countFor = useCallback(
+    (s: RosterSearch): Tally | null => {
+      const view = s.view ?? tab;
+      const name = (id: string, fallback?: string | null) => siteById.get(id)?.name ?? fallback ?? "";
+      if (view === "archived") return tab === "archived" ? tally(removed, (t) => tenantMatches(t, s, matchEnv)) : null;
+      if (view === "applicants") return tally(applicants, (a) => applicantMatches(a, s, name(a.siteId, a.siteName)));
+      if (view === "vacant") return tally(vacantUnits, (u) => unitMatches(u, s, name(u.siteId)));
+      if (view === "ready") return tally(waiting, (t) => tenantMatches(t, s, matchEnv));
+      return tally(active, (t) => tenantMatches(t, s, matchEnv));
+    },
+    [tab, removed, applicants, vacantUnits, waiting, active, siteById, matchEnv]
+  );
+  const candidates = useMemo(() => {
+    const occupied = (unitData?.units ?? []).filter((u) => !u.vacant && siteById.has(u.siteId));
+    return candidatesFor({
+      view: tab,
+      sites: multiSite ? selected.map((s) => s.name) : [],
+      unitTypes: (tab === "vacant" ? vacantUnits : occupied).map((u) => u.unitType),
+      floors: (tab === "vacant" ? vacantUnits.map((u) => u.label) : active.map((t) => t.unit)).map(floorOf).filter((f): f is string => Boolean(f)),
+      programs,
+      agencies: [...new Set(applicants.map((a) => a.referralAgency).filter((a): a is string => Boolean(a)))],
+      units: unitsMode,
+      // unitsMode: case management is on, so a supportive site here keeps units (and households where it says so).
+      households: unitsMode && selected.some((s) => s.households && s.siteType === "supportive"),
+    });
+  }, [tab, unitData, siteById, multiSite, selected, vacantUnits, active, programs, applicants, unitsMode]);
+  const typedForSuggestions = useDeferredValue(q);
+  const suggestions = useMemo(
+    () => suggest(typedForSuggestions, candidates, (text) => parseRosterSearch(text, searchCtx), countFor),
+    [typedForSuggestions, candidates, searchCtx, countFor]
+  );
 
   const rows = useMemo<Row[]>(() => {
     const siteName = (id: string, fallback?: string | null) => siteById.get(id)?.name ?? fallback ?? "";
-    const env = {
-      siteName: (id: string) => siteName(id),
-      unitType: (id: string | null | undefined) => (id ? unitTypeById.get(id) ?? null : null),
-      isHead: (id: string) => headIds.has(id),
-    };
+    const env = matchEnv;
     const people = (list: Tenant[]) =>
       list
         // An old name finds them too (formerNames, kept on each rename).
@@ -359,7 +399,7 @@ export function RosterPage() {
           ? Number(Boolean(a.t.householdHeadId)) - Number(Boolean(b.t.householdHeadId)) || a.t.displayName.localeCompare(b.t.displayName)
           : Number(a.kind === "tenant") - Number(b.kind === "tenant"))
     );
-  }, [active, removed, waiting, tab, search, vacantUnits, siteById, unitsMode, applicants, unitTypeById, headIds]);
+  }, [active, removed, waiting, tab, search, vacantUnits, siteById, unitsMode, applicants, matchEnv]);
 
   // Grouped by site whenever more than one is in view. The archived tab is
   // sorted by removal date across sites, so it stays one flat list.
@@ -501,11 +541,12 @@ export function RosterPage() {
 
   const help = { article: "roster", text: "The residents at your sites. Search by name or unit, and open someone for their details." };
   const searchBox = (className: string) => (
-    <SearchInput
+    <RosterSearchBox
       value={q}
-      onChange={(e) => setQ(e.target.value)}
+      onChange={setQ}
       placeholder={tab === "vacant" ? "Search unit or type" : tab === "applicants" ? "Search name or who referred them" : "Search name or unit"}
-      wrapperClassName={className}
+      suggestions={suggestions}
+      className={className}
     />
   );
   // Edit units on Vacant: the Units screen, not a tab of its own.

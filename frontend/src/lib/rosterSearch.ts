@@ -365,6 +365,14 @@ export function parseRosterSearch(input: string, ctx: SearchContext): RosterSear
   take(/\b(?:unit|apt|apartment|room|rm|suite)(?:\s*#\s*|\s+)([a-z]{0,3}\d+[a-z0-9-]*|[a-z])\b|#\s*([a-z]{0,3}\d+[a-z0-9-]*)\b/, (m) => add({ k: "unit", label: m[1] ?? m[2] }));
   take(/\bbed\s+#?\s*([a-z]?\d+[a-z]?|[a-z])\b|\bbed#?(\d+)\b/, (m) => add({ k: "bed", label: m[1] ?? m[2] }));
 
+  // Programs, by name: before sites, since a program's name may hold its site's ("Amber Hall - HASA Single Adult").
+  for (const p of ctx.programs) {
+    const name = p.toLowerCase();
+    if (name.length < 3) continue;
+    take(new RegExp(String.raw`(?<![a-z0-9])${escape(name)}(?![a-z0-9])`), () => add({ k: "program", text: name }));
+  }
+  take(/\bprogram\s+([a-z0-9][a-z0-9 &'-]*?)(?=\s{2,}|\s*$)/, (m) => add({ k: "program", text: m[1].trim() }));
+
   // Sites: by full name anywhere, or its first word after "at"/"in" ("at Amber"), since "Amber" alone may be a name.
   const siteIds: string[] = [];
   for (const s of ctx.sites) {
@@ -392,13 +400,6 @@ export function parseRosterSearch(input: string, ctx: SearchContext): RosterSear
   take(/\beligible\b/, () => add({ k: "stage", stage: "eligible" }));
   take(/\b(?:viewings?|tours?)(?: (?:scheduled|booked|set))?\b|\bscheduled (?:for )?an? (?:viewing|tour)\b/, () => add({ k: "stage", stage: "viewing_scheduled" }));
 
-  // Programs, by name.
-  for (const p of ctx.programs) {
-    const name = p.toLowerCase();
-    if (name.length < 3) continue;
-    take(new RegExp(String.raw`(?<![a-z0-9])${escape(name)}(?![a-z0-9])`), () => add({ k: "program", text: name }));
-  }
-  take(/\bprogram\s+([a-z0-9][a-z0-9 &'-]*?)(?=\s{2,}|\s*$)/, (m) => add({ k: "program", text: m[1].trim() }));
 
   out.words = rest
     .split(/\s+/)
