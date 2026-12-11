@@ -1,9 +1,10 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { Link } from "react-router-dom";
-import { CheckCircle2, Circle, ClipboardList, Plus } from "lucide-react";
+import { CheckCircle2, Circle, ClipboardList, Plus, Trash2, UserRound } from "lucide-react";
 import { Page, PageHeader } from "@/components/shell/AppShell";
 import { Card } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
+import { Checkbox } from "@/components/ui/checkbox";
 import { Input, SearchInput, Textarea } from "@/components/ui/input";
 import { Field } from "@/components/ui/label";
 import { Select } from "@/components/ui/select";
@@ -16,7 +17,7 @@ import { SitePicker, useSiteSelection } from "@/lib/site";
 import { useAuth } from "@/lib/auth";
 import { fmtDay, todayLocal, useResidencyFor, useResidencyRefresh } from "@/lib/residency";
 import {
-  applicantsApi, useApplicantReport, useApplicants, useApplicantsMeta,
+  applicantsApi, useApplicantLeadChoices, useApplicantReport, useApplicants, useApplicantsMeta,
   type Applicant, type ApplicantDetails, type ApplicantReport, type ApplicantsMeta, type ApplicantStatus,
 } from "@/lib/applicants";
 import { useSearchParam } from "@/lib/useSearchParam";
@@ -52,7 +53,7 @@ const columnLabel = (meta: ApplicantsMeta | undefined, key: string) =>
 const asResident = (r: { id: string; displayName: string }) => ({ id: r.id, displayName: r.displayName }) as Tenant;
 
 export function ApplicantsPage() {
-  const { can } = useAuth();
+  const { can, user } = useAuth();
   const { codes, setCodes, selected, param } = useSiteSelection();
   const residencyFor = useResidencyFor();
   const sites = selected.filter((s) => residencyFor(s));
@@ -62,6 +63,10 @@ export function ApplicantsPage() {
   const status: ApplicantStatus = statusParam === "closed" || statusParam === "all" ? statusParam : "open";
   const [stageParam, setStage] = useSearchParam("stage");
   const [programParam, setProgram] = useSearchParam("program");
+  // Waiting on: a WAITING_ON key, "any" (waiting on something) or "none".
+  const [waitingParam, setWaiting] = useSearchParam("waiting");
+  const [mineParam, setMine] = useSearchParam("mine");
+  const mine = mineParam === "1";
   const [q, setQ] = useState("");
   const { data, isLoading } = useApplicants(param, status, on);
   const { data: meta } = useApplicantsMeta(on);
@@ -69,7 +74,7 @@ export function ApplicantsPage() {
   const manage = data?.can.manage ?? can("roster.edit");
   const [openId, setOpenId] = useState<string | null>(null);
   const [adding, setAdding] = useState(false);
-  const [movingIn, setMovingIn] = useState<{ siteId: string; resident: Tenant } | null>(null);
+  const [movingIn, setMovingIn] = useState<{ siteId: string; resident: Tenant; date?: string | null } | null>(null);
 
   const items = useMemo(() => {
     const query = q.trim().toLowerCase();
@@ -77,9 +82,12 @@ export function ApplicantsPage() {
       (a) =>
         (!stageParam || a.stage === stageParam) &&
         (!programParam || a.program === programParam) &&
-        (!query || [a.displayName, a.firstName, a.lastName, a.referralAgency, a.phone].some((v) => v?.toLowerCase().includes(query)))
+        (!waitingParam || (waitingParam === "any" ? Boolean(a.waitingOn) : waitingParam === "none" ? !a.waitingOn : a.waitingOn === waitingParam)) &&
+        (!mine || a.caseLead?.id === user?.id) &&
+        (!query || [a.displayName, a.firstName, a.lastName, a.referralAgency, a.phone, a.caseLead?.name].some((v) => v?.toLowerCase().includes(query)))
     );
-  }, [data, stageParam, programParam, q]);
+  }, [data, stageParam, programParam, waitingParam, mine, user?.id, q]);
+  const filtered = Boolean(q || stageParam || programParam || waitingParam || mine);
   const programs = (meta?.programs ?? []).filter((p) => sites.some((s) => s.code === p.site));
   const multiSite = sites.length > 1;
   const showing = items.find((a) => a.id === openId) ?? (data?.items ?? []).find((a) => a.id === openId) ?? null;
@@ -143,15 +151,45 @@ export function ApplicantsPage() {
                 options={programs.map((p) => ({ value: p.value, label: p.value }))}
               />
             )}
-            <SearchInput value={q} onChange={(e) => setQ(e.target.value)} placeholder="Search name or who referred them" wrapperClassName="min-w-0 md:min-w-[280px] md:flex-1" />
+            {/* Waiting on and Mine share a line, phone included. */}
+            <div className="flex gap-2">
+              {status !== "closed" && (
+                <Select
+                  value={waitingParam ?? ""}
+                  onChange={(e) => setWaiting(e.target.value || null)}
+                  placeholder="Waiting on anything or nothing"
+                  aria-label="Waiting on"
+                  className="min-h-[40px] min-w-0 flex-1 md:w-[230px] md:flex-none"
+                  options={[
+                    { value: "any", label: "Waiting on something" },
+                    ...(meta?.waitingOn ?? []).map((w) => ({ value: w.key, label: `Waiting on ${w.label.toLowerCase()}` })),
+                    { value: "none", label: "Not waiting" },
+                  ]}
+                />
+              )}
+              <button
+                type="button"
+                aria-pressed={mine}
+                onClick={() => setMine(mine ? null : "1")}
+                className={cn(
+                  "inline-flex min-h-[40px] shrink-0 items-center justify-center gap-1.5 rounded-input border px-3 text-label font-semibold",
+                  status === "closed" && "flex-1 md:flex-none",
+                  mine ? "border-navy bg-navsel text-accent dark:text-white" : "border-hairline text-ink hover:bg-rowhover"
+                )}
+                title="Applicants you're the case lead for"
+              >
+                <UserRound className="h-4 w-4" /> Mine
+              </button>
+            </div>
+            <SearchInput value={q} onChange={(e) => setQ(e.target.value)} placeholder="Search name, who referred them or case lead" wrapperClassName="min-w-0 md:min-w-[280px] md:flex-1" />
           </div>
 
           {isLoading || !data ? (
             <LoadingState />
           ) : items.length === 0 ? (
             <EmptyState
-              title={q || stageParam || programParam ? "Nobody matches" : status === "closed" ? "Nobody closed yet" : "No open applicants"}
-              hint={!q && !stageParam && status === "open" && manage ? "Add someone when a referral comes in." : undefined}
+              title={filtered ? "Nobody matches" : status === "closed" ? "Nobody closed yet" : "No open applicants"}
+              hint={!filtered && status === "open" && manage ? "Add someone when a referral comes in." : undefined}
             />
           ) : (
             <>
@@ -175,14 +213,14 @@ export function ApplicantsPage() {
           sites={sites}
           manage={manage}
           onClose={() => setOpenId(null)}
-          onMoveIn={(resident) => {
+          onMoveIn={(resident, date) => {
             setOpenId(null);
-            setMovingIn({ siteId: showing.siteId, resident });
+            setMovingIn({ siteId: showing.siteId, resident, date: date ?? showing.moveInPlanned });
           }}
         />
       )}
       {movingIn && siteOf(movingIn.siteId) && (
-        <MoveInDialog open onOpenChange={(o) => !o && setMovingIn(null)} site={siteOf(movingIn.siteId)!} tenant={movingIn.resident} />
+        <MoveInDialog open onOpenChange={(o) => !o && setMovingIn(null)} site={siteOf(movingIn.siteId)!} tenant={movingIn.resident} date={movingIn.date} />
       )}
     </Page>
   );
@@ -231,6 +269,25 @@ function CardLines({ a, multiSite }: { a: Applicant; multiSite: boolean }) {
         {a.referralSource ? ` · ${a.referralSource}` : ""}
       </span>
       {a.stage === "viewing_scheduled" && a.viewingDate && <span className="block text-micro font-semibold text-ink">Viewing {fmtDay(a.viewingDate)}</span>}
+      {a.open && a.moveInPlanned && (
+        <span className={cn("block text-micro font-semibold", a.moveInPlanned < todayLocal() ? "text-status-amberText" : "text-ink")}>
+          {a.moveInPlanned < todayLocal() ? `Was due to move in ${fmtDay(a.moveInPlanned)}` : `Moving in ${fmtDay(a.moveInPlanned)}`}
+        </span>
+      )}
+      {a.open && a.waitingOn && (
+        <span className="mt-1 inline-flex max-w-full rounded-pill bg-status-amberBg px-2 py-0.5 text-micro font-semibold text-status-amberText">
+          <span className="truncate">
+            Waiting on {a.waitingLabel?.toLowerCase()}
+            {a.waitingDays ? ` · ${a.waitingDays}d` : ""}
+          </span>
+        </span>
+      )}
+      {a.open && a.caseLead && <span className="block truncate text-micro text-muted">Lead: {a.caseLead.name}</span>}
+      {a.open && a.contacts.length > 0 && (
+        <span className="block truncate text-micro text-muted">
+          {a.contacts.length} {a.contacts.length === 1 ? "try" : "tries"}, last {fmtDay(a.contacts[0].date)}
+        </span>
+      )}
       {!a.open && (
         <span className="block truncate text-micro text-muted">
           {a.outcome}
@@ -360,7 +417,8 @@ export function ApplicantDialog({
   sites: SiteChoice[];
   manage: boolean;
   onClose: () => void;
-  onMoveIn: (resident: Tenant) => void;
+  /** date: the day to start the move-in from (their planned move-in), when known. */
+  onMoveIn: (resident: Tenant, date?: string | null) => void;
 }) {
   const [mode, setMode] = useState<Mode>(null);
   const accepted = a.stage === "accepted";
@@ -388,7 +446,7 @@ export function ApplicantDialog({
             {a.open && !accepted && (
               <Button onClick={() => setMode("accept")} disabled={!canAccept} title={canAccept ? undefined : "Mark them eligible first"} className={footBtn}>Accept</Button>
             )}
-            {waiting && a.resident && <Button onClick={() => onMoveIn(asResident(a.resident!))} className={cn(footBtn, "col-span-2")}>Move in</Button>}
+            {waiting && a.resident && <Button onClick={() => onMoveIn(asResident(a.resident!), a.moveInPlanned)} className={cn(footBtn, "col-span-2")}>Move in</Button>}
           </div>
         ) : undefined
       }
@@ -411,6 +469,7 @@ export function ApplicantDialog({
           </p>
         )}
         {!manage && a.open && !accepted && <p className="text-micro text-muted">Only people who manage the roster move applicants along.</p>}
+        {(a.open || a.contacts.length > 0) && <Tracking a={a} meta={meta} manage={manage} />}
         <dl className="grid grid-cols-[140px_minmax(0,1fr)] gap-x-3 gap-y-1.5 text-label">
           <dt className="text-muted">Site</dt>
           <dd className="min-w-0 break-words text-ink">{a.siteName ?? "—"}</dd>
@@ -423,8 +482,12 @@ export function ApplicantDialog({
               <li key={h.id} className="text-label">
                 <span className="font-semibold text-ink">{h.label}</span>
                 <span className="text-muted"> · {fmtDay(h.date)} · {h.byName}</span>
-                {(h.viewingDate || h.reason || h.note) && (
-                  <span className="block text-micro text-muted">{[h.viewingDate ? `Viewing ${fmtDay(h.viewingDate)}` : null, h.reason, h.note].filter(Boolean).join(" · ")}</span>
+                {(h.viewingDate || h.reason || h.note || (h.kind === "plan" && h.detail)) && (
+                  <span className="block text-micro text-muted">
+                    {[h.viewingDate ? `Viewing ${fmtDay(h.viewingDate)}` : null, h.kind === "plan" && h.detail ? `For ${fmtDay(h.detail)}` : null, h.reason, h.note]
+                      .filter(Boolean)
+                      .join(" · ")}
+                  </span>
                 )}
               </li>
             ))}
@@ -694,6 +757,239 @@ function StageChips({ options, value, onChange, label }: { options: { key: strin
   );
 }
 
+// ── Tracking: waiting on, case lead, planned move-in, tries at reaching them ──
+
+const NOT_WAITING = "";
+
+/**
+ * What's holding an open applicant up, who's working them, when they're due to
+ * move in, and the tries at reaching them. Each change saves at once (the
+ * history keeps it); people who don't manage the roster read it.
+ */
+function Tracking({ a, meta, manage }: { a: Applicant; meta?: ApplicantsMeta; manage: boolean }) {
+  const toast = useToast();
+  const refresh = useResidencyRefresh();
+  const accepted = a.stage === "accepted";
+  const { data: staff } = useApplicantLeadChoices(a.id, manage && a.open);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [planned, setPlanned] = useState(a.moveInPlanned ?? "");
+  const [logging, setLogging] = useState(false);
+  useEffect(() => setPlanned(a.moveInPlanned ?? ""), [a.moveInPlanned]);
+
+  async function run(what: () => Promise<unknown>, done: string) {
+    setBusy(true);
+    setError(null);
+    try {
+      await what();
+      await refresh();
+      toast(done);
+    } catch (e) {
+      setError(errorMessage(e, "Could not save."));
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  const waitingOptions = [{ key: NOT_WAITING, label: "Nothing" }, ...(meta?.waitingOn ?? [])];
+  const leadOptions = [...(staff ?? [])];
+  // Someone no longer on the list (moved sites, account removed) still shows as the lead.
+  if (a.caseLead && !leadOptions.some((u) => u.id === a.caseLead!.id)) leadOptions.unshift({ id: a.caseLead.id, name: a.caseLead.name, title: null });
+
+  return (
+    <section className="grid gap-3 rounded-card border border-hairline p-3">
+      {a.open && (
+        <>
+          <div className="grid gap-1.5">
+            <p className="text-label font-semibold text-ink">
+              Waiting on
+              {a.waitingOn && a.waitingSince && (
+                <span className="font-normal text-muted">
+                  {" "}· since {fmtDay(a.waitingSince)} ({a.waitingDays === 0 ? "today" : `${a.waitingDays} ${a.waitingDays === 1 ? "day" : "days"}`})
+                </span>
+              )}
+            </p>
+            {manage ? (
+              <StageChips
+                label="Waiting on"
+                options={waitingOptions}
+                value={a.waitingOn ?? NOT_WAITING}
+                onChange={(v) => {
+                  if (busy || v === (a.waitingOn ?? NOT_WAITING)) return;
+                  void run(
+                    () => applicantsApi.waiting(a.id, { version: a.version, waitingOn: v || null }),
+                    v ? `Waiting on ${(meta?.waitingOn.find((w) => w.key === v)?.label ?? v).toLowerCase()}.` : "No longer waiting."
+                  );
+                }}
+              />
+            ) : (
+              <p className="text-label text-ink">{a.waitingLabel ?? "Nothing"}</p>
+            )}
+          </div>
+
+          <div className="grid gap-3 sm:grid-cols-2">
+            <Field label="Case lead">
+              {manage ? (
+                <Select
+                  value={a.caseLead?.id ?? ""}
+                  disabled={busy}
+                  onChange={(e) => {
+                    const v = e.target.value || null;
+                    const name = leadOptions.find((u) => u.id === v)?.name;
+                    void run(() => applicantsApi.caseLead(a.id, { version: a.version, caseLead: v }), v ? `${name} is their case lead.` : "Case lead removed.");
+                  }}
+                  placeholder="Nobody yet"
+                  className={big}
+                  options={leadOptions.map((u) => ({ value: u.id, label: u.title ? `${u.name} · ${u.title}` : u.name }))}
+                />
+              ) : (
+                <p className="text-label text-ink">{a.caseLead?.name ?? "Nobody yet"}</p>
+              )}
+            </Field>
+            {accepted && (
+              <Field label="Planned move-in">
+                {manage ? (
+                  <div className="flex gap-2">
+                    <Input type="date" value={planned} onChange={(e) => setPlanned(e.target.value)} className={cn(big, "min-w-0 flex-1")} aria-label="Planned move-in" />
+                    {planned !== (a.moveInPlanned ?? "") ? (
+                      <Button
+                        variant="secondary"
+                        disabled={busy}
+                        onClick={() => void run(() => applicantsApi.planMoveIn(a.id, { version: a.version, date: planned || null }), planned ? `Move-in planned for ${fmtDay(planned)}.` : "Planned move-in cleared.")}
+                        className={big}
+                      >
+                        Save
+                      </Button>
+                    ) : (
+                      a.moveInPlanned && (
+                        <Button
+                          variant="ghost"
+                          disabled={busy}
+                          onClick={() => void run(() => applicantsApi.planMoveIn(a.id, { version: a.version, date: null }), "Planned move-in cleared.")}
+                          className={big}
+                        >
+                          Clear
+                        </Button>
+                      )
+                    )}
+                  </div>
+                ) : (
+                  <p className="text-label text-ink">{a.moveInPlanned ? fmtDay(a.moveInPlanned) : "Not set"}</p>
+                )}
+              </Field>
+            )}
+          </div>
+        </>
+      )}
+
+      <div className="grid gap-1.5">
+        <div className="flex items-center justify-between gap-2">
+          <p className="text-label font-semibold text-ink">
+            Tries at reaching them
+            {a.contacts.length > 0 && <span className="font-normal text-muted"> · {a.contacts.length}</span>}
+          </p>
+          {manage && a.open && !logging && (
+            <Button variant="secondary" size="sm" onClick={() => setLogging(true)}>
+              <Plus className="h-3.5 w-3.5" /> Log a try
+            </Button>
+          )}
+        </div>
+        {logging && <LogContact a={a} meta={meta} onDone={() => setLogging(false)} />}
+        {a.contacts.length === 0 ? (
+          !logging && <p className="text-micro text-muted">None logged yet.</p>
+        ) : (
+          <ul className="divide-y divide-hairline">
+            {a.contacts.map((c) => (
+              <li key={c.id} className="flex items-start gap-2 py-1.5">
+                <span className="min-w-0 flex-1 text-label">
+                  <span className="font-semibold text-ink">{c.result}</span>
+                  <span className="text-muted"> · {c.method} · {fmtDay(c.date)} · {c.byName}</span>
+                  {c.note && <span className="block whitespace-pre-line break-words text-micro text-muted">{c.note}</span>}
+                </span>
+                {manage && a.open && (
+                  <Button
+                    variant="ghost"
+                    size="icon"
+                    disabled={busy}
+                    aria-label={`Remove the ${fmtDay(c.date)} try`}
+                    title="Remove (logged by mistake)"
+                    onClick={() => void run(() => applicantsApi.removeContact(a.id, c.id), "Removed.")}
+                  >
+                    <Trash2 className="h-4 w-4" />
+                  </Button>
+                )}
+              </li>
+            ))}
+          </ul>
+        )}
+      </div>
+      <ErrorLine error={error} />
+    </section>
+  );
+}
+
+/** One try at reaching them: when, how, what happened, and a note. */
+function LogContact({ a, meta, onDone }: { a: Applicant; meta?: ApplicantsMeta; onDone: () => void }) {
+  const toast = useToast();
+  const refresh = useResidencyRefresh();
+  const [date, setDate] = useState(todayLocal());
+  const [method, setMethod] = useState("");
+  const [result, setResult] = useState("");
+  const [note, setNote] = useState("");
+  const [stopWaiting, setStopWaiting] = useState(true);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const reached = result === "Reached them" && a.waitingOn === "contact";
+
+  async function save() {
+    if (!method) return setError("Pick how you tried.");
+    if (!result) return setError("Pick what happened.");
+    setBusy(true);
+    setError(null);
+    try {
+      await applicantsApi.logContact(a.id, { date, method, result, note: note.trim() || null, stopWaiting: reached && stopWaiting });
+      await refresh();
+      toast("Logged.");
+      onDone();
+    } catch (e) {
+      setError(errorMessage(e, "Could not save."));
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return (
+    <div className="grid gap-3 rounded-input bg-subtle p-3">
+      <div className="grid gap-3 sm:grid-cols-[10rem_minmax(0,1fr)]">
+        <Field label="When">
+          <Input type="date" value={date} max={todayLocal()} onChange={(e) => setDate(e.target.value)} className={big} />
+        </Field>
+        <Field label="How">
+          <Select value={method} onChange={(e) => setMethod(e.target.value)} placeholder="Pick one" className={big} options={(meta?.contactMethods ?? []).map((m) => ({ value: m, label: m }))} />
+        </Field>
+      </div>
+      <div className="grid gap-1.5">
+        <p className="text-label font-semibold text-ink">What happened</p>
+        <StageChips label="What happened" options={(meta?.contactResults ?? []).map((r) => ({ key: r, label: r }))} value={result} onChange={setResult} />
+      </div>
+      {reached && (
+        <label className="flex items-center gap-2 text-label text-ink">
+          <Checkbox checked={stopWaiting} onCheckedChange={(v) => setStopWaiting(v === true)} />
+          No longer waiting on contact
+        </label>
+      )}
+      <Field label="Note">
+        <Textarea value={note} onChange={(e) => setNote(e.target.value)} rows={2} placeholder="Optional" />
+      </Field>
+      <ErrorLine error={error} />
+      <div className="flex justify-end gap-2">
+        <Button variant="secondary" onClick={onDone} disabled={busy}>Cancel</Button>
+        <Button onClick={() => void save()} disabled={busy}>{busy ? "Saving…" : "Log it"}</Button>
+      </div>
+    </div>
+  );
+}
+
 /** Move along (or back), reopen, or close with a reason. */
 function StageDialog({ a, meta, closing, onClose }: { a: Applicant; meta?: ApplicantsMeta; closing: boolean; onClose: () => void }) {
   const toast = useToast();
@@ -768,10 +1064,11 @@ function StageDialog({ a, meta, closing, onClose }: { a: Applicant; meta?: Appli
 }
 
 /** Accept: onto the roster, not moved in yet; then offer Move in. */
-function AcceptDialog({ a, onClose, onMoveIn }: { a: Applicant; onClose: () => void; onMoveIn: (resident: Tenant) => void }) {
+function AcceptDialog({ a, onClose, onMoveIn }: { a: Applicant; onClose: () => void; onMoveIn: (resident: Tenant, date?: string | null) => void }) {
   const toast = useToast();
   const refresh = useResidencyRefresh();
   const [date, setDate] = useState(todayLocal());
+  const [planned, setPlanned] = useState("");
   const [note, setNote] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -781,7 +1078,7 @@ function AcceptDialog({ a, onClose, onMoveIn }: { a: Applicant; onClose: () => v
     setBusy(true);
     setError(null);
     try {
-      const r = await applicantsApi.accept(a.id, { version: a.version, date, note: note.trim() || null });
+      const r = await applicantsApi.accept(a.id, { version: a.version, date, note: note.trim() || null, moveInPlanned: planned || null });
       await refresh();
       toast(`${a.displayName} is on the roster.`);
       setResident(r.resident);
@@ -800,7 +1097,7 @@ function AcceptDialog({ a, onClose, onMoveIn }: { a: Applicant; onClose: () => v
         footer={
           <>
             <Button variant="secondary" onClick={onClose} className={footBtn}>Not yet</Button>
-            <Button onClick={() => onMoveIn(resident)} className={footBtn}>Move in now</Button>
+            <Button onClick={() => onMoveIn(resident, planned || null)} className={footBtn}>Move in now</Button>
           </>
         }
       >
@@ -826,9 +1123,15 @@ function AcceptDialog({ a, onClose, onMoveIn }: { a: Applicant; onClose: () => v
         <p className="text-body text-ink">
           They go on {a.siteName}'s roster as not moved in yet. Everything on their application except the eligibility notes is copied into their client information.
         </p>
-        <Field label="Accepted on">
-          <Input type="date" value={date} max={todayLocal()} onChange={(e) => setDate(e.target.value)} className={big} />
-        </Field>
+        <div className="grid gap-3 sm:grid-cols-2">
+          <Field label="Accepted on">
+            <Input type="date" value={date} max={todayLocal()} onChange={(e) => setDate(e.target.value)} className={big} />
+          </Field>
+          <Field label="Planned move-in" hint="If you know it. You can set it later.">
+            <Input type="date" value={planned} min={date} onChange={(e) => setPlanned(e.target.value)} className={big} />
+          </Field>
+        </div>
+        {a.caseLead && <p className="text-label text-muted">{a.caseLead.name} carries over as their case lead.</p>}
         <Field label="Note">
           <Textarea value={note} onChange={(e) => setNote(e.target.value)} maxLength={2000} rows={2} />
         </Field>

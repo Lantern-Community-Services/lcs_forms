@@ -66,13 +66,15 @@ type Mover = { tenantId: string; relation: string };
  * set), or from the roster.
  */
 export function MoveInDialog({
-  open, onOpenChange, site, unit, tenant,
+  open, onOpenChange, site, unit, tenant, date: plannedDate,
 }: {
   open: boolean;
   onOpenChange: (o: boolean) => void;
   site: Pick<Site, "id" | "code" | "name"> & { households?: boolean };
   unit?: UnitRow | null;
   tenant?: Tenant | null;
+  /** The day to start from (an applicant's planned move-in), if not today. Never a future day: move-ins are recorded once they happen. */
+  date?: string | null;
 }) {
   const toast = useToast();
   const refresh = useResidencyRefresh();
@@ -90,11 +92,11 @@ export function MoveInDialog({
   useEffect(() => {
     if (!open) return;
     setUnitId(unit?.id ?? "");
-    setDate(todayLocal());
+    setDate(plannedDate && plannedDate <= todayLocal() ? plannedDate : todayLocal());
     setPeople([{ tenantId: tenant?.id ?? "", relation: "" }]);
     setProgram(unit?.program ?? "");
     setError(null);
-  }, [open, unit, tenant]);
+  }, [open, unit, tenant, plannedDate]);
 
   const units = (unitsData?.units ?? []).filter((u) => u.siteId === site.id && u.active && (u.vacant || households));
   const chosenUnit = units.find((u) => u.id === unitId) ?? unit ?? null;
