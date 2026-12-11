@@ -3,7 +3,7 @@ import { prisma } from "../prisma.js";
 import { LIVE_HOST, testSite } from "../env.js";
 import { HttpError } from "../http.js";
 import { audit, type Actor } from "./audit.js";
-import { deleteFiles } from "./fileStore.js";
+import { deleteBlobs, deleteFiles } from "./fileStore.js";
 import { deleteDocuments } from "./clientDocuments.js";
 import { forgetRosterNames, namesIn, rosterNames } from "./rosterNames.js";
 import { forgetBackupCheck } from "./formBackup.js";
@@ -211,7 +211,10 @@ export async function replaceWithMadeUpData(actor: Actor, userId: string | null 
   const emails = (await prisma.emailLog.deleteMany({})).count;
   const devEvents = (await prisma.devEvent.deleteMany({})).count;
   const auditRows = (await prisma.auditEvent.deleteMany({})).count;
+  // Applications' documents go with them: their blobs first, which the cascade would leave behind.
+  const applicantBlobs = (await prisma.applicantDocument.findMany({ where: { storageKey: { not: null } }, select: { storageKey: true } })).map((d) => d.storageKey!);
   await prisma.applicant.deleteMany({}); // their histories go with them
+  if (applicantBlobs.length) await deleteBlobs(applicantBlobs);
   await deleteDocuments({}); // their blobs too: the cascade below would leave real people's files in Blob Storage
   const removed = (await prisma.tenant.deleteMany({})).count; // activity, client information, stays, time away and checklists go with them
   await prisma.unit.deleteMany({});

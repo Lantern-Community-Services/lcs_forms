@@ -186,7 +186,7 @@ export function buildSiteTour(
       title: "The roster",
       body: noSites
         ? "Residents at your sites. You aren't assigned to a site yet, so it's empty for now: ask your Site Manager, and your residents will show up here."
-        : `Residents at ${user.allSites ? "every site" : "your sites"}.${can("roster.edit") ? " Add, update or remove residents under **Residents**." : ""} **Attendance** and **Activity** have their own tabs.` +
+        : `Residents at ${user.allSites ? "every site" : "your sites"}.${can("roster.edit") ? " Add, update or remove residents under **Residents**." : ""} **Attendance** and **Reports** have their own tabs.` +
           "\n\nThe residents you see during the tour are **sample** people at Sample House.",
     });
     // Review is only there for people who can Keep or Remove (App.tsx RosterSection).
