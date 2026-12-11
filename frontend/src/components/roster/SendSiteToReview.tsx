@@ -10,7 +10,7 @@ import { errorMessage } from "@/lib/utils";
 /**
  * "Send everyone to review" for one site — a manager wants the whole roster
  * checked again. Everyone active goes into Review and stays there until
- * someone keeps or removes them. Shown on the Roster's Review tab.
+ * someone keeps or removes them. Shown on the Roster's Review tab, with one site picked.
  */
 export function SendSiteToReview({ site, onRoster }: { site: { code: string; name: string }; onRoster: number }) {
   const qc = useQueryClient();
