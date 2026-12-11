@@ -283,8 +283,9 @@ function SectionView({ section, tenant, profile, values, canSeeSsn }: BlockProps
     <dl className="grid grid-cols-1 gap-x-4 gap-y-3 text-label sm:grid-cols-2">
         {fields.map((f) => (
           <div key={f.key} className={cn("min-w-0", f.wide && "sm:col-span-2")}>
-            <dt className="text-micro font-semibold text-muted">{f.label}</dt>
-            <dd className={cn("mt-0.5 break-words text-ink", f.type === "textarea" && "whitespace-pre-wrap")}>
+            {/* A section that is its one field (Staff notes) doesn't name it twice. */}
+            <dt className={cn("text-micro font-semibold text-muted", fields.length === 1 && f.label === section.title && "sr-only")}>{f.label}</dt>
+            <dd className={cn("break-words text-ink", !(fields.length === 1 && f.label === section.title) && "mt-0.5", f.type === "textarea" && "whitespace-pre-wrap")}>
               <FieldValue field={f} tenant={tenant} profile={profile} values={values} canSeeSsn={canSeeSsn} />
             </dd>
           </div>
