@@ -720,6 +720,10 @@ export interface IntakeField {
   own?: boolean;
   /** An application's program: the choices are the chosen site's programs. */
   programs?: boolean;
+  /** Add resident's case lead: the choices are the site's staff (filled in on the screen as choices). */
+  staff?: boolean;
+  /** A select drawn as a dropdown of these, each saved as its value (a user id) and shown by its label. */
+  choices?: { value: string; label: string }[];
 }
 
 export interface IntakeFieldsMeta {

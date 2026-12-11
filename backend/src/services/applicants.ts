@@ -1,11 +1,13 @@
-import type { Applicant, ApplicantContact, ApplicantStep, Prisma, Site } from "@prisma/client";
+import type { Applicant, ApplicantContact, ApplicantMember, ApplicantStep, Prisma, Site } from "@prisma/client";
+import { checkFile, DOCUMENT_ACCEPT } from "./clientDocuments.js";
+import { blobConfigured, deleteBlobs, fileBytes, putBlob } from "./fileStore.js";
 import { prisma } from "../prisma.js";
 import { badRequest, HttpError } from "../http.js";
 import { audit, diff, type Actor } from "./audit.js";
 import { clientField, ClientFieldError, fieldApplies, parseClientValue, programs, type ClientField, type ClientValue, type ClientValues } from "./clientFields.js";
 import { ageOn, caseLeadChoices, fieldWords, saveProfile } from "./clientProfile.js";
 import { displayName, type TenantDTO } from "./roster.js";
-import { moveDate } from "./residency.js";
+import { HEAD, HOUSEHOLD_RELATIONS, moveDate, unitsAt } from "./residency.js";
 import { addDays, day, todayNY, ymd } from "./checklist.js";
 
 /**
@@ -82,6 +84,8 @@ export function applicantMeta(canSeeClient = false) {
     contactMethods: CONTACT_METHODS,
     contactResults: CONTACT_RESULTS,
     acceptFrom: ACCEPT_FROM,
+    /** The file picker's types, for the document checklist. */
+    documentAccept: DOCUMENT_ACCEPT,
     referralSources: clientField("referralSource")?.options ?? [],
     programs: programs(),
   };
@@ -121,6 +125,8 @@ export interface ApplicantFormField {
   own?: boolean;
   /** The program list: the chosen site's programs, filled in on the screen. */
   programs?: boolean;
+  /** The case lead list: the site's staff, filled in on the screen (Add resident, services/residentForm.ts). */
+  staff?: boolean;
 }
 export interface ApplicantFormSection {
   key: string;
@@ -137,7 +143,7 @@ export interface ApplicantFormSection {
 const ALONE = new Set(["Not Applicable", "Client doesn't know", "Client prefers not to answer", "Data not collected"]);
 
 /** A client information question as a form field. */
-function asked(key: string, extra: Partial<ApplicantFormField> = {}): ApplicantFormField {
+export function asked(key: string, extra: Partial<ApplicantFormField> = {}): ApplicantFormField {
   const f = clientField(key)!;
   const yesNo = f.type === "select" && f.options?.length === 2 && f.options[0] === "Yes" && f.options[1] === "No";
   const type: FormFieldType = yesNo ? "yesno" : f.type === "year" ? "text" : (f.type as FormFieldType);
@@ -156,7 +162,7 @@ function asked(key: string, extra: Partial<ApplicantFormField> = {}): ApplicantF
   };
 }
 
-const own = (key: string, label: string, type: FormFieldType, extra: Partial<ApplicantFormField> = {}): ApplicantFormField => ({ key, label, type, own: true, ...extra });
+export const own = (key: string, label: string, type: FormFieldType, extra: Partial<ApplicantFormField> = {}): ApplicantFormField => ({ key, label, type, own: true, ...extra });
 
 const FORM: readonly ApplicantFormSection[] = [
   {
@@ -266,6 +272,11 @@ export function applicantForm(canSeeClient: boolean): ApplicantFormSection[] {
   return FORM.filter((s) => canSeeClient || !s.restricted);
 }
 
+/** The client information sections (emergency contacts, demographics, veteran status, data quality): Add resident asks them too. */
+export function clientInfoSections(): readonly ApplicantFormSection[] {
+  return FORM.filter((s) => s.restricted);
+}
+
 /** The client information keys an application holds, and the ones only clients.view sees. */
 const CLIENT_KEYS = new Set(FORM.flatMap((s) => s.fields.filter((f) => !f.own).map((f) => f.key)));
 const RESTRICTED_KEYS = new Set(FORM.filter((s) => s.restricted).flatMap((s) => s.fields.map((f) => f.key)));
@@ -324,7 +335,11 @@ function nextClient(raw: unknown, before: ClientValues, canSeeClient: boolean): 
 
 type Ctx = { actor: Actor; userId: string | null; byName: string; canSeeClient?: boolean };
 type SiteRow = Pick<Site, "id" | "code" | "name">;
-type WithSteps = Applicant & { steps: ApplicantStep[]; contacts: ApplicantContact[] };
+/** An application document's columns without its bytes. */
+export const APPLICANT_DOC_SELECT = { id: true, item: true, name: true, mime: true, size: true, createdAt: true, createdByName: true } satisfies Prisma.ApplicantDocumentSelect;
+type DocRow = Prisma.ApplicantDocumentGetPayload<{ select: typeof APPLICANT_DOC_SELECT }>;
+type WithSteps = Applicant & { steps: ApplicantStep[]; contacts: ApplicantContact[]; members: ApplicantMember[]; documents: DocRow[] };
+const WITH_ALL = { steps: true, contacts: true, members: true, documents: { where: { removedAt: null }, select: APPLICANT_DOC_SELECT } } as const;
 
 const conflict = () => new HttpError(409, "Someone else changed this applicant while you were working on it. Reload and try again.");
 
@@ -477,6 +492,15 @@ export function applicantOut(a: WithSteps, extra: { siteName?: string; resident?
     contacts: [...a.contacts]
       .sort((x, y) => y.date.getTime() - x.date.getTime() || y.createdAt.getTime() - x.createdAt.getTime())
       .map((c) => ({ id: c.id, date: ymd(c.date), method: c.method, result: c.result, note: c.note, byName: c.byName, at: c.createdAt })),
+    /** The document checklist (APPLICANT_DOCUMENTS). */
+    documents: checklistOut(a, a.documents),
+    /** Who's applying with them (household sites), in order; residentId once accepted. */
+    household: [...a.members]
+      .sort((x, y) => x.sortOrder - y.sortOrder)
+      .map((m) => {
+        const born = m.dateOfBirth ? ymd(m.dateOfBirth) : null;
+        return { id: m.id, firstName: m.firstName, lastName: m.lastName, displayName: displayName({ ...m, preferredName: null }), dateOfBirth: born, age: ageOn(born), relation: m.relation, residentId: m.tenantId };
+      }),
     tenantId: a.tenantId,
     resident: resident
       ? { id: resident.id, displayName: displayName(resident), status: resident.status, movedIn: resident.movedIn, moveInDate: resident.moveInDate ? ymd(resident.moveInDate) : null }
@@ -511,6 +535,8 @@ function stepLabel(s: ApplicantStep): string {
       return s.detail ? "Move-in planned" : "Planned move-in cleared";
     case "lead":
       return s.detail ? `Case lead: ${s.detail}` : "Case lead removed";
+    case "household":
+      return s.detail && s.detail !== "0" ? `Household: ${Number(s.detail) + 1} people` : "Applying on their own";
     default:
       return STAGE_LABELS[s.stage as Stage] ?? s.stage;
   }
@@ -536,7 +562,7 @@ async function residentsFor(rows: Applicant[]) {
 
 /** One applicant as the screens get it. */
 export async function viewOf(id: string) {
-  const a = await prisma.applicant.findUniqueOrThrow({ where: { id }, include: { steps: true, contacts: true } });
+  const a = await prisma.applicant.findUniqueOrThrow({ where: { id }, include: WITH_ALL });
   const [site, residents, leads] = await Promise.all([prisma.site.findUnique({ where: { id: a.siteId }, select: { name: true } }), residentsFor([a]), leadsFor([a])]);
   return applicantOut(a, {
     siteName: site?.name,
@@ -556,7 +582,7 @@ export async function listApplicants(sites: SiteRow[], filters: { stage?: Stage 
   if (filters.program) where.program = filters.program;
   // Closed ones only ever grow: leave them out of the query when they aren't wanted.
   if (filters.status === "open" && !filters.stage) where.stage = { in: [...OPEN_STAGES, "accepted"] };
-  const rows = await prisma.applicant.findMany({ where, include: { steps: true, contacts: true }, orderBy: [{ stageDate: "asc" }, { createdAt: "asc" }], take: LIST_CAP + 1 });
+  const rows = await prisma.applicant.findMany({ where, include: WITH_ALL, orderBy: [{ stageDate: "asc" }, { createdAt: "asc" }], take: LIST_CAP + 1 });
   const truncated = rows.length > LIST_CAP;
   const [residents, leads] = await Promise.all([residentsFor(rows), leadsFor(rows)]);
   const names = new Map(sites.map((s) => [s.id, s.name]));
@@ -799,6 +825,47 @@ export async function acceptApplicant(
     ...(planned ? [prisma.applicantStep.create({ data: { ...trackStep(ctx, { ...a, stage: "accepted" }, "plan", planned) } })] : []),
   ]);
 
+
+  // What they brought for the application goes on their record.
+  let movedDocs: string[] = [];
+  try {
+    movedDocs = await moveDocumentsToResident(ctx, a, resident.id);
+  } catch (err) {
+    console.warn(`[applicants] documents for ${a.id} not moved`, err);
+  }
+  if (movedDocs.length) {
+    await audit({
+      actor: ctx.actor,
+      action: "client.document_added",
+      tenantId: resident.id,
+      siteId: a.siteId,
+      summary: `Added ${movedDocs.length} ${movedDocs.length === 1 ? "document" : "documents"} to ${displayName(resident)}'s record from their application (${movedDocs.join(", ")})`,
+      changes: { documents: movedDocs },
+    });
+  }
+
+  // Their household goes on the roster with them, linked to them as head of household.
+  const members = await prisma.applicantMember.findMany({ where: { applicantId: a.id }, orderBy: { sortOrder: "asc" } });
+  const added: string[] = [];
+  const missed: string[] = [];
+  for (const m of members) {
+    const who = displayName({ ...m, preferredName: null });
+    try {
+      const r = await addResident({ site: a.siteId, firstName: m.firstName, lastName: m.lastName, preferredName: null });
+      await prisma.tenant.update({ where: { id: r.id }, data: { householdHeadId: resident.id, householdRelation: m.relation, version: { increment: 1 } } });
+      await prisma.applicantMember.update({ where: { id: m.id }, data: { tenantId: r.id } });
+      if (m.dateOfBirth) {
+        const tenant = await prisma.tenant.findUniqueOrThrow({ where: { id: r.id }, include: { site: { select: { id: true, code: true, name: true } } } });
+        await saveProfile({ tenant, before: null, version: 0, changes: { dateOfBirth: ymd(m.dateOfBirth) }, userId: ctx.userId });
+      }
+      added.push(`${who} (${relationWords(m.relation)})`);
+    } catch (err) {
+      // One member who can't be added doesn't undo the acceptance: they're named, to add by hand.
+      console.warn(`[applicants] household member ${m.id} not added`, err);
+      missed.push(who);
+    }
+  }
+
   let copied: string[] = [];
   if (Object.keys(copy).length) {
     const tenant = await prisma.tenant.findUniqueOrThrow({ where: { id: resident.id }, include: { site: { select: { id: true, code: true, name: true } } } });
@@ -821,12 +888,318 @@ export async function acceptApplicant(
     action: "applicant.accepted",
     tenantId: resident.id,
     siteId: a.siteId,
-    summary: `Accepted applicant ${name} at ${a.site.name}: on the roster, not moved in yet${planned ? `, moving in ${planned}` : ""}`,
+    summary: `Accepted applicant ${name} at ${a.site.name}: on the roster, not moved in yet${planned ? `, moving in ${planned}` : ""}${added.length ? `, with ${added.join(", ")}` : ""}`,
     // On the resident's History, which everyone at the site reads: the day, not the note.
-    changes: { date, ...(planned ? { moveInPlanned: planned } : {}) },
+    changes: { date, ...(planned ? { moveInPlanned: planned } : {}), ...(added.length ? { household: added } : {}) },
   });
-  return { applicant: await viewOf(a.id), resident, copied };
+  return { applicant: await viewOf(a.id), resident, copied, household: { added: added.length, missed }, documents: movedDocs.length };
 }
+
+// ── Documents: the checklist of what's needed to move in ─────────────────
+
+/**
+ * What an application needs before move-in. kind: where the file lands on the
+ * resident's record (services/clientDocuments.ts DOCUMENT_KINDS) when they're accepted.
+ */
+export const APPLICANT_DOCUMENTS = [
+  { key: "id", label: "Photo ID", kind: "id", hint: "State ID, driver's license, passport or IDNYC." },
+  { key: "ssn", label: "Social Security card", kind: "id", hint: null },
+  { key: "income", label: "Proof of income", kind: "income", hint: "Benefits letter, pay stubs, or a letter saying there's none." },
+  { key: "approval", label: "HRA approval letter", kind: "benefits", hint: "The supportive housing approval (2010e)." },
+  { key: "eligibility", label: "Proof of disability or homelessness", kind: "medical", hint: "Whatever their program asks for." },
+] as const;
+export type DocumentItem = (typeof APPLICANT_DOCUMENTS)[number]["key"];
+const docItem = (raw: unknown) => APPLICANT_DOCUMENTS.find((d) => d.key === raw) ?? null;
+const DOCUMENT_MARKS = ["have", "not_needed"] as const;
+type DocumentMark = (typeof DOCUMENT_MARKS)[number];
+/** At most this many files on one application (removed ones not counted). */
+const MAX_APPLICANT_FILES = 40;
+
+
+function marksOf(raw: string | null): Partial<Record<DocumentItem, DocumentMark>> {
+  if (!raw) return {};
+  try {
+    const v = JSON.parse(raw) as Record<string, unknown>;
+    return Object.fromEntries(Object.entries(v ?? {}).filter(([k, m]) => docItem(k) && (DOCUMENT_MARKS as readonly unknown[]).includes(m))) as Partial<Record<DocumentItem, DocumentMark>>;
+  } catch {
+    return {};
+  }
+}
+
+/**
+ * The checklist: each item received (a file, or marked as seen), not needed, or
+ * missing. missing / needed is what a card says. Files are listed for people with
+ * client information; the routes leave them out for anyone else (fileCount stays).
+ */
+function checklistOut(a: Applicant, files: DocRow[]) {
+  const marks = marksOf(a.documentStatus);
+  const items = APPLICANT_DOCUMENTS.map((d) => {
+    const mine = files
+      .filter((f) => f.item === d.key)
+      .sort((x, y) => y.createdAt.getTime() - x.createdAt.getTime())
+      .map((f) => ({ id: f.id, name: f.name, mime: f.mime, size: f.size, createdAt: f.createdAt, createdByName: f.createdByName }));
+    const mark = marks[d.key] ?? null;
+    const status = mine.length || mark === "have" ? "received" : mark === "not_needed" ? "not_needed" : "missing";
+    return { key: d.key, label: d.label, hint: d.hint, status, mark, fileCount: mine.length, files: mine };
+  });
+  return { items, missing: items.filter((i) => i.status === "missing").length, needed: items.filter((i) => i.status !== "not_needed").length };
+}
+
+const notWhileAccepted = (a: Applicant) =>
+  badRequest(a.stage === "accepted" ? `${displayName(a)} is on the roster: their documents are on their record.` : `${displayName(a)}'s application is closed.`);
+
+/** Keep a file for one checklist item (clients.edit, checked by the route). */
+export async function addApplicantDocument(ctx: Ctx, a: Applicant & { site: SiteRow }, input: { item: unknown; name: string; data: unknown }) {
+  const item = docItem(input.item);
+  if (!item) throw badRequest(`Pick which document it is: ${APPLICANT_DOCUMENTS.map((d) => d.label).join(", ")}.`);
+  if (!isOpen(a.stage)) throw notWhileAccepted(a);
+  const file = checkFile(input.name, input.data);
+  if ((await prisma.applicantDocument.count({ where: { applicantId: a.id, removedAt: null } })) >= MAX_APPLICANT_FILES) {
+    throw badRequest(`An application holds up to ${MAX_APPLICANT_FILES} files. Remove one first.`);
+  }
+  const storageKey = blobConfigured() ? await putBlob(`applicants/${a.id}`, file.data, file.mime) : null;
+  try {
+    await prisma.applicantDocument.create({
+      data: {
+        applicantId: a.id, item: item.key, name: file.name, mime: file.mime, size: file.data.length,
+        data: storageKey ? null : file.data, storageKey, createdById: ctx.userId, createdByName: ctx.byName.slice(0, 255),
+      },
+    });
+  } catch (err) {
+    if (storageKey) await deleteBlobs([storageKey]);
+    throw err;
+  }
+  await audit({
+    actor: ctx.actor,
+    action: "applicant.document_added",
+    siteId: a.siteId,
+    summary: `Added ${item.label} (${file.name}) to applicant ${displayName(a)}'s application at ${a.site.name}`,
+    changes: { item: item.key, name: file.name, size: file.data.length },
+  });
+  return viewOf(a.id);
+}
+
+/** One of their documents that hasn't been removed, with what's needed to read it. */
+export async function applicantDocument(a: Applicant, docId: string) {
+  const doc = await prisma.applicantDocument.findFirst({ where: { id: docId, applicantId: a.id, removedAt: null }, select: { ...APPLICANT_DOC_SELECT, storageKey: true } });
+  if (!doc) throw new HttpError(404, "That document isn't on this application.");
+  return doc;
+}
+
+export async function applicantDocumentBytes(doc: { id: string; storageKey: string | null }): Promise<Buffer> {
+  if (doc.storageKey) return fileBytes({ id: doc.id, storageKey: doc.storageKey, data: null });
+  return fileBytes(await prisma.applicantDocument.findUniqueOrThrow({ where: { id: doc.id }, select: { id: true, data: true, storageKey: true } }));
+}
+
+export const applicantDocumentWords = (d: { item: string; name: string }) => `${docItem(d.item)?.label ?? "Document"}: ${d.name}`;
+
+/** Take one off the application. It's kept, marked removed, as on a resident's record. */
+export async function removeApplicantDocument(ctx: Ctx, a: Applicant & { site: SiteRow }, docId: string) {
+  if (!isOpen(a.stage)) throw notWhileAccepted(a);
+  const doc = await applicantDocument(a, docId);
+  await prisma.applicantDocument.update({ where: { id: doc.id }, data: { removedAt: new Date(), removedById: ctx.userId, removedByName: ctx.byName.slice(0, 255) } });
+  await audit({
+    actor: ctx.actor,
+    action: "applicant.document_removed",
+    siteId: a.siteId,
+    summary: `Removed ${applicantDocumentWords(doc)} from applicant ${displayName(a)}'s application at ${a.site.name}`,
+    changes: { documentId: doc.id },
+  });
+  return viewOf(a.id);
+}
+
+/**
+ * Mark a checklist item: "have" (seen, no copy kept here), "not_needed", or null
+ * to clear the mark. While they're open, accepted and not moved in included.
+ */
+export async function markApplicantDocument(ctx: Ctx, a: Applicant & { site: SiteRow }, input: { version: number; item: unknown; mark: unknown }) {
+  if (a.version !== input.version) throw conflict();
+  const item = docItem(input.item);
+  if (!item) throw badRequest("Pick a document on the checklist.");
+  const mark = input.mark === null || input.mark === "" ? null : (DOCUMENT_MARKS as readonly unknown[]).includes(input.mark) ? (input.mark as DocumentMark) : undefined;
+  if (mark === undefined) throw badRequest('Mark it "have" or "not_needed", or clear it.');
+  if (!(await stillOpen(a))) throw badRequest(`${displayName(a)} has moved in or left: the checklist is done.`);
+  const marks = marksOf(a.documentStatus);
+  if ((marks[item.key] ?? null) === mark) return viewOf(a.id);
+  if (mark) marks[item.key] = mark;
+  else delete marks[item.key];
+  const saved = await prisma.applicant.updateMany({
+    where: { id: a.id, version: input.version },
+    data: { documentStatus: JSON.stringify(marks), updatedById: ctx.userId, version: { increment: 1 } },
+  });
+  if (!saved.count) throw conflict();
+  await audit({
+    actor: ctx.actor,
+    action: "applicant.document_marked",
+    siteId: a.siteId,
+    summary: `${item.label} for applicant ${displayName(a)} at ${a.site.name}: ${mark === "have" ? "seen, no copy kept" : mark === "not_needed" ? "not needed" : "back to missing"}`,
+    changes: { item: item.key, mark },
+  });
+  return viewOf(a.id);
+}
+
+/**
+ * Accept: their documents move to the resident's record, under the kind each
+ * checklist item maps to (the bytes, or the blob, go with them), and the items
+ * they covered stay received on the application.
+ */
+async function moveDocumentsToResident(ctx: Ctx, a: Applicant, residentId: string): Promise<string[]> {
+  const docs = await prisma.applicantDocument.findMany({ where: { applicantId: a.id, removedAt: null }, orderBy: { createdAt: "asc" } });
+  const moved: string[] = [];
+  const covered = new Set<DocumentItem>();
+  for (const d of docs) {
+    const item = docItem(d.item);
+    await prisma.$transaction([
+      prisma.clientDocument.create({
+        data: {
+          tenantId: residentId, siteId: a.siteId, kind: item?.kind ?? "other", label: item?.label ?? null, name: d.name, mime: d.mime, size: d.size,
+          data: d.data, storageKey: d.storageKey, createdById: d.createdById, createdByName: d.createdByName,
+        },
+      }),
+      prisma.applicantDocument.delete({ where: { id: d.id } }),
+    ]);
+    moved.push(applicantDocumentWords(d));
+    if (item) covered.add(item.key);
+  }
+  if (covered.size) {
+    const marks = marksOf(a.documentStatus);
+    for (const k of covered) marks[k] = "have";
+    await prisma.applicant.update({ where: { id: a.id }, data: { documentStatus: JSON.stringify(marks) } });
+  }
+  return moved;
+}
+
+// ── Household: who's applying with them ──────────────────────────────────
+
+const MAX_MEMBERS = 12;
+const MEMBER_RELATIONS: readonly string[] = HOUSEHOLD_RELATIONS.filter((r) => r !== HEAD);
+/** "Head of household's child" → "child". */
+const relationWords = (r: string) => r.replace(/^Head of household's /, "").replace(/^Other: /, "").toLowerCase();
+
+/**
+ * Who's applying with them, at a household site: the whole list, replaced.
+ * Each needs a first name and how they're related to the applicant (who'll be
+ * head of household); a date of birth is optional. Once they're accepted the
+ * members are residents, changed on the roster.
+ */
+export async function setHousehold(ctx: Ctx, a: Applicant & { site: SiteRow & { households: boolean } }, input: { version: number; members: unknown }) {
+  if (a.version !== input.version) throw conflict();
+  const name = displayName(a);
+  if (!isOpen(a.stage)) throw badRequest(a.stage === "accepted" ? `${name} is on the roster: change their household there.` : `${name}'s application is closed.`);
+  if (!Array.isArray(input.members)) throw badRequest("List the household members.");
+  if (input.members.length && !a.site.households) {
+    throw badRequest(`Units at ${a.site.name} hold one person. Mark ${a.site.name} as a household site (Admin → Sites) to take household applications.`);
+  }
+  if (input.members.length > MAX_MEMBERS) throw badRequest(`List up to ${MAX_MEMBERS} people besides ${name}.`);
+  const rows = input.members.map((raw, i) => {
+    const m = (raw && typeof raw === "object" ? raw : {}) as Record<string, unknown>;
+    const firstName = text(m.firstName, 80);
+    if (!firstName) throw badRequest(`Household member ${i + 1}: enter a first name.`);
+    let dateOfBirth: Date | null = null;
+    if (m.dateOfBirth !== undefined && m.dateOfBirth !== null && m.dateOfBirth !== "") {
+      let v: string | null;
+      try {
+        v = parseClientValue(clientField("dateOfBirth")!, m.dateOfBirth) as string | null;
+      } catch (e) {
+        if (e instanceof ClientFieldError) throw badRequest(`${firstName}: ${e.message}`);
+        throw e;
+      }
+      if (v && v > todayNY()) throw badRequest(`${firstName}: date of birth can't be in the future.`);
+      dateOfBirth = v ? day(v) : null;
+    }
+    const relation = typeof m.relation === "string" ? m.relation : "";
+    if (!MEMBER_RELATIONS.includes(relation)) throw badRequest(`${firstName}: say how they're related to ${name}.`);
+    return { applicantId: a.id, firstName, lastName: text(m.lastName, 80) ?? "", dateOfBirth, relation, sortOrder: i };
+  });
+  const before = await prisma.applicantMember.findMany({ where: { applicantId: a.id }, orderBy: { sortOrder: "asc" } });
+  const words = (list: { firstName: string; lastName: string; relation: string }[]) => list.map((m) => `${displayName({ ...m, preferredName: null })} (${relationWords(m.relation)})`);
+  await prisma.$transaction(async (tx) => {
+    const saved = await tx.applicant.updateMany({ where: { id: a.id, version: input.version }, data: { updatedById: ctx.userId, version: { increment: 1 } } });
+    if (!saved.count) throw conflict();
+    await tx.applicantMember.deleteMany({ where: { applicantId: a.id } });
+    if (rows.length) await tx.applicantMember.createMany({ data: rows });
+    await tx.applicantStep.create({ data: trackStep(ctx, a, "household", String(rows.length)) });
+  });
+  await audit({
+    actor: ctx.actor,
+    action: "applicant.household",
+    siteId: a.siteId,
+    summary: rows.length
+      ? `Applicant ${name} at ${a.site.name} is applying with ${words(rows).join(", ")}`
+      : `Applicant ${name} at ${a.site.name} is applying on their own`,
+    changes: { household: [words(before), words(rows)] },
+  });
+  return viewOf(a.id);
+}
+
+// ── Vacancy matching ─────────────────────────────────────────────────────
+
+/** Open applicants for a vacancy, furthest along first. */
+const MATCH_ORDER: Record<string, number> = { viewing_scheduled: 0, eligible: 1, eligibility_review: 2, referred: 3 };
+
+function unitTypeOf(raw: string | null | undefined): string | null {
+  if (!raw) return null;
+  try {
+    const v = JSON.parse(raw) as Record<string, unknown> | null;
+    return v && typeof v.unitType === "string" ? v.unitType : null;
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * Who fits each vacant unit at these sites, by the unit type their client
+ * information asks for: first the people on the roster waiting to move in
+ * (accepted applicants, people added without a unit), longest waiting first, who
+ * can be moved in now; then open applicants, furthest along first. A unit with a
+ * program only fits people for that program or with none yet; a unit with no
+ * type fits nobody (there's nothing to match on).
+ */
+export async function vacancyMatches(siteIds: string[]) {
+  const units = (await unitsAt(siteIds)).filter((u) => u.vacant && u.unitType);
+  if (!units.length) return [];
+  const [waiting, open] = await Promise.all([
+    prisma.tenant.findMany({
+      where: { siteId: { in: siteIds }, status: "active", movedIn: false, unitId: null },
+      select: { id: true, siteId: true, firstName: true, lastName: true, preferredName: true, createdAt: true, profile: { select: { data: true, program: true } } },
+      orderBy: { createdAt: "asc" },
+    }),
+    prisma.applicant.findMany({
+      where: { siteId: { in: siteIds }, stage: { in: [...OPEN_STAGES] } },
+      select: { id: true, siteId: true, firstName: true, lastName: true, preferredName: true, stage: true, referralDate: true, program: true, client: true },
+    }),
+  ]);
+  // An accepted applicant's planned move-in, by their resident.
+  const planned = new Map(
+    (
+      await prisma.applicant.findMany({
+        where: { stage: "accepted", tenantId: { in: waiting.map((t) => t.id) }, moveInPlanned: { not: null } },
+        select: { tenantId: true, moveInPlanned: true },
+      })
+    ).map((a) => [a.tenantId!, ymd(a.moveInPlanned!)])
+  );
+  const fits = (u: { siteId: string; unitType: string | null; program: string | null }, siteId: string, type: string | null, program: string | null) =>
+    u.siteId === siteId && type === u.unitType && (!u.program || !program || program === u.program);
+  const ready = waiting.map((t) => ({ t, type: unitTypeOf(t.profile?.data), program: t.profile?.program ?? null }));
+  const applying = open
+    .map((a) => ({ a, type: unitTypeOf(a.client) }))
+    .sort((x, y) => (MATCH_ORDER[x.a.stage] ?? 9) - (MATCH_ORDER[y.a.stage] ?? 9) || (x.a.referralDate?.getTime() ?? 0) - (y.a.referralDate?.getTime() ?? 0));
+  return units.map((u) => ({
+    unitId: u.id,
+    siteId: u.siteId,
+    label: u.label,
+    unitType: u.unitType,
+    program: u.program,
+    vacantSince: u.vacantSince,
+    ready: ready
+      .filter((r) => fits(u, r.t.siteId, r.type, r.program))
+      .map((r) => ({ tenantId: r.t.id, name: displayName(r.t), moveInPlanned: planned.get(r.t.id) ?? null })),
+    applicants: applying
+      .filter((x) => fits(u, x.a.siteId, x.type, x.a.program))
+      .map((x) => ({ id: x.a.id, name: displayName(x.a), stage: x.a.stage, stageLabel: STAGE_LABELS[x.a.stage as Stage] ?? x.a.stage })),
+  }));
+}
+export type VacancyMatch = Awaited<ReturnType<typeof vacancyMatches>>[number];
 
 // ── Tracking: what they're waiting on, the case lead, the planned move-in, contact tries ──
 
@@ -857,7 +1230,7 @@ async function stillOpen(a: Applicant): Promise<boolean> {
 }
 
 /** One step on their history that isn't a stage move: the stage stays as it is. */
-const trackStep = (ctx: Ctx, a: Applicant, kind: "waiting" | "plan" | "lead", detail: string | null, note: string | null = null) => ({
+const trackStep = (ctx: Ctx, a: Applicant, kind: "waiting" | "plan" | "lead" | "household", detail: string | null, note: string | null = null) => ({
   applicantId: a.id,
   kind,
   detail,

@@ -1,16 +1,21 @@
-import { Router, type Request } from "express";
+import express, { Router, type Request } from "express";
 import { z } from "zod";
 import { prisma } from "../prisma.js";
-import { asyncHandler, badRequest, notFound } from "../http.js";
+import { asyncHandler, badRequest, contentDisposition, forbidden, notFound } from "../http.js";
 import { canAccessSite, requireAuth, requirePermission } from "../auth/middleware.js";
-import { actorOf, fromRequest } from "../services/audit.js";
+import { actorOf, audit, fromRequest } from "../services/audit.js";
 import { sitesInScope } from "../services/siteScope.js";
 import { caseManagementEnabled } from "../services/settings.js";
 import type { TenantDTO } from "../services/roster.js";
 import { callRouteOk } from "../ops/callRoute.js";
 import { tenantsRouter } from "./tenants.js";
+import { MAX_DOCUMENT_BYTES, opensInBrowser } from "../services/clientDocuments.js";
 import {
   acceptApplicant,
+  addApplicantDocument,
+  applicantDocument,
+  applicantDocumentBytes,
+  applicantDocumentWords,
   applicantLeadChoices,
   applicantMeta,
   applicantReport,
@@ -19,12 +24,16 @@ import {
   isStage,
   listApplicants,
   logContact,
+  markApplicantDocument,
   moveApplicant,
   planMoveIn,
+  removeApplicantDocument,
   removeContact,
   setCaseLead,
   setWaiting,
+  setHousehold,
   updateApplicant,
+  vacancyMatches,
   type AddResident,
   type ApplicantView,
 } from "../services/applicants.js";
@@ -50,12 +59,25 @@ applicantsRouter.use(
 
 const SEE = requirePermission("roster.edit", "clients.view");
 const MANAGE = requirePermission("roster.edit");
-const SITE_SELECT = { id: true, code: true, name: true, siteType: true } as const;
+const SITE_SELECT = { id: true, code: true, name: true, siteType: true, households: true } as const;
 /** Client information (an application's demographics, veteran status, emergency contacts, data quality): clients.view, as on a resident's page. */
 const canSeeClient = (req: Request) => Boolean(req.user?.permissions.includes("clients.view"));
 const ctxOf = (req: Request) => ({ actor: actorOf(req), userId: req.user?.userId ?? null, byName: req.user?.name ?? "Someone", canSeeClient: canSeeClient(req) });
-/** An applicant as this person may see them. */
-const outFor = (req: Request, a: ApplicantView): ApplicantView => ({ ...a, client: clientFor(a.client, canSeeClient(req)) });
+/**
+ * An applicant as this person may see them: client information and the document
+ * files (names and all) only with clients.view; the checklist's statuses for everyone.
+ */
+const outFor = (req: Request, a: ApplicantView): ApplicantView => {
+  const see = canSeeClient(req);
+  return { ...a, client: clientFor(a.client, see), documents: see ? a.documents : { ...a.documents, items: a.documents.items.map((i) => ({ ...i, files: [] })) } };
+};
+
+/** Documents are client information: seeing and opening them needs clients.view, adding and removing clients.edit. */
+function needClient(req: Request, need: "clients.view" | "clients.edit") {
+  if (!req.user?.permissions.includes(need)) {
+    throw forbidden(need === "clients.edit" ? "Only people who can change client information add or remove documents." : "Only people with client information see documents.");
+  }
+}
 
 /** Applicants are for supportive housing: shelters and offices have none. */
 async function siteFor(req: Request, raw: unknown) {
@@ -126,6 +148,19 @@ applicantsRouter.get(
   asyncHandler(async (req, res) => {
     const sites = (await sitesInScope(req, req.query.site)).filter((s) => s.siteType === "supportive");
     res.json({ ...(await applicantReport(sites)), sites: sites.map((s) => ({ id: s.id, code: s.code, name: s.name })) });
+  })
+);
+
+/**
+ * Who fits each vacant unit (services/applicants.ts vacancyMatches): people on the
+ * roster waiting to move in, then open applicants, by the unit type they need.
+ */
+applicantsRouter.get(
+  "/matches",
+  SEE,
+  asyncHandler(async (req, res) => {
+    const sites = (await sitesInScope(req, req.query.site)).filter((s) => s.siteType === "supportive");
+    res.json({ units: await vacancyMatches(sites.map((s) => s.id)) });
   })
 );
 
@@ -239,6 +274,96 @@ applicantsRouter.delete(
   asyncHandler(async (req, res) => {
     const a = await applicantFor(req, req.params.id);
     res.json(outFor(req, await removeContact(ctxOf(req), a, req.params.contactId)));
+  })
+);
+
+// ── Documents ────────────────────────────────────────────────────────────
+
+/**
+ * Add a file for one checklist item: the file as the raw body, its name in
+ * X-File-Name (URI-encoded), as a resident's documents are sent. Permission is
+ * checked before the body is read.
+ */
+applicantsRouter.post(
+  "/:id/documents/:item",
+  MANAGE,
+  (req, _res, next) => {
+    try {
+      needClient(req, "clients.edit");
+      next();
+    } catch (err) {
+      next(err);
+    }
+  },
+  express.raw({ type: () => true, limit: MAX_DOCUMENT_BYTES + 1024 * 1024 }),
+  asyncHandler(async (req, res) => {
+    const a = await applicantFor(req, req.params.id);
+    let name: string;
+    try {
+      name = decodeURIComponent(String(req.headers["x-file-name"] ?? ""));
+    } catch {
+      throw badRequest("The x-file-name header isn't readable.");
+    }
+    if (!Buffer.isBuffer(req.body)) throw badRequest("Send the file as the request body.");
+    res.status(201).json(outFor(req, await addApplicantDocument(ctxOf(req), a, { item: req.params.item, name, data: req.body })));
+  })
+);
+
+/** Open one (PDFs and photos in the browser) or, with ?download=1, save it. Every one is audited. */
+applicantsRouter.get(
+  "/:id/documents/:docId",
+  SEE,
+  asyncHandler(async (req, res) => {
+    needClient(req, "clients.view");
+    const a = await applicantFor(req, req.params.id);
+    const doc = await applicantDocument(a, req.params.docId);
+    const bytes = await applicantDocumentBytes(doc);
+    const inline = opensInBrowser(doc.mime) && req.query.download !== "1";
+    await audit({
+      actor: actorOf(req),
+      action: "applicant.document_opened",
+      siteId: a.siteId,
+      summary: `${inline ? "Opened" : "Downloaded"} ${applicantDocumentWords(doc)} on applicant ${a.firstName} ${a.lastName}'s application`.replace(/ +/g, " "),
+      changes: { documentId: doc.id },
+    });
+    res.setHeader("Content-Disposition", contentDisposition(inline ? "inline" : "attachment", doc.name));
+    res.setHeader("X-Content-Type-Options", "nosniff");
+    res.setHeader("Cache-Control", "no-store");
+    res.setHeader("Content-Security-Policy", "sandbox; default-src 'none'; img-src 'self' data:; style-src 'unsafe-inline'");
+    res.type(inline ? doc.mime : "application/octet-stream").send(bytes);
+  })
+);
+
+applicantsRouter.delete(
+  "/:id/documents/:docId",
+  MANAGE,
+  asyncHandler(async (req, res) => {
+    needClient(req, "clients.edit");
+    const a = await applicantFor(req, req.params.id);
+    res.json(outFor(req, await removeApplicantDocument(ctxOf(req), a, req.params.docId)));
+  })
+);
+
+/** Mark a checklist item: have (seen, no copy kept), not_needed, or null to clear. */
+applicantsRouter.post(
+  "/:id/document-status",
+  MANAGE,
+  asyncHandler(async (req, res) => {
+    const body = z.object({ version: z.number().int(), item: z.string().max(40), mark: z.enum(["have", "not_needed"]).nullable() }).parse(req.body);
+    const a = await applicantFor(req, req.params.id);
+    res.json(outFor(req, await markApplicantDocument(ctxOf(req), a, body)));
+  })
+);
+
+/** Who's applying with them, at a household site: the whole list. */
+applicantsRouter.put(
+  "/:id/household",
+  MANAGE,
+  asyncHandler(async (req, res) => {
+    const member = z.object({ firstName: z.string().max(80), lastName: optional(80), dateOfBirth: optional(10), relation: z.string().max(80) });
+    const body = z.object({ version: z.number().int(), members: z.array(member).max(12) }).parse(req.body);
+    const a = await applicantFor(req, req.params.id);
+    res.json(outFor(req, await setHousehold(ctxOf(req), a, body)));
   })
 );
 

@@ -269,6 +269,10 @@ model Applicant {
   /// User id of the staff member working the applicant. Not a relation, like
   /// TenantProfile.caseLeadId: on Accept it becomes the resident's case lead.
   caseLeadId       String?         @db.NVarChar(64)
+  /// The document checklist's marks (services/applicants.ts APPLICANT_DOCUMENTS), as JSON
+  /// { item: "have" | "not_needed" }: "have" when it's been seen without a copy kept here.
+  /// An item with a file is received whatever its mark.
+  documentStatus   String?         @db.NVarChar(Max)
   /// The resident made when they were accepted. Not a relation, like AuditEvent's
   /// actor: residents aren't deleted, and the applicant stays as the record of how they came.
   tenantId         String?         @db.NVarChar(64)
@@ -281,6 +285,8 @@ model Applicant {
 
   steps            ApplicantStep[]
   contacts         ApplicantContact[]
+  members          ApplicantMember[]
+  documents        ApplicantDocument[]
 
   @@index([siteId, stage])
   @@index([tenantId])
@@ -314,6 +320,49 @@ model ApplicantStep {
 /// One try at reaching an applicant: the record behind "Rejected: No contact" (PlanStreet
 /// kept four fixed dates). Method and result are services/applicants.ts CONTACT_METHODS
 /// and CONTACT_RESULTS.
+/// Someone applying with them, at a household site: they go on the roster with the
+/// applicant when they're accepted, linked to them as head of household, and move in together.
+model ApplicantMember {
+  id          String    @id @default(cuid()) @db.NVarChar(64)
+  applicant   Applicant @relation(fields: [applicantId], references: [id], onDelete: Cascade)
+  applicantId String    @db.NVarChar(64)
+  firstName   String    @db.NVarChar(255)
+  lastName    String    @default("") @db.NVarChar(255)
+  dateOfBirth DateTime? @db.Date
+  /// services/residency.ts HOUSEHOLD_RELATIONS, other than the head's own.
+  relation    String    @db.NVarChar(80)
+  /// The resident made for them on Accept. Not a relation, like Applicant.tenantId.
+  tenantId    String?   @db.NVarChar(64)
+  sortOrder   Int       @default(0)
+  createdAt   DateTime  @default(now())
+
+  @@index([applicantId])
+}
+
+/// A document collected for an application (the checklist's items), kept like a resident's
+/// ClientDocument; on Accept it moves to the new resident's record (the row goes, the bytes
+/// or blob go with it). Removing one only marks it removed, as on a resident's record.
+model ApplicantDocument {
+  id            String    @id @default(cuid()) @db.NVarChar(64)
+  applicant     Applicant @relation(fields: [applicantId], references: [id], onDelete: Cascade)
+  applicantId   String    @db.NVarChar(64)
+  /// services/applicants.ts APPLICANT_DOCUMENTS key: id | ssn | income | approval | eligibility.
+  item          String    @db.NVarChar(40)
+  name          String    @db.NVarChar(255)
+  mime          String    @db.NVarChar(255)
+  size          Int
+  data          Bytes?
+  storageKey    String?   @db.NVarChar(512)
+  createdById   String?   @db.NVarChar(64)
+  createdByName String    @db.NVarChar(255)
+  createdAt     DateTime  @default(now())
+  removedAt     DateTime?
+  removedById   String?   @db.NVarChar(64)
+  removedByName String?   @db.NVarChar(255)
+
+  @@index([applicantId, removedAt])
+}
+
 model ApplicantContact {
   id          String    @id @default(cuid()) @db.NVarChar(64)
   applicant   Applicant @relation(fields: [applicantId], references: [id], onDelete: Cascade)
