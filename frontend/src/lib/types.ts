@@ -620,6 +620,8 @@ export type CalendarScope = "all" | "this" | "following";
 export type ClientFieldType =
   | "text" | "textarea" | "date" | "select" | "multi" | "year" | "phone" | "email"
   | "ssn" | "staff" | "program" | "contacts"
+  /** One tick box: ticked is options[0] ("Full name reported"), unticked nothing (HMIS data quality). */
+  | "check"
   /** Frontend only: a yes/no roster flag (High Acuity) in a supportive resident's Client profile. */
   | "flag";
 
@@ -696,6 +698,8 @@ export type IntakeFieldType =
   | "describe"
   | "cares"
   | "flag"
+  /** One tick box: ticked is options[0], unticked nothing (an application's HMIS data quality). */
+  | "check"
   /** Rows of { name, relationship, phone, email } (client information's emergency contacts: an application asks them). */
   | "contacts";
 

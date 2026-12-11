@@ -17,7 +17,7 @@ import type { UnitRow } from "./residency";
  * step with tenantMatches below), so a file matches the screen.
  */
 
-export type SearchView = "active" | "applicants" | "ready" | "vacant" | "archived";
+export type SearchView = "active" | "applicants" | "vacant" | "archived";
 
 /** Which date a date phrase is about. "default" is the row's own: moved in, on the roster since, at this stage, vacant since, removed. */
 export type DateField = "default" | "moveIn" | "moveOut" | "added" | "lastForm" | "referred" | "vacantSince" | "awaySince";
@@ -184,9 +184,12 @@ export function parseRosterSearch(input: string, ctx: SearchContext): RosterSear
     pick("archived");
     add({ k: "reason", removed: "Deceased" });
   });
-  take(/\b(?:can|could) be mov(?:e|ed)[ -]?in\b|\b(?:ready|waiting) to (?:be )?mov(?:e|ed)[ -]?in\b|\b(?:yet )?to be mov(?:e|ed)[ -]?in\b|\b(?:not yet|haven'?t|hasn'?t|have not|has not|not)\s+(?:been\s+)?mov(?:e|ed)[ -]?in\b|\bawaiting (?:a )?move[ -]?in\b|\bready for (?:a )?move[ -]?in\b|\bpending move[ -]?ins?\b|\bwaiting (?:for|on) (?:an? )?units?\b/, () => {
-    if (!pick("ready")) add({ k: "movedIn", not: true });
+  // Waiting to move in: accepted applicants (on Applicants, with their Move in button).
+  take(/\b(?:can|could) be mov(?:e|ed)[ -]?in\b|\b(?:ready|waiting) to (?:be )?mov(?:e|ed)[ -]?in\b|\b(?:yet )?to be mov(?:e|ed)[ -]?in\b|\bawaiting (?:a )?move[ -]?in\b|\bready for (?:a )?move[ -]?in\b|\bpending move[ -]?ins?\b|\bwaiting (?:for|on) (?:an? )?units?\b/, () => {
+    if (pick("applicants")) add({ k: "stage", stage: "accepted" });
+    else add({ k: "movedIn", not: true });
   });
+  take(/\b(?:not yet|haven'?t|hasn'?t|have not|has not|not)\s+(?:been\s+)?mov(?:e|ed)[ -]?in\b/, () => add({ k: "movedIn", not: true }));
   take(/\breferred (?:by|from|through|via)\s+(.+?)(?=\s+(?:in|on|last|this|since|before|after|at|over|under|within|who|and|with|for)\b|\s*$)/, (m) => {
     add({ k: "referredBy", text: m[1].trim() });
   });
@@ -398,6 +401,7 @@ export function parseRosterSearch(input: string, ctx: SearchContext): RosterSear
   // Applicants' stages.
   take(/\beligibility(?: review)?\b|\bunder review\b|\bbeing reviewed\b/, () => add({ k: "stage", stage: "eligibility_review" }));
   take(/\beligible\b/, () => add({ k: "stage", stage: "eligible" }));
+  take(/\baccepted\b/, () => add({ k: "stage", stage: "accepted" }));
   take(/\b(?:viewings?|tours?)(?: (?:scheduled|booked|set))?\b|\bscheduled (?:for )?an? (?:viewing|tour)\b/, () => add({ k: "stage", stage: "viewing_scheduled" }));
 
 
@@ -503,6 +507,8 @@ export function applicantMatches(a: Applicant, s: RosterSearch, siteName: string
       case "site": ok = c.ids.includes(a.siteId); break;
       case "program": ok = has(a.program, c.text); break;
       case "stage": ok = a.stage === c.stage; break;
+      // Nobody open has moved in yet.
+      case "movedIn": ok = Boolean(c.not); break;
       case "referredBy": ok = has(a.referralAgency, c.text) || has(a.referralSource, c.text); break;
       case "age": ok = a.age !== null && (c.min === undefined || a.age >= c.min) && (c.max === undefined || a.age <= c.max); break;
       case "date": {

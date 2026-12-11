@@ -53,7 +53,7 @@ const applicantFields = {
     .nullable()
     .optional()
     .describe(
-      "The rest of the intake, by client information key (list_client_fields gives each one's choices): program fit — population, unitType, supportiveServicesFunder, projectBasedRentalAssistance, tenantBasedRentalAssistance, repeatReferral, nameSuffix; and, with clients.view only, emergencyContacts, demographics (sex, genderIdentity, pronouns, sexualOrientation, raceEthnicity, preferredLanguage and their Other boxes), veteran status and nameDataQuality/dobDataQuality. Only the keys sent change; null clears one. Copied to the resident's client information on accept."
+      "The rest of the intake, by client information key (list_client_fields gives each one's choices): program fit — population, unitType, supportiveServicesFunder, projectBasedRentalAssistance, tenantBasedRentalAssistance, repeatReferral, nameSuffix; and, with clients.view only, emergencyContacts, demographics (sex, genderIdentity, pronouns, sexualOrientation, raceEthnicity, preferredLanguage and their Other boxes), veteranStatus (Yes or No) and the HMIS data quality boxes nameDataQuality (\"Full name reported\") and dobDataQuality (\"Full DOB reported\"), ticked or null. Only the keys sent change; null clears one. Copied to the resident's client information on accept."
     ),
 };
 
@@ -574,11 +574,11 @@ export const rosterOps = [
   defineOp({
     name: "add_applicant",
     description:
-      "Add someone referred for a unit at a supportive site. They start at Referred, on the referral date (today if none). program: one of that site's programs (residency_options programs); referralSource: HASA, DSS/HRA, Property Management, ACS or HPD; referralAgency: who referred them, in words.",
+      "Add someone referred for a unit at a supportive site. firstName, lastName and dateOfBirth are required. They start at Referred, on the referral date (today if none). program: one of that site's programs (residency_options programs); referralSource: HASA, DSS/HRA, Property Management, ACS or HPD; referralAgency: who referred them, in words.",
     scope: "roster:write",
     as: "creator",
     http: { method: "POST", path: "/applicants" },
-    shape: { site: z.string().describe("Site code or id"), ...applicantFields },
+    shape: { site: z.string().describe("Site code or id"), ...applicantFields, lastName: z.string().max(80), dateOfBirth: z.string().describe("YYYY-MM-DD") },
     run: (ctx, a) => ctx.route(applicantsRouter, { method: "POST", path: "/", body: a }),
   }),
 

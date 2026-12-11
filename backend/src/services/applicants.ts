@@ -107,7 +107,7 @@ export function applicantMeta(canSeeClient = false) {
  * client information: only people with clients.view see or change it, as on a
  * resident's page. The SSN isn't asked here; it waits until they're accepted.
  */
-type FormFieldType = "text" | "textarea" | "date" | "select" | "multi" | "yesno" | "phone" | "email" | "contacts";
+type FormFieldType = "text" | "textarea" | "date" | "select" | "multi" | "yesno" | "check" | "phone" | "email" | "contacts";
 export interface ApplicantFormField {
   key: string;
   label: string;
@@ -173,9 +173,9 @@ const FORM: readonly ApplicantFormSection[] = [
     fields: [
       own("firstName", "First name", "text", { required: true, span: 4 }),
       own("middleName", "Middle name", "text", { span: 4 }),
-      own("lastName", "Last name", "text", { span: 4 }),
+      own("lastName", "Last name", "text", { required: true, span: 4 }),
       own("preferredName", "Goes by", "text", { span: 4 }),
-      own("dateOfBirth", "Date of birth", "date", { column: "dateOfBirth", span: 4 }),
+      own("dateOfBirth", "Date of birth", "date", { column: "dateOfBirth", required: true, span: 4 }),
       asked("nameSuffix", { span: 4 }),
     ],
   },
@@ -260,10 +260,10 @@ const FORM: readonly ApplicantFormSection[] = [
   {
     key: "dataQuality",
     title: "HMIS data quality",
-    description: "Are the name and date of birth above complete? Client information: only people who can see client information see this.",
+    description: "Tick each one that's complete. Client information: only people who can see client information see this.",
     restricted: true,
     sensitive: false,
-    fields: [asked("nameDataQuality", { span: 12 }), asked("dobDataQuality", { span: 12 })],
+    fields: [asked("nameDataQuality", { span: 6 }), asked("dobDataQuality", { span: 6 })],
   },
 ];
 
@@ -311,6 +311,9 @@ function nextClient(raw: unknown, before: ClientValues, canSeeClient: boolean): 
   for (const [key, value] of Object.entries(sent)) {
     if (!CLIENT_KEYS.has(key)) throw badRequest(`"${key}" isn't asked of applicants.`);
     if (RESTRICTED_KEYS.has(key) && !canSeeClient) throw new HttpError(403, "Only people who can see client information can change demographics, veteran status, emergency contacts or data quality.");
+    // Sent back as it was: kept, even an answer that's no longer a choice (veteran status
+    // once offered HUD's "Client doesn't know"; data quality was a list before it was a box).
+    if (JSON.stringify(value ?? null) === JSON.stringify(before[key] ?? null)) continue;
     let parsed: ClientValue | null;
     try {
       parsed = parseClientValue(clientField(key)!, value);
@@ -400,12 +403,17 @@ function cleanDetails(input: ApplicantDetails, site: SiteRow, partial: boolean):
     if (!v) throw badRequest("First name is required.");
     out.firstName = v;
   }
-  if (has("lastName")) out.lastName = text(input.lastName, 80) ?? "";
+  if (has("lastName")) {
+    const v = text(input.lastName, 80);
+    if (!v) throw badRequest("Last name is required.");
+    out.lastName = v;
+  }
   if (has("middleName")) out.middleName = text(input.middleName, 80);
   if (has("preferredName")) out.preferredName = text(input.preferredName, 80);
   if (has("dateOfBirth")) {
     const v = asClient("dateOfBirth", input.dateOfBirth) as string | null;
-    if (v && v > todayNY()) throw badRequest("Date of birth can't be in the future.");
+    if (!v) throw badRequest("Date of birth is required.");
+    if (v > todayNY()) throw badRequest("Date of birth can't be in the future.");
     out.dateOfBirth = v ? day(v) : null;
   }
   if (has("phone")) out.phone = asClient("phone", input.phone) as string | null;

@@ -16,6 +16,7 @@ import { clientApi, rosterApi, useCaseLeadChoices, useClientFields, useClientPro
 import { emailProblem, pastDateProblem, phoneProblem, tidyEmail, typeEmail, typePhone } from "@/lib/formats";
 import { cn, errorMessage, formatDateTime } from "@/lib/utils";
 import type { ClientField, ClientFieldsMeta, ClientProfile, ClientSection, ClientValue, ContactRow, TenantDetail } from "@/lib/types";
+import { CheckTile } from "./CheckTile";
 import { HighAcuityToggle } from "./HighAcuity";
 
 /**
@@ -549,6 +550,10 @@ function FieldInput({ field, value, onChange, meta, tenant }: { field: ClientFie
           className={inputCls}
         />
       );
+    case "check": {
+      const on = field.options?.[0] ?? "Yes";
+      return <CheckTile label={on} checked={value === on} onChange={(c) => onChange(c ? on : undefined)} />;
+    }
     case "select":
       return (
         <Select value={str} onChange={(e) => onChange(e.target.value || undefined)} placeholder="—" className={inputCls}

@@ -4,6 +4,7 @@ import { Check, ChevronDown, Eye, EyeOff, FileDown, Lock, Pencil, Plus, Trash2 }
 import { Card } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
+import { CheckTile } from "./CheckTile";
 import { Input, Textarea } from "@/components/ui/input";
 import { Field } from "@/components/ui/label";
 import { Select } from "@/components/ui/select";
@@ -335,6 +336,8 @@ function QuestionCell({ field: f, ctx, followUps }: { field: IntakeField; ctx: Q
     <div data-intake-key={f.key} onBlur={() => ctx.touch(f.key)} className={cn("col-span-12 min-w-0", SPAN[spanOf(f)])}>
       {f.type === "flag" ? (
         <HighAcuityToggle checked={ctx.values[f.key] === "Yes"} onChange={(on) => ctx.onChange(f.key, on ? "Yes" : undefined)} />
+      ) : f.type === "check" ? (
+        <CheckTile label={f.options?.[0] ?? f.label} title={f.hint} checked={ctx.values[f.key] === (f.options?.[0] ?? "Yes")} onChange={(on) => ctx.onChange(f.key, on ? f.options?.[0] ?? "Yes" : undefined)} />
       ) : (
         <Field label={<>{f.label}{f.required && <Star />}</>} hint={hintFor(f, ctx.ssnOnFile)}>
           <IntakeInput field={f} value={ctx.values[f.key]} onChange={(v) => ctx.onChange(f.key, v)} ssnOnFile={ctx.ssnOnFile} languages={ctx.languages} />

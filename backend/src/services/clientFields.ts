@@ -28,6 +28,8 @@ export type ClientFieldType =
   | "email"
   /** Nine digits; shown as its last four unless the viewer has clients.ssn. */
   | "ssn"
+  /** One tick box: ticked stores options[0] (the HMIS data quality's "Full name reported"), unticked nothing. */
+  | "check"
   /** A staff member (User id) who works at the resident's site. */
   | "staff"
   /** One of programs(): building – funder – population. */
@@ -160,9 +162,12 @@ export const CLIENT_SECTIONS: readonly ClientSection[] = [
       { key: "ssn", label: "Social Security Number", type: "ssn", column: "ssn", hint: "Shown as its last four digits. Only Admins can see the whole number, and each look is logged." },
       { key: "middleName", label: "Middle name", type: "text" },
       { key: "nameSuffix", label: "Suffix", type: "select", options: ["Jr.", "Sr.", "II", "III", "IV"] },
-      { key: "nameDataQuality", label: "Name data quality", type: "select", options: ["Full name reported", "Partial, street name, or code name reported", ...HUD_UNKNOWN], hint: "HMIS: is the name above their full legal name?" },
-      { key: "ssnDataQuality", label: "SSN data quality", type: "select", options: ["Full SSN reported", "Approximate or partial SSN reported", ...HUD_UNKNOWN] },
-      { key: "dobDataQuality", label: "Date of birth data quality", type: "select", options: ["Full DOB reported", "Approximate or partial DOB reported", ...HUD_UNKNOWN] },
+      // HMIS data quality: a box to tick when what's above is complete (Collin, 2026-12-11: "the full
+      // boxes as the only options"). Answers kept from before (PlanStreet's "Client doesn't know"…) stay
+      // until someone changes the box; the HMIS export maps both.
+      { key: "nameDataQuality", label: "Name data quality", type: "check", options: ["Full name reported"], hint: "HMIS: tick if the name above is their full legal name." },
+      { key: "ssnDataQuality", label: "SSN data quality", type: "check", options: ["Full SSN reported"], hint: "HMIS: tick if the SSN above is their whole number." },
+      { key: "dobDataQuality", label: "Date of birth data quality", type: "check", options: ["Full DOB reported"], hint: "HMIS: tick if the date of birth above is exact." },
     ],
   },
   {
@@ -212,7 +217,8 @@ export const CLIENT_SECTIONS: readonly ClientSection[] = [
     key: "veteran",
     title: "Veteran status",
     fields: [
-      { key: "veteranStatus", label: "Served in the US Armed Forces?", type: "select", options: ["No", "Yes", ...HUD_UNKNOWN] },
+      // Yes or No only (Collin, 2026-12-11); a blank exports to HMIS as "Data not collected".
+      { key: "veteranStatus", label: "Served in the US Armed Forces?", type: "select", options: YES_NO },
       { key: "militaryEntryYear", label: "Year entered service", type: "year", showIf: { key: "veteranStatus", in: ["Yes"] } },
       { key: "militarySeparationYear", label: "Year separated", type: "year", showIf: { key: "veteranStatus", in: ["Yes"] } },
       {
@@ -365,6 +371,12 @@ export function parseClientValue(field: ClientField, raw: unknown): ClientValue 
     case "select": {
       if (typeof raw !== "string" || !field.options?.includes(raw)) throw bad(`"${String(raw)}" isn't one of the choices.`);
       return raw;
+    }
+    case "check": {
+      const on = field.options?.[0] ?? "Yes";
+      if (raw === true || raw === on || raw === "Yes") return on;
+      if (raw === false || raw === "No") return null;
+      throw bad(`tick it ("${on}") or leave it empty.`);
     }
     case "multi": {
       if (!Array.isArray(raw)) throw bad("expected a list.");
