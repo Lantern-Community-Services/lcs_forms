@@ -1,8 +1,9 @@
 import { Fragment, memo, useCallback, useDeferredValue, useEffect, useMemo, useRef, useState } from "react";
 import { Link, Navigate } from "react-router-dom";
 import { Building2, CheckCircle2, ChevronDown, ChevronRight, ChevronsDownUp, ChevronsUpDown, ClipboardList, Plus, UserPlus, Users } from "lucide-react";
-import { Page, PageHeader } from "@/components/shell/AppShell";
+import { Page } from "@/components/shell/AppShell";
 import { PhoneHeader } from "@/components/shell/PhoneHeader";
+import { PageHelp } from "@/components/PageHelp";
 import { Card } from "@/components/ui/card";
 import { Button, buttonVariants } from "@/components/ui/button";
 import { SearchInput } from "@/components/ui/input";
@@ -273,7 +274,7 @@ export function RosterPage() {
     () => (unitsMode ? active.filter((t) => t.movedIn === false && siteById.get(t.siteId)?.siteType === "supportive") : []),
     [active, unitsMode, siteById]
   );
-  // Units load with the roster where there are any: the vacant count is in the subtitle and on the Vacant filter.
+  // Units load with the roster where there are any: the count on the Vacant filter.
   const { data: unitData, isLoading: unitsLoading } = useUnits(param, unitsMode);
   const vacantUnits = useMemo(() => (unitData?.units ?? []).filter((u) => u.vacant && siteById.has(u.siteId)), [unitData, siteById]);
 
@@ -382,8 +383,6 @@ export function RosterPage() {
   const canEditUnits = unitsMode && (can("roster.archive") || can("sites.manage"));
   // Exports and printouts are of the selection and search: Removed exports removed people, every other filter the roster.
   const exportView = { site: param, status: tab === "archived" ? ("archived" as const) : ("active" as const), q };
-  // The counts are on the filters themselves.
-  const subtitle = selected.length ? `${onRoster.toLocaleString()} on roster` : undefined;
 
   // The filter row: one at a time. A count shows once it's known, and only when there's something.
   const filters: { key: Tab; label: string; count?: number }[] = [
@@ -413,7 +412,7 @@ export function RosterPage() {
               closeOpenSwipeRows();
             }}
             className={cn(
-              "inline-flex min-h-[38px] shrink-0 items-center gap-1.5 whitespace-nowrap rounded-pill border px-3.5 text-label font-semibold transition-colors md:min-h-[34px] touch:min-h-11",
+              "inline-flex min-h-[38px] shrink-0 items-center gap-1.5 whitespace-nowrap rounded-pill border px-3.5 text-label font-semibold transition-colors md:min-h-9 touch:min-h-11",
               on ? "border-navy bg-navsel text-accent dark:text-white" : "border-hairline text-muted hover:bg-rowhover hover:text-ink"
             )}
           >
@@ -470,32 +469,49 @@ export function RosterPage() {
     );
   };
 
-  // Search, then the filter row; Edit units on Vacant (the Units screen, not a tab of its own).
-  const controls = (
-    <div className="flex flex-col gap-2.5 md:flex-row md:flex-wrap md:items-center md:gap-3">
-      <SearchInput
-        value={q}
-        onChange={(e) => setQ(e.target.value)}
-        placeholder={tab === "vacant" ? "Search unit or type" : tab === "applicants" ? "Search name or who referred them" : "Search name or unit"}
-        wrapperClassName="min-w-0 md:w-[320px] md:shrink-0"
-      />
-      {filterRow}
-      {tab === "vacant" && canEditUnits && (
-        <Link to="/roster/units" className={cn(buttonVariants({ variant: "secondary" }), "min-h-[44px] md:ml-auto md:min-h-0")}>
-          <Building2 className="h-4 w-4" /> Edit units
-        </Link>
-      )}
-    </div>
+  const help = { article: "roster", text: "The residents at your sites. Search by name or unit, and open someone for their details." };
+  const search = (className: string) => (
+    <SearchInput
+      value={q}
+      onChange={(e) => setQ(e.target.value)}
+      placeholder={tab === "vacant" ? "Search unit or type" : tab === "applicants" ? "Search name or who referred them" : "Search name or unit"}
+      wrapperClassName={className}
+    />
   );
+  // Edit units on Vacant: the Units screen, not a tab of its own.
+  const editUnits = tab === "vacant" && canEditUnits && (
+    <Link to="/roster/units" className={cn(buttonVariants({ variant: "secondary" }), "min-h-[44px] md:min-h-0")}>
+      <Building2 className="h-4 w-4" /> Edit units
+    </Link>
+  );
+  const toggleAll = () =>
+    setCollapsed((c) => {
+      const next = new Set(c);
+      for (const id of groups.keys()) allFolded ? next.delete(id) : next.add(id);
+      return next;
+    });
+  // On the filter line under 1280px it's just the icon, so the line doesn't wrap.
+  const collapseAll = (iconBelowXl: boolean) => (
+    <button
+      type="button"
+      onClick={toggleAll}
+      aria-label={allFolded ? "Expand all sites" : "Collapse all sites"}
+      title={allFolded ? "Expand all" : "Collapse all"}
+      className="inline-flex min-h-[36px] min-w-[36px] items-center justify-center gap-1.5 rounded-input px-2 text-label font-semibold text-accent hover:bg-subtle2 dark:text-white touch:min-h-11"
+    >
+      {allFolded ? <ChevronsUpDown className="h-4 w-4" /> : <ChevronsDownUp className="h-4 w-4" />}
+      <span className={iconBelowXl ? "hidden xl:inline" : undefined}>{allFolded ? "Expand all" : "Collapse all"}</span>
+    </button>
+  );
+  const showFold = grouped && rows.length > 0;
   if (toReview) return <Navigate to={{ pathname: "/roster/review", search: param ? `?site=${encodeURIComponent(param)}` : "" }} replace />;
   return (
     <div className="flex min-h-full flex-col">
       <PhoneHeader
         title="Roster"
-        help={{ article: "roster", text: "The residents at your sites. Search by name or unit, and open someone for their details." }}
-        subtitle={subtitle}
+        help={help}
         actions={
-          <div className="flex gap-2">
+          <div className="ml-auto flex gap-2">
             <RosterExportMenu view={exportView} disabled={selected.length === 0} />
             {addButton(true)}
           </div>
@@ -503,27 +519,45 @@ export function RosterPage() {
       >
         <div className="mt-3 flex flex-col gap-2.5">
           <SitePicker codes={codes} onChange={setCodes} />
-          {controls}
+          {search("min-w-0")}
+          {filterRow}
+          {editUnits}
         </div>
       </PhoneHeader>
 
       <Page className="w-full flex-1 !px-0 md:!px-7">
-        <div className="hidden md:block">
-          <PageHeader
-            title="Roster"
-            help={{ article: "roster", text: "The residents at your sites. Search by name or unit, and open someone for their details." }}
-            subtitle={subtitle}
-            actions={
-              <>
-                <SitePicker codes={codes} onChange={setCodes} className="w-[240px]" />
-                {/* A computer gets Print and Export side by side; an iPad one "…" for both, as on a phone. */}
-                <span className="contents touch:hidden"><RosterExportButtons view={exportView} disabled={selected.length === 0} /></span>
-                <span className="hidden touch:contents"><RosterExportMenu view={exportView} disabled={selected.length === 0} /></span>
-                {addButton(false)}
-              </>
-            }
-          />
-          <div className="mb-4">{controls}</div>
+        {/* Two lines, each square to both edges: where and who (sites, search) with
+            what to do (print, export, add); then which people (the filters) with
+            how the list is laid out (fold the sites) and the help. */}
+        <div className="mb-4 hidden space-y-3 md:block">
+          <div className="flex flex-wrap items-center gap-2">
+            <SitePicker codes={codes} onChange={setCodes} className="w-[200px] shrink-0 xl:w-[240px]" />
+            {search("min-w-[180px] max-w-[440px] flex-1")}
+            <div className="ml-auto flex items-center gap-2">
+              {/* A wide computer screen gets Print and Export side by side; an iPad, or a window
+                  under 1280px (the sidebar takes ~240px of it), one "…" for both, so the line doesn't wrap. */}
+              <span className="contents touch:hidden">
+                <span className="hidden xl:contents"><RosterExportButtons view={exportView} disabled={selected.length === 0} /></span>
+                <span className="contents xl:hidden"><RosterExportMenu view={exportView} disabled={selected.length === 0} /></span>
+              </span>
+              <span className="hidden touch:contents"><RosterExportMenu view={exportView} disabled={selected.length === 0} /></span>
+              {addButton(false)}
+            </div>
+          </div>
+          <div className="flex flex-wrap items-center gap-2">
+            {filterRow}
+            <div className="ml-auto flex items-center gap-2">
+              {editUnits}
+              {showFold && (
+                <span className="hidden text-micro text-muted xl:inline">
+                  {groups.size} {groups.size === 1 ? "site" : "sites"}
+                  {query ? " · matches in every site" : ""}
+                </span>
+              )}
+              {showFold && collapseAll(true)}
+              <PageHelp article={help.article}>{help.text}</PageHelp>
+            </div>
+          </div>
         </div>
 
         {sitesLoading ||
@@ -548,25 +582,13 @@ export function RosterPage() {
           />
         ) : (
           <>
+          {/* A phone keeps the site count and Collapse all over the list; a wider screen has them on the filter line. */}
           {grouped && (
-            <div className="mb-2 flex items-center justify-between px-4 md:px-0">
+            <div className="mb-2 flex items-center justify-between px-4 md:hidden">
               <span className="text-micro text-muted">
                 {groups.size} {groups.size === 1 ? "site" : "sites"}{query ? " · showing matches in every site" : ""}
               </span>
-              <button
-                type="button"
-                onClick={() =>
-                  setCollapsed((c) => {
-                    const next = new Set(c);
-                    for (const id of groups.keys()) allFolded ? next.delete(id) : next.add(id);
-                    return next;
-                  })
-                }
-                className="inline-flex min-h-[36px] items-center gap-1.5 rounded-input px-2 text-label font-semibold text-accent hover:bg-subtle2 dark:text-white touch:min-h-11"
-              >
-                {allFolded ? <ChevronsUpDown className="h-4 w-4" /> : <ChevronsDownUp className="h-4 w-4" />}
-                {allFolded ? "Expand all" : "Collapse all"}
-              </button>
+              {collapseAll(false)}
             </div>
           )}
           <Card className="rounded-none border-x-0 md:rounded-card md:border-x">
