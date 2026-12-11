@@ -129,7 +129,7 @@ export interface Pref {
 
 /** The New York hour the daily summary goes out at, unless someone picks another. */
 export const DIGEST_HOUR = 7;
-/** Notifications are kept this long, read or not. */
+/** Notifications are kept this long, read or not, and off the person's list or not (routes/notifications.ts takeOffList). */
 const KEEP_DAYS = 120;
 
 /**
@@ -520,8 +520,12 @@ let timer: NodeJS.Timeout | null = null;
 let running = false;
 let lastCleanup = 0;
 
-/** Where an email's link goes: the notification itself, which marks it read and opens its page. */
-const openUrl = (id: string) => `${appBaseUrl}/notifications/${id}`;
+/**
+ * Where an email's link goes: the notification itself, which marks it read and opens its page.
+ * The page is named in the link too ("to"), so the email still opens it once the notification
+ * is gone (KEEP_DAYS), whoever follows it; the page checks what they may see as always.
+ */
+export const openUrl = (id: string, link: string | null) => `${appBaseUrl}/notifications/${id}${link ? `?to=${encodeURIComponent(link)}` : ""}`;
 
 async function sendOne(n: Notification & { user: { email: string; status: string } }) {
   // Claimed first, so another server (or an overlapping run) leaves it alone.
@@ -533,7 +537,7 @@ async function sendOne(n: Notification & { user: { email: string; status: string
   }
   try {
     if (!mailConfigured()) throw Object.assign(new Error("Email isn't set up on this server (MAIL_FROM)."), { final: true });
-    const mail = notificationEmail(n, openUrl(n.id));
+    const mail = notificationEmail(n, openUrl(n.id, n.link));
     await sendLogged({ to: [n.user.email], subject: mail.subject, html: mail.html, kind: "notification", formId: n.formId, withAnswers: mail.withAnswers });
     await prisma.notification.update({ where: { id: n.id }, data: { emailStatus: "sent", emailedAt: new Date(), emailError: null } });
   } catch (err) {

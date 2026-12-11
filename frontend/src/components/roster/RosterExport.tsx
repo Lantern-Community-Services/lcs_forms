@@ -8,13 +8,17 @@ export type { ExportFormat };
 export interface RosterView {
   site?: string;
   status: "active" | "attention" | "archived";
+  /** As typed: shown on the file and in the audit. */
   q: string;
+  /** The search as the screen read it (lib/rosterSearch.ts), JSON: the server filters by this rather than by q. */
+  search?: string;
 }
 
 function exportUrl(view: RosterView, format: ExportFormat, inline = false) {
   const p = new URLSearchParams({ format, status: view.status });
   if (view.site) p.set("site", view.site);
   if (view.q.trim()) p.set("q", view.q.trim());
+  if (view.search) p.set("search", view.search);
   if (inline) p.set("inline", "1");
   return `${API_BASE}/tenants/export?${p}`;
 }
