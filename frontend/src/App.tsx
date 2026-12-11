@@ -183,13 +183,15 @@ function ReviewOrRoster() {
 /**
  * The Roster: one sidebar entry, four tabs. Residents and Reports each hold
  * several screens, shown as a second row of views under the tabs:
- * - Residents: On roster, Vacant (units), Applicants and Removed. Units (for
- *   managers, from Vacant's "Edit units") and the old Checklist link sit here too.
- * - Reports: Overview, Move-ins & outs and Activity.
+ * - Residents: On roster, Vacant (units) and Removed. Open applicants are listed
+ *   with the residents, and the Add button adds either. Units (for managers, from
+ *   Vacant's "Edit units") and the old Checklist link sit here too.
+ * - Reports: Overview, Move-ins & outs, Applicants (the pipeline, closed ones and
+ *   their numbers) and Activity.
  * The move-in checklist lives on the Case Management board (and each resident's page).
  */
-const RESIDENTS_PATHS = ["/roster", "/roster/applicants", "/roster/units", "/roster/checklist"];
-const REPORTS_PATHS = ["/roster/overview", "/roster/moves", "/roster/activity"];
+const RESIDENTS_PATHS = ["/roster", "/roster/units", "/roster/checklist"];
+const REPORTS_PATHS = ["/roster/overview", "/roster/moves", "/roster/applicants", "/roster/activity"];
 
 function RosterSection() {
   const { can } = useAuth();
@@ -212,7 +214,7 @@ function RosterSection() {
   // Which roster view (RosterPage reads the same ?tab).
   const tab = new URLSearchParams(search).get("tab");
   const rosterView = pathname !== "/roster" ? null : tab === "archived" ? "archived" : tab === "vacant" && unitsMode ? "vacant" : "active";
-  // Applicants: roster managers move them along; client information sees them.
+  // Applicants' own page: roster managers move them along; client information sees them.
   const applicants = (caseManagement && unitsMode && (can("roster.edit") || can("clients.view"))) || pathname === "/roster/applicants";
 
   return (
@@ -226,7 +228,6 @@ function RosterSection() {
           views: [
             { to: "/roster", label: "On roster", active: rosterView === "active", count: onRoster },
             ...(unitsMode ? [{ to: "/roster?tab=vacant", label: "Vacant", active: rosterView === "vacant" || pathname === "/roster/units", count: vacant }] : []),
-            ...(applicants ? [{ to: "/roster/applicants", label: "Applicants", active: pathname === "/roster/applicants" }] : []),
             { to: "/roster?tab=archived", label: "Removed", active: rosterView === "archived" },
           ],
         },
@@ -239,6 +240,7 @@ function RosterSection() {
           views: [
             { to: "/roster/overview", label: "Overview", active: pathname === "/roster/overview" },
             ...(caseManagement || pathname === "/roster/moves" ? [{ to: "/roster/moves", label: "Move-ins & outs", active: pathname === "/roster/moves" }] : []),
+            ...(applicants ? [{ to: "/roster/applicants", label: "Applicants", active: pathname === "/roster/applicants" }] : []),
             { to: "/roster/activity", label: "Activity", active: pathname === "/roster/activity" },
           ],
         },
