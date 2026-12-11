@@ -691,7 +691,9 @@ export type IntakeFieldType =
   | "medications"
   | "describe"
   | "cares"
-  | "flag";
+  | "flag"
+  /** Rows of { name, relationship, phone, email } (client information's emergency contacts: an application asks them). */
+  | "contacts";
 
 export interface IntakeField {
   key: string;
@@ -714,6 +716,10 @@ export interface IntakeField {
   roster?: boolean;
   /** Left out of the page while empty. */
   hideEmpty?: boolean;
+  /** An application's own field (lib/applicants.ts), not one of its client information answers. */
+  own?: boolean;
+  /** An application's program: the choices are the chosen site's programs. */
+  programs?: boolean;
 }
 
 export interface IntakeFieldsMeta {
@@ -727,12 +733,14 @@ export interface IntakeSection {
   title: string;
   description?: string;
   sensitive: boolean;
+  /** An application's client information: only people with clients.view get it. */
+  restricted?: boolean;
   fields: IntakeField[];
 }
 
 export type IntakeContact = { name: string; relationship: string; phone: string; address?: string };
 export type IntakeMedication = { name: string; dose?: string; frequency?: string };
-export type IntakeValue = string | string[] | IntakeContact | IntakeMedication[];
+export type IntakeValue = string | string[] | IntakeContact | IntakeMedication[] | ContactRow[];
 
 export interface ShelterIntake {
   version: number;

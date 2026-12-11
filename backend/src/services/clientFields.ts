@@ -262,6 +262,7 @@ export const CLIENT_SECTIONS: readonly ClientSection[] = [
     fields: [
       { key: "referralDate", label: "Referral date", type: "date" },
       { key: "referralSource", label: "Referral source", type: "select", options: ["HASA", "DSS/HRA", "Property Management", "ACS", "HPD"] },
+      { key: "referralAgency", label: "Referred by", type: "text", hint: "The agency, worker or contact." },
       { key: "referralProgram", label: "Referred to program", type: "program", allSites: true, wide: true },
       { key: "repeatReferral", label: "Repeat referral?", type: "select", options: YES_NO },
       { key: "eligible", label: "Eligible?", type: "select", options: YES_NO },
