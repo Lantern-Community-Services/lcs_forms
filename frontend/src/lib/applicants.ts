@@ -13,6 +13,9 @@ export type StageGroup = "open" | "accepted" | "closed";
 
 export interface ApplicantStep {
   id: string;
+  /** stage: a move. waiting / plan / lead: what they wait on, the planned move-in, the case lead changed (detail: the new value, or null). */
+  kind: "stage" | "waiting" | "plan" | "lead";
+  detail: string | null;
   stage: string;
   label: string;
   date: string;
@@ -49,6 +52,16 @@ export interface Applicant {
   daysInStage: number;
   viewingDate: string | null;
   outcomeReason: string | null;
+  /** What they're held up by (contact | documents | funder), its label, and since when. */
+  waitingOn: string | null;
+  waitingLabel: string | null;
+  waitingSince: string | null;
+  waitingDays: number | null;
+  /** Accepted: the day they're due to move in. */
+  moveInPlanned: string | null;
+  caseLead: { id: string; name: string; active: boolean } | null;
+  /** Tries at reaching them, newest first. */
+  contacts: ApplicantContact[];
   /** Still in the pipeline, or accepted and not moved in yet. */
   open: boolean;
   /** "Waiting to move in", "Moved in", "Removed from the roster", or the closed stage. */
@@ -61,7 +74,20 @@ export interface Applicant {
   updatedAt: string;
 }
 
+export interface ApplicantContact {
+  id: string;
+  date: string;
+  method: string;
+  result: string;
+  note: string | null;
+  byName: string;
+  at: string;
+}
+
 export interface ApplicantsMeta {
+  waitingOn: { key: string; label: string; hint: string }[];
+  contactMethods: string[];
+  contactResults: string[];
   stages: { key: string; label: string; hint: string; group: StageGroup }[];
   closeReasons: Record<string, string[]>;
   acceptFrom: string[];
@@ -141,6 +167,22 @@ export const applicantsApi = {
   update: (id: string, body: Partial<ApplicantDetails> & { version: number; site?: string }) => api.patch<Applicant>(`/applicants/${id}`, body),
   move: (id: string, body: { version: number; stage: string; date?: string; viewingDate?: string | null; reason?: string | null; note?: string | null }) =>
     api.post<Applicant>(`/applicants/${id}/stage`, body),
-  accept: (id: string, body: { version: number; date?: string; note?: string | null }) =>
+  accept: (id: string, body: { version: number; date?: string; note?: string | null; moveInPlanned?: string | null }) =>
     api.post<{ applicant: Applicant; resident: Tenant; copied: string[] }>(`/applicants/${id}/accept`, body),
+  waiting: (id: string, body: { version: number; waitingOn: string | null; note?: string | null }) => api.post<Applicant>(`/applicants/${id}/waiting`, body),
+  planMoveIn: (id: string, body: { version: number; date: string | null }) => api.post<Applicant>(`/applicants/${id}/move-in-plan`, body),
+  caseLead: (id: string, body: { version: number; caseLead: string | null }) => api.post<Applicant>(`/applicants/${id}/case-lead`, body),
+  logContact: (id: string, body: { date?: string; method: string; result: string; note?: string | null; stopWaiting?: boolean }) =>
+    api.post<Applicant>(`/applicants/${id}/contacts`, body),
+  removeContact: (id: string, contactId: string) => api.delete<Applicant>(`/applicants/${id}/contacts/${contactId}`),
 };
+
+/** Staff who can be the applicant's case lead (people approved for their site). */
+export function useApplicantLeadChoices(id: string, enabled: boolean) {
+  return useQuery({
+    queryKey: ["roster", "applicants", id, "staff"],
+    queryFn: () => api.get<{ id: string; name: string; title: string | null }[]>(`/applicants/${id}/staff`),
+    enabled,
+    staleTime: 5 * 60_000,
+  });
+}

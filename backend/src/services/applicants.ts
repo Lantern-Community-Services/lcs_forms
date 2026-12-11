@@ -1,9 +1,9 @@
-import type { Applicant, ApplicantStep, Prisma, Site } from "@prisma/client";
+import type { Applicant, ApplicantContact, ApplicantStep, Prisma, Site } from "@prisma/client";
 import { prisma } from "../prisma.js";
 import { badRequest, HttpError } from "../http.js";
 import { audit, diff, type Actor } from "./audit.js";
 import { clientField, ClientFieldError, fieldApplies, parseClientValue, programs, type ClientField, type ClientValue, type ClientValues } from "./clientFields.js";
-import { ageOn, fieldWords, saveProfile } from "./clientProfile.js";
+import { ageOn, caseLeadChoices, fieldWords, saveProfile } from "./clientProfile.js";
 import { displayName, type TenantDTO } from "./roster.js";
 import { moveDate } from "./residency.js";
 import { addDays, day, todayNY, ymd } from "./checklist.js";
@@ -78,6 +78,9 @@ export function applicantMeta(canSeeClient = false) {
     canSeeClient,
     stages: STAGES.map((key) => ({ key, label: STAGE_LABELS[key], hint: STAGE_HINTS[key], group: isOpen(key) ? "open" : key === "accepted" ? "accepted" : "closed" })),
     closeReasons: CLOSE_REASONS,
+    waitingOn: Object.entries(WAITING_ON).map(([key, w]) => ({ key, label: w.label, hint: w.hint })),
+    contactMethods: CONTACT_METHODS,
+    contactResults: CONTACT_RESULTS,
     acceptFrom: ACCEPT_FROM,
     referralSources: clientField("referralSource")?.options ?? [],
     programs: programs(),
@@ -321,7 +324,7 @@ function nextClient(raw: unknown, before: ClientValues, canSeeClient: boolean): 
 
 type Ctx = { actor: Actor; userId: string | null; byName: string; canSeeClient?: boolean };
 type SiteRow = Pick<Site, "id" | "code" | "name">;
-type WithSteps = Applicant & { steps: ApplicantStep[] };
+type WithSteps = Applicant & { steps: ApplicantStep[]; contacts: ApplicantContact[] };
 
 const conflict = () => new HttpError(409, "Someone else changed this applicant while you were working on it. Reload and try again.");
 
@@ -424,10 +427,13 @@ function outcomeOf(a: Applicant, resident: ResidentRow | null): { open: boolean;
   return resident.movedIn ? { open: false, outcome: "Moved in" } : { open: true, outcome: "Waiting to move in" };
 }
 
-export function applicantOut(a: WithSteps, extra: { siteName?: string; resident?: ResidentRow | null } = {}) {
+export function applicantOut(a: WithSteps, extra: { siteName?: string; resident?: ResidentRow | null; lead?: LeadRow | null } = {}) {
   const today = day(todayNY());
   const resident = extra.resident ?? null;
   const dob = a.dateOfBirth ? ymd(a.dateOfBirth) : null;
+  const outcome = outcomeOf(a, resident);
+  // Once they've moved in or left, nothing is pending: a tag left from before doesn't count.
+  const waiting = outcome.open && a.waitingOn ? a.waitingOn : null;
   return {
     id: a.id,
     siteId: a.siteId,
@@ -454,7 +460,23 @@ export function applicantOut(a: WithSteps, extra: { siteName?: string; resident?
     daysInStage: Math.max(0, daysBetween(a.stageDate, today)),
     viewingDate: a.viewingDate ? ymd(a.viewingDate) : null,
     outcomeReason: a.outcomeReason,
-    ...outcomeOf(a, resident),
+    ...outcome,
+    /** What they're held up by (WAITING_ON), and since when: only while they're open. */
+    waitingOn: waiting,
+    waitingLabel: waiting && isWaitingOn(waiting) ? WAITING_ON[waiting].label : null,
+    waitingSince: waiting && a.waitingSince ? ymd(a.waitingSince) : null,
+    waitingDays: waiting && a.waitingSince ? Math.max(0, daysBetween(a.waitingSince, today)) : null,
+    /** Accepted: the day they're due to move in (kept after, as the plan they had). */
+    moveInPlanned: a.moveInPlanned ? ymd(a.moveInPlanned) : null,
+    caseLead: extra.lead
+      ? { id: extra.lead.id, name: extra.lead.name, active: extra.lead.status === "active" }
+      : a.caseLeadId
+        ? { id: a.caseLeadId, name: "Removed account", active: false }
+        : null,
+    /** Tries at reaching them, newest first. */
+    contacts: [...a.contacts]
+      .sort((x, y) => y.date.getTime() - x.date.getTime() || y.createdAt.getTime() - x.createdAt.getTime())
+      .map((c) => ({ id: c.id, date: ymd(c.date), method: c.method, result: c.result, note: c.note, byName: c.byName, at: c.createdAt })),
     tenantId: a.tenantId,
     resident: resident
       ? { id: resident.id, displayName: displayName(resident), status: resident.status, movedIn: resident.movedIn, moveInDate: resident.moveInDate ? ymd(resident.moveInDate) : null }
@@ -463,8 +485,10 @@ export function applicantOut(a: WithSteps, extra: { siteName?: string; resident?
       .sort((x, y) => y.date.getTime() - x.date.getTime() || y.createdAt.getTime() - x.createdAt.getTime())
       .map((s) => ({
         id: s.id,
+        kind: s.kind,
+        detail: s.detail,
         stage: s.stage,
-        label: STAGE_LABELS[s.stage as Stage] ?? s.stage,
+        label: stepLabel(s),
         date: ymd(s.date),
         viewingDate: s.viewingDate ? ymd(s.viewingDate) : null,
         reason: s.reason,
@@ -478,7 +502,29 @@ export function applicantOut(a: WithSteps, extra: { siteName?: string; resident?
   };
 }
 
+/** A history line's headline: the stage it moved to, or what changed beside it. */
+function stepLabel(s: ApplicantStep): string {
+  switch (s.kind) {
+    case "waiting":
+      return s.detail ? `Waiting on ${waitingWords(s.detail)}` : "No longer waiting";
+    case "plan":
+      return s.detail ? "Move-in planned" : "Planned move-in cleared";
+    case "lead":
+      return s.detail ? `Case lead: ${s.detail}` : "Case lead removed";
+    default:
+      return STAGE_LABELS[s.stage as Stage] ?? s.stage;
+  }
+}
+
 export type ApplicantView = ReturnType<typeof applicantOut>;
+type LeadRow = { id: string; name: string; status: string };
+
+/** The case leads of these applicants, by user id. */
+async function leadsFor(rows: Applicant[]) {
+  const ids = [...new Set(rows.map((r) => r.caseLeadId).filter((x): x is string => Boolean(x)))];
+  const found = ids.length ? await prisma.user.findMany({ where: { id: { in: ids } }, select: { id: true, name: true, status: true } }) : [];
+  return new Map(found.map((u) => [u.id, u]));
+}
 
 const RESIDENT_SELECT = { id: true, firstName: true, lastName: true, preferredName: true, status: true, movedIn: true, moveInDate: true } as const;
 
@@ -490,9 +536,13 @@ async function residentsFor(rows: Applicant[]) {
 
 /** One applicant as the screens get it. */
 export async function viewOf(id: string) {
-  const a = await prisma.applicant.findUniqueOrThrow({ where: { id }, include: { steps: true } });
-  const [site, residents] = await Promise.all([prisma.site.findUnique({ where: { id: a.siteId }, select: { name: true } }), residentsFor([a])]);
-  return applicantOut(a, { siteName: site?.name, resident: a.tenantId ? residents.get(a.tenantId) ?? null : null });
+  const a = await prisma.applicant.findUniqueOrThrow({ where: { id }, include: { steps: true, contacts: true } });
+  const [site, residents, leads] = await Promise.all([prisma.site.findUnique({ where: { id: a.siteId }, select: { name: true } }), residentsFor([a]), leadsFor([a])]);
+  return applicantOut(a, {
+    siteName: site?.name,
+    resident: a.tenantId ? residents.get(a.tenantId) ?? null : null,
+    lead: a.caseLeadId ? leads.get(a.caseLeadId) ?? null : null,
+  });
 }
 
 /** The most listed at once: far more than all of Lantern's (84 in PlanStreet when it moved). */
@@ -506,13 +556,19 @@ export async function listApplicants(sites: SiteRow[], filters: { stage?: Stage 
   if (filters.program) where.program = filters.program;
   // Closed ones only ever grow: leave them out of the query when they aren't wanted.
   if (filters.status === "open" && !filters.stage) where.stage = { in: [...OPEN_STAGES, "accepted"] };
-  const rows = await prisma.applicant.findMany({ where, include: { steps: true }, orderBy: [{ stageDate: "asc" }, { createdAt: "asc" }], take: LIST_CAP + 1 });
+  const rows = await prisma.applicant.findMany({ where, include: { steps: true, contacts: true }, orderBy: [{ stageDate: "asc" }, { createdAt: "asc" }], take: LIST_CAP + 1 });
   const truncated = rows.length > LIST_CAP;
-  const residents = await residentsFor(rows);
+  const [residents, leads] = await Promise.all([residentsFor(rows), leadsFor(rows)]);
   const names = new Map(sites.map((s) => [s.id, s.name]));
   const items = rows
     .slice(0, LIST_CAP)
-    .map((a) => applicantOut(a, { siteName: names.get(a.siteId), resident: a.tenantId ? residents.get(a.tenantId) ?? null : null }))
+    .map((a) =>
+      applicantOut(a, {
+        siteName: names.get(a.siteId),
+        resident: a.tenantId ? residents.get(a.tenantId) ?? null : null,
+        lead: a.caseLeadId ? leads.get(a.caseLeadId) ?? null : null,
+      })
+    )
     .filter((a) => filters.status === "all" || a.open === (filters.status === "open"));
   return { items, truncated };
 }
@@ -626,6 +682,8 @@ export async function moveApplicant(
         stageDate: day(date),
         viewingDate: viewing ? day(viewing) : null,
         outcomeReason: reason,
+        // A closed application waits on nothing.
+        ...(isClosed(stage) ? { waitingOn: null, waitingSince: null } : {}),
         updatedById: ctx.userId,
         version: { increment: 1 },
       },
@@ -655,7 +713,7 @@ export async function moveApplicant(
  * that no longer passes (a program renamed since) is left out rather than
  * stopping the accept.
  */
-function clientInfoFrom(a: Applicant): Record<string, unknown> {
+function clientInfoFrom(a: Applicant, caseLead: string | null): Record<string, unknown> {
   const wanted: Record<string, unknown> = {
     // The intake's answers first (program fit, demographics…), then the applicant's own fields.
     ...clientOf(a),
@@ -669,6 +727,7 @@ function clientInfoFrom(a: Applicant): Record<string, unknown> {
     referralAgency: a.referralAgency,
     referralProgram: a.program,
     eligible: "Yes",
+    caseLead,
   };
   const out: Record<string, unknown> = {};
   for (const [key, raw] of Object.entries(wanted)) {
@@ -691,14 +750,22 @@ export type AddResident = (body: { site: string; firstName: string; lastName: st
  * information is filled from the application, and the applicant points at the
  * resident. Moving in is next, on the roster.
  */
-export async function acceptApplicant(ctx: Ctx, a: Applicant & { site: SiteRow }, input: { version: number; date?: unknown; note?: unknown }, addResident: AddResident) {
+export async function acceptApplicant(
+  ctx: Ctx,
+  a: Applicant & { site: SiteRow },
+  input: { version: number; date?: unknown; note?: unknown; moveInPlanned?: unknown },
+  addResident: AddResident
+) {
   if (a.version !== input.version) throw conflict();
   const name = displayName(a);
   if (a.stage === "accepted") throw badRequest(`${name} was accepted already.`);
   if (!ACCEPT_FROM.includes(a.stage as Stage)) throw badRequest(`Mark ${name} eligible first: only eligible applicants, or ones who've seen the unit, can be accepted.`);
   const date = moveDate(input.date === undefined || input.date === null || input.date === "" ? todayNY() : input.date, "Accepted on");
   const note = text(input.note, 2000);
-  const copy = clientInfoFrom(a);
+  const planned = input.moveInPlanned === undefined || input.moveInPlanned === null || input.moveInPlanned === "" ? null : plannedDay(input.moveInPlanned);
+  // Their case lead carries over while they still work at the site (the profile would refuse anyone else).
+  const lead = a.caseLeadId ? (await caseLeadChoices(a.siteId)).find((u) => u.id === a.caseLeadId) ?? null : null;
+  const copy = clientInfoFrom(a, lead?.id ?? null);
 
   // Claimed first, so two people accepting at once don't put them on the roster twice.
   const claimed = await prisma.applicant.updateMany({
@@ -718,9 +785,18 @@ export async function acceptApplicant(ctx: Ctx, a: Applicant & { site: SiteRow }
   await prisma.$transaction([
     prisma.applicant.update({
       where: { id: a.id },
-      data: { stage: "accepted", stageDate: day(date), outcomeReason: null, tenantId: resident.id, updatedById: ctx.userId, version: { increment: 1 } },
+      data: {
+        stage: "accepted",
+        stageDate: day(date),
+        outcomeReason: null,
+        tenantId: resident.id,
+        moveInPlanned: planned ? day(planned) : null,
+        updatedById: ctx.userId,
+        version: { increment: 1 },
+      },
     }),
     prisma.applicantStep.create({ data: { applicantId: a.id, stage: "accepted", date: day(date), note, byId: ctx.userId, byName: ctx.byName } }),
+    ...(planned ? [prisma.applicantStep.create({ data: { ...trackStep(ctx, { ...a, stage: "accepted" }, "plan", planned) } })] : []),
   ]);
 
   let copied: string[] = [];
@@ -745,11 +821,208 @@ export async function acceptApplicant(ctx: Ctx, a: Applicant & { site: SiteRow }
     action: "applicant.accepted",
     tenantId: resident.id,
     siteId: a.siteId,
-    summary: `Accepted applicant ${name} at ${a.site.name}: on the roster, not moved in yet`,
+    summary: `Accepted applicant ${name} at ${a.site.name}: on the roster, not moved in yet${planned ? `, moving in ${planned}` : ""}`,
     // On the resident's History, which everyone at the site reads: the day, not the note.
-    changes: { date },
+    changes: { date, ...(planned ? { moveInPlanned: planned } : {}) },
   });
   return { applicant: await viewOf(a.id), resident, copied };
+}
+
+// ── Tracking: what they're waiting on, the case lead, the planned move-in, contact tries ──
+
+/**
+ * What an open applicant can be held up by, apart from their stage: PlanStreet's
+ * "Trying to contact", "Pending documentation" and "Pending funder approval".
+ * They aren't steps in order (someone can wait on documents, then on the funder,
+ * then be hard to reach again), so they're a tag on the card, not board columns.
+ */
+export const WAITING_ON = {
+  contact: { label: "Contact", hint: "Trying to reach them." },
+  documents: { label: "Documents", hint: "Waiting for their documents." },
+  funder: { label: "Funder approval", hint: "Waiting for the funder to approve them." },
+} as const;
+export type WaitingOn = keyof typeof WAITING_ON;
+const isWaitingOn = (v: unknown): v is WaitingOn => typeof v === "string" && v in WAITING_ON;
+const waitingWords = (v: string) => (isWaitingOn(v) ? WAITING_ON[v].label.toLowerCase() : v);
+
+export const CONTACT_METHODS = ["Phone call", "Text", "Email", "In person", "Through the referral source"] as const;
+export const CONTACT_RESULTS = ["Reached them", "No answer", "Left a message", "Wrong or disconnected number", "No reply yet"] as const;
+
+/** Open, as tracking needs it: in the pipeline, or accepted and still not moved in (and on the roster). */
+async function stillOpen(a: Applicant): Promise<boolean> {
+  if (isOpen(a.stage)) return true;
+  if (a.stage !== "accepted" || !a.tenantId) return false;
+  const t = await prisma.tenant.findUnique({ where: { id: a.tenantId }, select: { status: true, movedIn: true } });
+  return Boolean(t && t.status === "active" && !t.movedIn);
+}
+
+/** One step on their history that isn't a stage move: the stage stays as it is. */
+const trackStep = (ctx: Ctx, a: Applicant, kind: "waiting" | "plan" | "lead", detail: string | null, note: string | null = null) => ({
+  applicantId: a.id,
+  kind,
+  detail,
+  stage: a.stage,
+  date: day(todayNY()),
+  note,
+  byId: ctx.userId,
+  byName: ctx.byName,
+});
+
+/** What they're waiting on now (contact, documents, funder), or null when nothing. */
+export async function setWaiting(ctx: Ctx, a: Applicant & { site: SiteRow }, input: { version: number; waitingOn: unknown; note?: unknown }) {
+  if (a.version !== input.version) throw conflict();
+  const name = displayName(a);
+  const next = input.waitingOn === null || input.waitingOn === "" ? null : input.waitingOn;
+  if (next !== null && !isWaitingOn(next)) throw badRequest("Pick what they're waiting on: contact, documents or funder approval.");
+  if (!(await stillOpen(a))) throw badRequest(`${name}'s application is done: there's nothing to wait on.`);
+  if (next === a.waitingOn) return viewOf(a.id);
+  const note = text(input.note, 2000);
+  await prisma.$transaction(async (tx) => {
+    const saved = await tx.applicant.updateMany({
+      where: { id: a.id, version: input.version },
+      data: { waitingOn: next, waitingSince: next ? day(todayNY()) : null, updatedById: ctx.userId, version: { increment: 1 } },
+    });
+    if (!saved.count) throw conflict();
+    await tx.applicantStep.create({ data: trackStep(ctx, a, "waiting", next, note) });
+  });
+  await audit({
+    actor: ctx.actor,
+    action: "applicant.waiting",
+    siteId: a.siteId,
+    summary: next ? `Applicant ${name} at ${a.site.name} is waiting on ${waitingWords(next)}` : `Applicant ${name} at ${a.site.name} is no longer waiting on ${waitingWords(a.waitingOn ?? "")}`,
+    changes: { waitingOn: [a.waitingOn, next] },
+  });
+  return viewOf(a.id);
+}
+
+/** A day they can be due to move in: not long past, not more than a year ahead. */
+function plannedDay(raw: unknown): string {
+  if (typeof raw !== "string" || !/^\d{4}-\d{2}-\d{2}$/.test(raw) || Number.isNaN(day(raw).getTime())) throw badRequest("Planned move-in: pick a day.");
+  const today = todayNY();
+  if (raw < addDays(today, -30) || raw > addDays(today, 365)) throw badRequest("Planned move-in: pick a day within a year of today.");
+  return raw;
+}
+
+/** The day an accepted applicant is due to move in (PlanStreet's "Move-in scheduled"), or null to clear it. */
+export async function planMoveIn(ctx: Ctx, a: Applicant & { site: SiteRow }, input: { version: number; date: unknown }) {
+  if (a.version !== input.version) throw conflict();
+  const name = displayName(a);
+  if (a.stage !== "accepted") throw badRequest(`Accept ${name} first: a move-in is planned once they're on the roster.`);
+  if (!(await stillOpen(a))) throw badRequest(`${name} has moved in or left the roster.`);
+  const next = input.date === null || input.date === "" ? null : plannedDay(input.date);
+  const before = a.moveInPlanned ? ymd(a.moveInPlanned) : null;
+  if (next === before) return viewOf(a.id);
+  await prisma.$transaction(async (tx) => {
+    const saved = await tx.applicant.updateMany({
+      where: { id: a.id, version: input.version },
+      data: { moveInPlanned: next ? day(next) : null, updatedById: ctx.userId, version: { increment: 1 } },
+    });
+    if (!saved.count) throw conflict();
+    await tx.applicantStep.create({ data: trackStep(ctx, a, "plan", next) });
+  });
+  await audit({
+    actor: ctx.actor,
+    action: "applicant.move_in_planned",
+    tenantId: a.tenantId,
+    siteId: a.siteId,
+    summary: next ? `Planned ${name}'s move-in at ${a.site.name} for ${next}` : `Cleared ${name}'s planned move-in at ${a.site.name}`,
+    changes: { moveInPlanned: [before, next] },
+  });
+  return viewOf(a.id);
+}
+
+/** Who can work an applicant: the staff who can be a resident's case lead at that site. */
+export const applicantLeadChoices = (a: Pick<Applicant, "siteId">) => caseLeadChoices(a.siteId);
+
+/** The staff member working them, or null. On Accept they become the resident's case lead. */
+export async function setCaseLead(ctx: Ctx, a: Applicant & { site: SiteRow }, input: { version: number; caseLead: unknown }) {
+  if (a.version !== input.version) throw conflict();
+  const name = displayName(a);
+  if (!(await stillOpen(a))) throw badRequest(`${name}'s application is done.`);
+  const next = input.caseLead === null || input.caseLead === "" ? null : input.caseLead;
+  if (next !== null && typeof next !== "string") throw badRequest("Case lead: pick someone from the list.");
+  if (next === a.caseLeadId) return viewOf(a.id);
+  const lead = next ? (await caseLeadChoices(a.siteId)).find((u) => u.id === next) : null;
+  if (next && !lead) throw badRequest(`Case lead: pick someone who works at ${a.site.name}.`);
+  await prisma.$transaction(async (tx) => {
+    const saved = await tx.applicant.updateMany({ where: { id: a.id, version: input.version }, data: { caseLeadId: next, updatedById: ctx.userId, version: { increment: 1 } } });
+    if (!saved.count) throw conflict();
+    await tx.applicantStep.create({ data: trackStep(ctx, a, "lead", lead?.name ?? null) });
+  });
+  await audit({
+    actor: ctx.actor,
+    action: "applicant.case_lead",
+    siteId: a.siteId,
+    summary: lead ? `Made ${lead.name} case lead for applicant ${name} at ${a.site.name}` : `Removed the case lead from applicant ${name} at ${a.site.name}`,
+    changes: { caseLead: [a.caseLeadId, next] },
+  });
+  return viewOf(a.id);
+}
+
+/** A day a try happened: today or before, within the last year. */
+function contactDay(raw: unknown): string {
+  const today = todayNY();
+  const v = raw === undefined || raw === null || raw === "" ? today : raw;
+  if (typeof v !== "string" || !/^\d{4}-\d{2}-\d{2}$/.test(v) || Number.isNaN(day(v).getTime())) throw badRequest("When: pick a day.");
+  if (v > today) throw badRequest("When: a try can't be in the future.");
+  if (v < addDays(today, -365)) throw badRequest("When: pick a day in the last year.");
+  return v;
+}
+
+/**
+ * Log one try at reaching them. stopWaiting: they were reached, so they're no
+ * longer waiting on contact (only when that's what they were waiting on).
+ */
+export async function logContact(
+  ctx: Ctx,
+  a: Applicant & { site: SiteRow },
+  input: { date?: unknown; method: unknown; result: unknown; note?: unknown; stopWaiting?: unknown }
+) {
+  const name = displayName(a);
+  if (!(await stillOpen(a))) throw badRequest(`${name}'s application is done.`);
+  const date = contactDay(input.date);
+  if (typeof input.method !== "string" || !(CONTACT_METHODS as readonly string[]).includes(input.method)) throw badRequest("How: pick how you tried.");
+  if (typeof input.result !== "string" || !(CONTACT_RESULTS as readonly string[]).includes(input.result)) throw badRequest("Result: pick what happened.");
+  const note = text(input.note, 2000);
+  const stop = input.stopWaiting === true && a.waitingOn === "contact";
+  await prisma.$transaction(async (tx) => {
+    await tx.applicantContact.create({
+      data: { applicantId: a.id, date: day(date), method: input.method as string, result: input.result as string, note, byId: ctx.userId, byName: ctx.byName },
+    });
+    if (stop) {
+      // Only if it's still contact they're waiting on: someone may have changed it meanwhile.
+      const saved = await tx.applicant.updateMany({
+        where: { id: a.id, waitingOn: "contact" },
+        data: { waitingOn: null, waitingSince: null, updatedById: ctx.userId, version: { increment: 1 } },
+      });
+      if (saved.count) await tx.applicantStep.create({ data: trackStep(ctx, a, "waiting", null, `${input.result} (${(input.method as string).toLowerCase()})`) });
+    }
+  });
+  await audit({
+    actor: ctx.actor,
+    action: "applicant.contact_logged",
+    siteId: a.siteId,
+    // The try, not the note: notes can say things about the person.
+    summary: `Logged a try at reaching applicant ${name} at ${a.site.name}: ${input.method}, ${(input.result as string).toLowerCase()}${stop ? "; no longer waiting on contact" : ""}`,
+    changes: { date, method: input.method, result: input.result },
+  });
+  return viewOf(a.id);
+}
+
+/** Take back a try logged by mistake, while the application is open. */
+export async function removeContact(ctx: Ctx, a: Applicant & { site: SiteRow }, contactId: string) {
+  const c = await prisma.applicantContact.findFirst({ where: { id: contactId, applicantId: a.id } });
+  if (!c) throw new HttpError(404, "That try isn't on this applicant.");
+  // Once it's done the tries are the record behind how it ended (Rejected: No contact): they stay.
+  if (!(await stillOpen(a))) throw badRequest(`${displayName(a)}'s application is done: its tries stay as they are.`);
+  await prisma.applicantContact.delete({ where: { id: c.id } });
+  await audit({
+    actor: ctx.actor,
+    action: "applicant.contact_removed",
+    siteId: a.siteId,
+    summary: `Removed a try at reaching applicant ${displayName(a)} at ${a.site.name} (${ymd(c.date)}, ${c.method}, ${c.result.toLowerCase()}, logged by ${c.byName})`,
+  });
+  return viewOf(a.id);
 }
 
 // ── Report ───────────────────────────────────────────────────────────────

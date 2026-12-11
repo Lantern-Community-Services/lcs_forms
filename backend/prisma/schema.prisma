@@ -258,6 +258,17 @@ model Applicant {
   viewingDate      DateTime?       @db.Date
   /// Why it closed (ineligible, rejected, declined, withdrawn).
   outcomeReason    String?         @db.NVarChar(255)
+  /// What an open applicant is held up by (services/applicants.ts WAITING_ON): contact |
+  /// documents | funder; null when nothing. PlanStreet's "Trying to contact", "Pending
+  /// documentation" and "Pending funder approval", kept apart from the stage.
+  waitingOn        String?         @db.NVarChar(20)
+  /// The day the current wait started.
+  waitingSince     DateTime?       @db.Date
+  /// Accepted, not moved in yet: the day they're due to move in (PlanStreet's "Move-in scheduled").
+  moveInPlanned    DateTime?       @db.Date
+  /// User id of the staff member working the applicant. Not a relation, like
+  /// TenantProfile.caseLeadId: on Accept it becomes the resident's case lead.
+  caseLeadId       String?         @db.NVarChar(64)
   /// The resident made when they were accepted. Not a relation, like AuditEvent's
   /// actor: residents aren't deleted, and the applicant stays as the record of how they came.
   tenantId         String?         @db.NVarChar(64)
@@ -269,9 +280,11 @@ model Applicant {
   updatedAt        DateTime        @updatedAt
 
   steps            ApplicantStep[]
+  contacts         ApplicantContact[]
 
   @@index([siteId, stage])
   @@index([tenantId])
+  @@index([caseLeadId])
 }
 
 /// An applicant's history: each stage they were moved to, on what day, why, and by whom.
@@ -279,6 +292,11 @@ model ApplicantStep {
   id          String    @id @default(cuid()) @db.NVarChar(64)
   applicant   Applicant @relation(fields: [applicantId], references: [id], onDelete: Cascade)
   applicantId String    @db.NVarChar(64)
+  /// stage: a move (stage). waiting: what they're waiting on changed (detail: the
+  /// WAITING_ON key, or null when it stopped). plan: the planned move-in day (detail:
+  /// YYYY-MM-DD, or null when cleared). lead: the case lead (detail: their name, or null).
+  kind        String    @default("stage") @db.NVarChar(20)
+  detail      String?   @db.NVarChar(255)
   stage       String    @db.NVarChar(30)
   date        DateTime  @db.Date
   /// Viewing scheduled: the viewing's day.
@@ -291,6 +309,24 @@ model ApplicantStep {
   createdAt   DateTime  @default(now())
 
   @@index([applicantId])
+}
+
+/// One try at reaching an applicant: the record behind "Rejected: No contact" (PlanStreet
+/// kept four fixed dates). Method and result are services/applicants.ts CONTACT_METHODS
+/// and CONTACT_RESULTS.
+model ApplicantContact {
+  id          String    @id @default(cuid()) @db.NVarChar(64)
+  applicant   Applicant @relation(fields: [applicantId], references: [id], onDelete: Cascade)
+  applicantId String    @db.NVarChar(64)
+  date        DateTime  @db.Date
+  method      String    @db.NVarChar(40)
+  result      String    @db.NVarChar(40)
+  note        String?   @db.NVarChar(2000)
+  byId        String?   @db.NVarChar(64)
+  byName      String    @db.NVarChar(255)
+  createdAt   DateTime  @default(now())
+
+  @@index([applicantId, date])
 }
 
 /// A unit at a site (case management: services/residency.ts). Who lives there is

@@ -11,13 +11,19 @@ import { callRouteOk } from "../ops/callRoute.js";
 import { tenantsRouter } from "./tenants.js";
 import {
   acceptApplicant,
+  applicantLeadChoices,
   applicantMeta,
   applicantReport,
   clientFor,
   createApplicant,
   isStage,
   listApplicants,
+  logContact,
   moveApplicant,
+  planMoveIn,
+  removeContact,
+  setCaseLead,
+  setWaiting,
   updateApplicant,
   type AddResident,
   type ApplicantView,
@@ -169,6 +175,73 @@ applicantsRouter.post(
   })
 );
 
+// ── Tracking ─────────────────────────────────────────────────────────────
+
+/** What they're waiting on: { version, waitingOn: contact | documents | funder | null, note }. */
+applicantsRouter.post(
+  "/:id/waiting",
+  MANAGE,
+  asyncHandler(async (req, res) => {
+    const body = z.object({ version: z.number().int(), waitingOn: z.string().max(20).nullable(), note: optional(2000) }).parse(req.body);
+    const a = await applicantFor(req, req.params.id);
+    res.json(outFor(req, await setWaiting(ctxOf(req), a, body)));
+  })
+);
+
+/** Accepted, not moved in: the day they're due to move in, or null. */
+applicantsRouter.post(
+  "/:id/move-in-plan",
+  MANAGE,
+  asyncHandler(async (req, res) => {
+    const body = z.object({ version: z.number().int(), date: z.string().max(10).nullable() }).parse(req.body);
+    const a = await applicantFor(req, req.params.id);
+    res.json(outFor(req, await planMoveIn(ctxOf(req), a, body)));
+  })
+);
+
+/** Who can be their case lead: active staff approved for the applicant's site. */
+applicantsRouter.get(
+  "/:id/staff",
+  MANAGE,
+  asyncHandler(async (req, res) => {
+    const a = await applicantFor(req, req.params.id);
+    res.json(await applicantLeadChoices(a));
+  })
+);
+
+/** Their case lead: { version, caseLead: user id | null }. */
+applicantsRouter.post(
+  "/:id/case-lead",
+  MANAGE,
+  asyncHandler(async (req, res) => {
+    const body = z.object({ version: z.number().int(), caseLead: z.string().max(64).nullable() }).parse(req.body);
+    const a = await applicantFor(req, req.params.id);
+    res.json(outFor(req, await setCaseLead(ctxOf(req), a, body)));
+  })
+);
+
+/** Log a try at reaching them: { date, method, result, note, stopWaiting }. */
+applicantsRouter.post(
+  "/:id/contacts",
+  MANAGE,
+  asyncHandler(async (req, res) => {
+    const body = z
+      .object({ date: optional(10), method: z.string().max(40), result: z.string().max(40), note: optional(2000), stopWaiting: z.boolean().optional() })
+      .parse(req.body);
+    const a = await applicantFor(req, req.params.id);
+    res.status(201).json(outFor(req, await logContact(ctxOf(req), a, body)));
+  })
+);
+
+applicantsRouter.delete(
+  "/:id/contacts/:contactId",
+  MANAGE,
+  asyncHandler(async (req, res) => {
+    const a = await applicantFor(req, req.params.id);
+    res.json(outFor(req, await removeContact(ctxOf(req), a, req.params.contactId)));
+  })
+);
+
 /**
  * Accept: onto the roster, not moved in yet. The resident is added through the
  * roster's own Add resident route, as this person, so it checks and records
@@ -178,7 +251,7 @@ applicantsRouter.post(
   "/:id/accept",
   MANAGE,
   asyncHandler(async (req, res) => {
-    const body = z.object({ version: z.number().int(), date: optional(10), note: optional(2000) }).parse(req.body);
+    const body = z.object({ version: z.number().int(), date: optional(10), note: optional(2000), moveInPlanned: optional(10) }).parse(req.body);
     const a = await applicantFor(req, req.params.id);
     // Only a supportive site's roster has "not moved in": anywhere else they'd count as living there.
     if (a.site.siteType !== "supportive") throw badRequest(`${a.site.name} isn't a supportive site any more. Move the applicant to one first.`);
