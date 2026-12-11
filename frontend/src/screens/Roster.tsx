@@ -1,10 +1,10 @@
 import { Fragment, memo, useCallback, useDeferredValue, useEffect, useMemo, useRef, useState } from "react";
-import { Link } from "react-router-dom";
-import { CheckCircle2, ChevronDown, ChevronRight, ChevronsDownUp, ChevronsUpDown, Plus, Users } from "lucide-react";
+import { Link, Navigate } from "react-router-dom";
+import { Building2, CheckCircle2, ChevronDown, ChevronRight, ChevronsDownUp, ChevronsUpDown, Plus, Users } from "lucide-react";
 import { Page, PageHeader } from "@/components/shell/AppShell";
 import { PhoneHeader } from "@/components/shell/PhoneHeader";
 import { Card } from "@/components/ui/card";
-import { Button } from "@/components/ui/button";
+import { Button, buttonVariants } from "@/components/ui/button";
 import { SearchInput } from "@/components/ui/input";
 import { Avatar } from "@/components/ui/avatar";
 import { TenantStatusBadge } from "@/components/ui/badge";
@@ -13,7 +13,6 @@ import { AddResident } from "@/components/roster/AddResident";
 import { HighAcuityFlag } from "@/components/roster/HighAcuity";
 import { RosterExportButtons, RosterExportMenu } from "@/components/roster/RosterExport";
 import { RemoveDialog } from "@/components/roster/RemoveDialog";
-import { SendSiteToReview } from "@/components/roster/SendSiteToReview";
 import { RemoveResidentIcon } from "@/components/roster/RemoveResidentIcon";
 import { useRosterActions } from "@/components/roster/useRosterActions";
 import { MoveInDialog, MoveOutDialog } from "@/components/residency/Dialogs";
@@ -27,10 +26,13 @@ import { cn, formatDate, formatDay, relativeTime, tintFor, toggled } from "@/lib
 import type { Tenant } from "@/lib/types";
 
 /**
- * "all", "vacant": case management at supportive sites, where people are
- * assigned to units and a unit nobody lives in shows as vacant.
+ * The Residents tab's views (the row under the Roster's tabs, App.tsx
+ * RosterSection; Applicants is a screen of its own). "vacant": case management
+ * at supportive sites, where people are assigned to units and a unit nobody
+ * lives in shows as vacant. Old links: ?tab=all is On roster, ?tab=attention
+ * the Review tab (the same people, one at a time).
  */
-type Tab = "all" | "active" | "vacant" | "attention" | "archived";
+type Tab = "active" | "vacant" | "archived";
 
 /** A line of the list: a resident, or a unit nobody lives in. */
 type Row =
@@ -179,12 +181,11 @@ export function RosterPage() {
   // Case management at supportive sites: units, vacancies, move-ins.
   const residencyFor = useResidencyFor();
   const unitsMode = selected.some((s) => residencyFor(s));
-  const [tabParam, setTab] = useSearchParam("tab");
-  const wanted = (tabParam as Tab) || (unitsMode ? "all" : "active");
-  // ?tab=attention from a link or bookmark is the plain roster for someone who doesn't review;
-  // All and Vacant are the plain roster where there are no units.
-  const tab: Tab =
-    wanted === "attention" && !can("roster.archive") ? "active" : (wanted === "all" || wanted === "vacant") && !unitsMode ? "active" : wanted;
+  const [tabParam] = useSearchParam("tab");
+  // Vacant is the plain roster where there are no units; anything else unknown (an old ?tab=all) too.
+  const tab: Tab = tabParam === "archived" ? "archived" : tabParam === "vacant" && unitsMode ? "vacant" : "active";
+  // Needs check-in was a view here; it's the Review tab now, for the people who can act on it.
+  const toReview = tabParam === "attention" && can("roster.archive");
   const [q, setQ] = useState("");
   const query = useDeferredValue(q.trim().toLowerCase());
   const [adding, setAdding] = useState(false);
@@ -212,10 +213,10 @@ export function RosterPage() {
     else setRemoving(t);
   }, []);
 
-  // "attention" is a view of the active list, so it reuses that request.
-  const { data, isLoading } = useTenants(param, tab === "archived" ? "archived" : "active", selected.length > 0);
-  const all = data?.items ?? [];
-  const { data: unitData } = useUnits(param, unitsMode && tab !== "archived");
+  const { data, isLoading } = useTenants(param, tab === "archived" ? "archived" : "active", selected.length > 0 && tab !== "vacant");
+  const all = useMemo(() => data?.items ?? [], [data]);
+  // Units load with the roster where there are any: the vacant count is in the subtitle (and, same request, beside the Vacant view).
+  const { data: unitData, isLoading: unitsLoading } = useUnits(param, unitsMode && tab !== "archived");
   const vacantUnits = useMemo(() => (unitData?.units ?? []).filter((u) => u.vacant && siteById.has(u.siteId)), [unitData, siteById]);
 
   const rows = useMemo<Row[]>(() => {
@@ -226,14 +227,15 @@ export function RosterPage() {
         // So does a shelter resident's CARES number, and their bed.
         .filter((t) => match([t.displayName, t.firstName, t.lastName, t.preferredName, t.unit, t.bed, t.caresId, multiSite ? t.site?.name : null, ...(t.formerNames ?? [])]))
         .map((t): Row => ({ kind: "tenant", key: t.id, siteId: t.siteId, siteName: t.site?.name ?? siteById.get(t.siteId)?.name ?? "", t }));
-    if (tab === "attention") return people(all.filter((t) => t.needsAttention));
-    if (tab === "active" || tab === "archived") return people(all);
-    const vacant = vacantUnits
-      .filter((u) => match([u.label, "vacant", u.unitType, multiSite ? siteById.get(u.siteId)?.name : null]))
-      .map((u): Row => ({ kind: "vacant", key: `unit:${u.id}`, siteId: u.siteId, siteName: siteById.get(u.siteId)?.name ?? "", u }));
-    const list = tab === "vacant" ? vacant : [...people(all), ...vacant];
-    // By site, then unit (anyone without one last), a head of household before
-    // their household, then by name.
+    if (tab === "archived" || (tab === "active" && !unitsMode)) return people(all);
+    const list =
+      tab === "vacant"
+        ? vacantUnits
+            .filter((u) => match([u.label, "vacant", u.unitType, multiSite ? siteById.get(u.siteId)?.name : null]))
+            .map((u): Row => ({ kind: "vacant", key: `unit:${u.id}`, siteId: u.siteId, siteName: siteById.get(u.siteId)?.name ?? "", u }))
+        : people(all);
+    // Where people live in units: by site, then unit (anyone without one last),
+    // a head of household before their household, then by name.
     const unitOf = (r: Row) => (r.kind === "vacant" ? r.u.label : r.t.unit);
     return list.sort(
       (a, b) =>
@@ -244,7 +246,7 @@ export function RosterPage() {
           ? Number(Boolean(a.t.householdHeadId)) - Number(Boolean(b.t.householdHeadId)) || a.t.displayName.localeCompare(b.t.displayName)
           : Number(a.kind === "tenant") - Number(b.kind === "tenant"))
     );
-  }, [all, tab, query, multiSite, vacantUnits, siteById]);
+  }, [all, tab, query, multiSite, vacantUnits, siteById, unitsMode]);
 
   // Grouped by site whenever more than one is in view. The archived tab is
   // sorted by removal date across sites, so it stays one flat list.
@@ -286,53 +288,34 @@ export function RosterPage() {
   const shownChunks = useProgressiveCount(chunks.length, `${param ?? "all"}|${tab}|${query}`, sentinel, folded);
 
   const onRoster = selected.reduce((n, s) => n + s.activeCount, 0);
-  const attention = tab === "archived" ? selected.reduce((n, s) => n + s.attentionCount, 0) : all.filter((t) => t.needsAttention).length;
 
   const canAdd = can("roster.edit") && selected.length > 0;
-  const reviews = can("roster.archive");
-  // Exports and printouts are of exactly this: selection, tab and search (All and Vacant export the roster).
-  const exportView = { site: param, status: tab === "all" || tab === "vacant" ? "active" : tab, q };
+  // Adding, retiring and re-typing units: the people who keep the roster (or set up sites).
+  const canEditUnits = unitsMode && (can("roster.archive") || can("sites.manage"));
+  // Exports and printouts are of exactly this: selection, view and search (Vacant exports the roster).
+  const exportView = { site: param, status: tab === "vacant" ? "active" : tab, q };
   const vacantCount = vacantUnits.length;
   const subtitle = selected.length
     ? `${onRoster.toLocaleString()} on roster${unitsMode ? ` · ${vacantCount} vacant` : ""}`
     : undefined;
-  const tabs = (
-    [
-      ...(unitsMode ? [["all", "All", undefined]] : []),
-      ["active", "On roster", onRoster],
-      ...(unitsMode ? [["vacant", "Vacant", vacantCount]] : []),
-      // Review: only for people who can Keep or Remove.
-      // "Needs check-in", not a second "Review": the Review tab above is the one-at-a-time deck.
-      ...(reviews ? [["attention", "Needs check-in", attention]] : []),
-      ["archived", "Removed", undefined],
-    ] as [Tab, string, number | undefined][]
-  );
 
+  // The views themselves are the row under the Roster's tabs (App.tsx RosterSection).
   const controls = (
-    <>
-      <SearchInput value={q} onChange={(e) => setQ(e.target.value)} placeholder={unitsMode ? "Search name, unit or “vacant”" : "Search name or unit"} />
-      {/* A track as wide as its labels need (five equal shares crowded the long ones); on a phone it scrolls sideways. */}
-      <div className="glass-tabs max-md:w-full md:justify-self-end" role="tablist">
-        {tabs.map(([key, label, count]) => (
-          <button
-            key={key}
-            role="tab"
-            aria-selected={tab === key}
-            onClick={() => setTab(key)}
-            className={cn(
-              "flex min-h-[38px] shrink-0 items-center justify-center gap-1.5 whitespace-nowrap px-3 text-label font-semibold md:min-h-[30px] touch:min-h-[40px]",
-              tab === key ? "text-ink" : "text-muted hover:text-ink"
-            )}
-          >
-            {label}
-            {count !== undefined && count > 0 && (
-              <span className={cn("tabular text-micro", key === "attention" ? "rounded-pill bg-status-amberBg px-1.5 font-bold text-status-amberText" : "text-muted")}>{count}</span>
-            )}
-          </button>
-        ))}
-      </div>
-    </>
+    <div className="flex flex-col gap-2.5 md:flex-row md:items-center md:gap-3">
+      <SearchInput
+        value={q}
+        onChange={(e) => setQ(e.target.value)}
+        placeholder={tab === "vacant" ? "Search unit or type" : "Search name or unit"}
+        wrapperClassName="min-w-0 md:max-w-[480px] md:flex-1"
+      />
+      {tab === "vacant" && canEditUnits && (
+        <Link to="/roster/units" className={cn(buttonVariants({ variant: "secondary" }), "min-h-[44px] md:ml-auto md:min-h-0")}>
+          <Building2 className="h-4 w-4" /> Edit units
+        </Link>
+      )}
+    </div>
   );
+  if (toReview) return <Navigate to={{ pathname: "/roster/review", search: param ? `?site=${encodeURIComponent(param)}` : "" }} replace />;
   return (
     <div className="flex min-h-full flex-col">
       <PhoneHeader
@@ -376,19 +359,16 @@ export function RosterPage() {
               </>
             }
           />
-          <div className={cn("mb-4 grid gap-3", unitsMode ? "lg:grid-cols-[minmax(0,1fr)_520px]" : "lg:grid-cols-[minmax(0,1fr)_440px]")}>{controls}</div>
+          <div className="mb-4">{controls}</div>
         </div>
 
-        {tab === "attention" && selected.length === 1 && can("roster.archive") && !sitesLoading && !isLoading && (
-          <SendSiteToReview site={selected[0]} onRoster={onRoster} />
-        )}
-        {sitesLoading || isLoading ? (
+        {sitesLoading || (tab === "vacant" ? unitsLoading : isLoading) ? (
           <RosterSkeleton />
         ) : selected.length === 0 ? (
           <EmptyState title="No sites assigned" hint="You aren't assigned to any sites yet, so there's no roster to show. Ask an administrator to add you to one." icon={<Users className="h-8 w-8" />} />
         ) : rows.length === 0 ? (
           <EmptyState
-            title={query ? "Nobody matches" : tab === "archived" ? "Nobody removed yet" : tab === "attention" ? "Nobody to review" : tab === "vacant" ? "No vacant units" : "Nobody on this roster"}
+            title={query ? "Nobody matches" : tab === "archived" ? "Nobody removed yet" : tab === "vacant" ? "No vacant units" : "Nobody on this roster"}
             hint={query ? "Try a unit number or part of a name." : tab === "active" && canAdd ? "Tap Add to put the first person on." : undefined}
           />
         ) : (
@@ -514,8 +494,8 @@ const RosterChunk = memo(function RosterChunk({
               name={r.siteName}
               folded={folded.has(r.siteId)}
               count={groups.get(r.siteId)?.count ?? 0}
-              attention={(tab === "active" || tab === "all") && canArchive ? groups.get(r.siteId)?.attention ?? 0 : 0}
-              noun={tab === "vacant" ? "vacant" : tab === "all" ? "listed" : (groups.get(r.siteId)?.count ?? 0) === 1 ? "resident" : "residents"}
+              attention={tab === "active" && canArchive ? groups.get(r.siteId)?.attention ?? 0 : 0}
+              noun={tab === "vacant" ? "vacant" : (groups.get(r.siteId)?.count ?? 0) === 1 ? "resident" : "residents"}
               onToggle={onToggleSite}
             />
           )}

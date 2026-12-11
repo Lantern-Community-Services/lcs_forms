@@ -10,6 +10,9 @@ import { Button } from "./components/ui/button";
 import { EmptyState, LoadingState } from "./components/ui/misc";
 import { currentDeviceKind, useDeviceKind } from "./lib/device";
 import { lazyScreen } from "./lib/lazyScreen";
+import { useCaseManagementNav } from "./lib/caseload";
+import { useResidencyFor, useUnits } from "./lib/residency";
+import { useSiteSelection } from "./lib/site";
 import { TourProvider } from "./lib/tour/TourProvider";
 
 import { SignInPage } from "./screens/SignIn";
@@ -177,30 +180,92 @@ function ReviewOrRoster() {
   return can("roster.archive") ? <ReviewPage /> : <Navigate to={{ pathname: "/roster", search }} replace />;
 }
 
-/** The Roster: one sidebar entry, its screens as tabs. */
+/**
+ * The Roster: one sidebar entry, four tabs. Residents and Reports each hold
+ * several screens, shown as a second row of views under the tabs:
+ * - Residents: On roster, Vacant (units), Applicants and Removed. Units (for
+ *   managers, from Vacant's "Edit units") and the old Checklist link sit here too.
+ * - Reports: Overview, Move-ins & outs and Activity.
+ * The move-in checklist lives on the Case Management board (and each resident's page).
+ */
+const RESIDENTS_PATHS = ["/roster", "/roster/applicants", "/roster/units", "/roster/checklist"];
+const REPORTS_PATHS = ["/roster/overview", "/roster/moves", "/roster/activity"];
+
 function RosterSection() {
   const { can } = useAuth();
   const reviewCount = useReviewCount();
   // The review queue is for people who can Keep or Remove; someone who only looks residents up doesn't see it.
   const reviews = can("roster.archive");
-  // Case management: units, the move-in checklist and move-ins & move-outs.
+  // Case management: units, applicants and move-ins & move-outs at supportive sites.
   const caseManagement = useCaseManagement();
+  const { pathname, search } = useLocation();
+  const onResidents = RESIDENTS_PATHS.includes(pathname);
+  const onReports = REPORTS_PATHS.includes(pathname);
+
+  const { selected, param } = useSiteSelection();
+  const residencyFor = useResidencyFor();
+  const unitsMode = selected.some((s) => residencyFor(s));
+  // The counts beside the views: the roster from the sites themselves, vacant units only while they show.
+  const { data: unitData } = useUnits(param, onResidents && unitsMode);
+  const onRoster = selected.reduce((n, s) => n + s.activeCount, 0);
+  const vacant = (unitData?.units ?? []).filter((u) => u.vacant && selected.some((s) => s.id === u.siteId)).length;
+  // Which roster view (RosterPage reads the same ?tab).
+  const tab = new URLSearchParams(search).get("tab");
+  const rosterView = pathname !== "/roster" ? null : tab === "archived" ? "archived" : tab === "vacant" && unitsMode ? "vacant" : "active";
+  // Applicants: roster managers move them along; client information sees them.
+  const applicants = (caseManagement && unitsMode && (can("roster.edit") || can("clients.view"))) || pathname === "/roster/applicants";
+
   return (
     <SectionTabsLayout
       title="Roster"
       tabs={[
-        { to: "/roster", label: "Residents", end: true },
+        {
+          to: "/roster",
+          label: "Residents",
+          active: onResidents,
+          views: [
+            { to: "/roster", label: "On roster", active: rosterView === "active", count: onRoster },
+            ...(unitsMode ? [{ to: "/roster?tab=vacant", label: "Vacant", active: rosterView === "vacant" || pathname === "/roster/units", count: vacant }] : []),
+            ...(applicants ? [{ to: "/roster/applicants", label: "Applicants", active: pathname === "/roster/applicants" }] : []),
+            { to: "/roster?tab=archived", label: "Removed", active: rosterView === "archived" },
+          ],
+        },
         ...(reviews ? [{ to: "/roster/review", label: "Review", count: reviewCount }] : []),
-        ...(caseManagement ? [{ to: "/roster/checklist", label: "Checklist" }, { to: "/roster/moves", label: "Move-ins & outs" }] : []),
-        // Applicants: roster managers move them along; client information sees them.
-        ...(caseManagement && (can("roster.edit") || can("clients.view")) ? [{ to: "/roster/applicants", label: "Applicants" }] : []),
-        ...(caseManagement && (reviews || can("sites.manage")) ? [{ to: "/roster/units", label: "Units" }] : []),
         { to: "/roster/attendance", label: "Attendance" },
-        { to: "/roster/activity", label: "Activity" },
-        { to: "/roster/overview", label: "Overview" },
+        {
+          to: "/roster/overview",
+          label: "Reports",
+          active: onReports,
+          views: [
+            { to: "/roster/overview", label: "Overview", active: pathname === "/roster/overview" },
+            ...(caseManagement || pathname === "/roster/moves" ? [{ to: "/roster/moves", label: "Move-ins & outs", active: pathname === "/roster/moves" }] : []),
+            { to: "/roster/activity", label: "Activity", active: pathname === "/roster/activity" },
+          ],
+        },
       ]}
     />
   );
+}
+
+/**
+ * The move-in checklist was a Roster tab; it's on the Case Management board now.
+ * Old links (bookmarks, reminder emails sent before the board) go to the board
+ * with the same filter. Without a board, the checklist screen itself.
+ */
+function ChecklistOrBoard() {
+  const nav = useCaseManagementNav();
+  const { search } = useLocation();
+  if (!nav.board) return <ChecklistPage />;
+  const old = new URLSearchParams(search);
+  const q = new URLSearchParams();
+  if (old.get("mine")) q.set("lead", "me");
+  else if (old.get("site") || old.get("view")) {
+    q.set("lead", "all");
+    if (old.get("site")) q.set("site", old.get("site")!);
+    if (old.get("view") === "overdue") q.set("status", "late");
+  }
+  const qs = q.toString();
+  return <Navigate to={qs ? `${nav.to}?${qs}` : nav.to} replace />;
 }
 
 /** A retired path: same query string (the site selection), new home. */
@@ -272,10 +337,10 @@ export function App() {
             <Route path="/roster/activity" element={<ActivityPage />} />
             <Route path="/roster/overview" element={<DashboardPage />} />
             <Route path="/roster/units" element={<UnitsPage />} />
-            <Route path="/roster/checklist" element={<ChecklistPage />} />
+            <Route path="/roster/checklist" element={<ChecklistOrBoard />} />
             <Route path="/roster/moves" element={<MovesPage />} />
             <Route path="/roster/applicants" element={<ApplicantsPage />} />
-            <Route path="/roster/reports" element={<Moved to="/roster/moves" />} />
+            <Route path="/roster/reports" element={<Moved to="/roster/overview" />} />
           </Route>
           {/* Detail screens sit outside the tabs: they carry their own way back. */}
           <Route path="/roster/attendance/:id" element={<AttendanceDetailPage />} />
