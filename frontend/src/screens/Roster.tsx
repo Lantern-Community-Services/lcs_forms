@@ -25,7 +25,7 @@ import { useApplicants, useApplicantsMeta, type Applicant } from "@/lib/applican
 import { useTenants } from "@/lib/queries";
 import { SitePicker, useSiteSelection } from "@/lib/site";
 import { useAuth } from "@/lib/auth";
-import { fmtDay, shortRelation, useResidencyFor, useUnits, type UnitRow } from "@/lib/residency";
+import { fmtDay, shortRelation, todayLocal, useResidencyFor, useUnits, type UnitRow } from "@/lib/residency";
 import { readStoredJson, writeStorage } from "@/lib/storage";
 import { useSearchParam } from "@/lib/useSearchParam";
 import { cn, formatDate, formatDay, relativeTime, tintFor, toggled } from "@/lib/utils";
@@ -79,7 +79,7 @@ const EMPTY: Record<Tab, string> = {
 const COLUMNS: Record<Tab, [string, string]> = {
   active: ["Last on a form", "Moved in"],
   applicants: ["Referred", "At this stage"],
-  ready: ["Last on a form", "On the roster since"],
+  ready: ["Planned move-in", "On the roster since"],
   vacant: ["Unit type", "Vacant since"],
   archived: ["Removed", "Reason"],
 };
@@ -296,6 +296,13 @@ export function RosterPage() {
     () => (applicantData?.items ?? []).filter((a) => a.stage !== "accepted" && siteById.has(a.siteId)),
     [applicantData, siteById]
   );
+  // Accepted applicants' planned move-in, by their resident: shown under Can be moved in.
+  // (Open applications come with the accepted ones still waiting to move in.)
+  const plannedFor = useMemo(() => {
+    const m = new Map<string, string>();
+    for (const a of applicantData?.items ?? []) if (a.stage === "accepted" && a.resident && a.moveInPlanned) m.set(a.resident.id, a.moveInPlanned);
+    return m;
+  }, [applicantData]);
   const [addingApplicant, setAddingApplicant] = useState(false);
   const [applicantId, setApplicantId] = useState<string | null>(null);
   const openApplicant = applicantId ? applicantData?.items.find((a) => a.id === applicantId) ?? null : null;
@@ -415,9 +422,12 @@ export function RosterPage() {
         .map((a): Row => ({ kind: "applicant", key: `applicant:${a.id}`, siteId: a.siteId, siteName: siteName(a.siteId, a.siteName), a }));
     }
     if (tab === "ready") {
-      // Longest on the roster without a unit first.
+      // Soonest planned move-in first, then the longest on the roster without a unit.
+      const plan = (r: Row) => (r.kind === "tenant" ? plannedFor.get(r.t.id) ?? "" : "");
       return people(waiting).sort((a, b) =>
         unitCollator.compare(a.siteName, b.siteName) ||
+        Number(!plan(a)) - Number(!plan(b)) ||
+        plan(a).localeCompare(plan(b)) ||
         (a.kind === "tenant" && b.kind === "tenant" ? a.t.createdAt.localeCompare(b.t.createdAt) || a.t.displayName.localeCompare(b.t.displayName) : 0)
       );
     }
@@ -439,7 +449,7 @@ export function RosterPage() {
           ? Number(Boolean(a.t.householdHeadId)) - Number(Boolean(b.t.householdHeadId)) || a.t.displayName.localeCompare(b.t.displayName)
           : Number(a.kind === "tenant") - Number(b.kind === "tenant"))
     );
-  }, [active, removed, waiting, tab, search, vacantUnits, siteById, unitsMode, applicants, matchEnv]);
+  }, [active, removed, waiting, tab, search, vacantUnits, siteById, unitsMode, applicants, matchEnv, plannedFor]);
 
   // Grouped by site whenever more than one is in view. The archived tab is
   // sorted by removal date across sites, so it stays one flat list.
@@ -733,6 +743,7 @@ export function RosterPage() {
                   onMoveIn={can("roster.edit") ? setMoveInto : undefined}
                   onMoveInResident={can("roster.edit") ? onMoveInResident : undefined}
                   onOpenApplicant={setApplicantId}
+                  planned={plannedFor}
                 />
               ))}
             </ul>
@@ -761,7 +772,7 @@ export function RosterPage() {
         />
       )}
       {movingIn && siteById.get(movingIn.siteId) && (
-        <MoveInDialog open onOpenChange={(o) => !o && setMovingIn(null)} site={siteById.get(movingIn.siteId)!} tenant={movingIn.resident} />
+        <MoveInDialog open onOpenChange={(o) => !o && setMovingIn(null)} site={siteById.get(movingIn.siteId)!} tenant={movingIn.resident} date={plannedFor.get(movingIn.resident.id)} />
       )}
       {moveInto && siteById.get(moveInto.siteId) && (
         <MoveInDialog open onOpenChange={(o) => !o && setMoveInto(null)} site={siteById.get(moveInto.siteId)!} unit={moveInto} />
@@ -795,7 +806,7 @@ const NO_SITES: Set<string> = new Set();
 
 /** One batch of the list. Re-renders only when its own rows, the folds or the tab change. */
 const RosterChunk = memo(function RosterChunk({
-  entries, folded, groups, tab, multiSite, query, canRestore, canArchive, onToggleSite, onRemove, onRestore, onKeep, onMoveIn, onMoveInResident, onOpenApplicant,
+  entries, folded, groups, tab, multiSite, query, canRestore, canArchive, onToggleSite, onRemove, onRestore, onKeep, onMoveIn, onMoveInResident, onOpenApplicant, planned,
 }: {
   entries: { r: Row; heading: boolean; index: number }[];
   folded: Set<string>;
@@ -817,6 +828,8 @@ const RosterChunk = memo(function RosterChunk({
   onMoveInResident?: (t: Tenant) => void;
   /** Open an applicant: their details, and moving them along. */
   onOpenApplicant: (id: string) => void;
+  /** Planned move-in days, by resident (accepted applicants). */
+  planned: Map<string, string>;
 }) {
   return (
     <>
@@ -854,6 +867,7 @@ const RosterChunk = memo(function RosterChunk({
               onRestore={onRestore}
               onKeep={onKeep}
               onMoveIn={tab === "ready" ? onMoveInResident : undefined}
+              planned={tab === "ready" ? planned.get(r.t.id) ?? null : null}
             />
           )}
         </Fragment>
@@ -899,7 +913,7 @@ const SiteHeading = memo(function SiteHeading({
  * square of the list and took seconds at ~1,900 people.
  */
 const RosterRow = memo(function RosterRow({
-  t, tab, multiSite, formerly, enterDelay, canRestore, canArchive, onRemove, onRestore, onKeep, onMoveIn,
+  t, tab, multiSite, formerly, enterDelay, canRestore, canArchive, onRemove, onRestore, onKeep, onMoveIn, planned,
 }: {
   t: Tenant;
   tab: Tab;
@@ -914,8 +928,12 @@ const RosterRow = memo(function RosterRow({
   onKeep?: (t: Tenant) => void;
   /** Can be moved in: a Move in button on the row (roster editors). */
   onMoveIn?: (t: Tenant) => void;
+  /** Can be moved in: the day their move-in is planned for, if it is. */
+  planned?: string | null;
 }) {
   const [offset, setOffset] = useState(0);
+  // Today or already past: amber, it's due.
+  const plannedDue = Boolean(planned && planned <= todayLocal());
   // Someone who needs a check-in gets "Still here" on their row (phone and iPad list),
   // unless they're away or not moved in yet (out of review).
   const quickKeep = Boolean(onKeep) && t.needsAttention && canArchive && tab !== "archived" && t.movedIn !== false && !t.awaySince;
@@ -1016,9 +1034,11 @@ const RosterRow = memo(function RosterRow({
             {tab !== "archived" && t.householdHeadId && (
               <span className="block truncate text-micro text-muted">{shortRelation(t.householdRelation) ?? "Household member"}</span>
             )}
-            <span className={cn("block truncate text-caption lg:hidden", quickKeep ? "font-semibold text-status-amberText" : "text-muted")}>
+            <span className={cn("block truncate text-caption lg:hidden", quickKeep || plannedDue ? "font-semibold text-status-amberText" : "text-muted")}>
               {quickKeep
                 ? "Needs a check-in"
+                : planned
+                ? `Planned move-in ${formatDay(planned)}`
                 : tab === "archived"
                 ? `${multiSite ? `${t.site?.name} · ` : ""}Removed ${formatDate(t.archivedAt)} · ${t.archiveReason ?? ""}`
                 : t.lastActivityAt
@@ -1036,8 +1056,8 @@ const RosterRow = memo(function RosterRow({
             {formerly && <span className="block truncate text-micro text-muted">Formerly {formerly}</span>}
           </span>
         </Link>
-        <span className="hidden truncate text-label text-muted lg:block">
-          {tab === "archived" ? formatDate(t.archivedAt) : t.lastActivityAt ? relativeTime(t.lastActivityAt) : "—"}
+        <span className={cn("hidden truncate text-label lg:block", plannedDue ? "font-semibold text-status-amberText" : "text-muted")}>
+          {tab === "archived" ? formatDate(t.archivedAt) : tab === "ready" ? (planned ? formatDay(planned) : "—") : t.lastActivityAt ? relativeTime(t.lastActivityAt) : "—"}
         </span>
         <span className="hidden truncate text-label text-muted lg:block">
           {tab === "archived" ? t.archiveReason : tab === "ready" ? formatDate(t.createdAt) : t.movedIn === false ? "—" : formatDay(t.moveInDate)}
