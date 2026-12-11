@@ -560,6 +560,18 @@ export const rosterOps = [
   }),
 
   defineOp({
+    name: "vacancy_matches",
+    description:
+      "Who fits each vacant unit at supportive sites, by the unit type in their client information (a unit with a program only fits people for that program or with none yet; units with no unit type are left out). ready: people on the roster waiting to move in (accepted applicants, people added without a unit), longest waiting first, with an accepted applicant's planned move-in; move them in with move_in. applicants: open applicants, furthest along first; accept_applicant before moving them in. Case management only.",
+    scope: "clients:read",
+    as: "creator",
+    http: { method: "GET", path: "/applicants/matches" },
+    shape: { site },
+    annotations: { readOnlyHint: true },
+    run: (ctx, a) => ctx.route(applicantsRouter, { method: "GET", path: "/matches", query: { site: a.site } }),
+  }),
+
+  defineOp({
     name: "add_applicant",
     description:
       "Add someone referred for a unit at a supportive site. They start at Referred, on the referral date (today if none). program: one of that site's programs (residency_options programs); referralSource: HASA, DSS/HRA, Property Management, ACS or HPD; referralAgency: who referred them, in words.",

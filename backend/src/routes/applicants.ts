@@ -25,6 +25,7 @@ import {
   setCaseLead,
   setWaiting,
   updateApplicant,
+  vacancyMatches,
   type AddResident,
   type ApplicantView,
 } from "../services/applicants.js";
@@ -126,6 +127,19 @@ applicantsRouter.get(
   asyncHandler(async (req, res) => {
     const sites = (await sitesInScope(req, req.query.site)).filter((s) => s.siteType === "supportive");
     res.json({ ...(await applicantReport(sites)), sites: sites.map((s) => ({ id: s.id, code: s.code, name: s.name })) });
+  })
+);
+
+/**
+ * Who fits each vacant unit (services/applicants.ts vacancyMatches): people on the
+ * roster waiting to move in, then open applicants, by the unit type they need.
+ */
+applicantsRouter.get(
+  "/matches",
+  SEE,
+  asyncHandler(async (req, res) => {
+    const sites = (await sitesInScope(req, req.query.site)).filter((s) => s.siteType === "supportive");
+    res.json({ units: await vacancyMatches(sites.map((s) => s.id)) });
   })
 );
 

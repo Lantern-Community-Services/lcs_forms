@@ -5,7 +5,7 @@ import { audit, diff, type Actor } from "./audit.js";
 import { clientField, ClientFieldError, fieldApplies, parseClientValue, programs, type ClientField, type ClientValue, type ClientValues } from "./clientFields.js";
 import { ageOn, caseLeadChoices, fieldWords, saveProfile } from "./clientProfile.js";
 import { displayName, type TenantDTO } from "./roster.js";
-import { moveDate } from "./residency.js";
+import { moveDate, unitsAt } from "./residency.js";
 import { addDays, day, todayNY, ymd } from "./checklist.js";
 
 /**
@@ -834,6 +834,75 @@ export async function acceptApplicant(
   });
   return { applicant: await viewOf(a.id), resident, copied };
 }
+
+// ── Vacancy matching ─────────────────────────────────────────────────────
+
+/** Open applicants for a vacancy, furthest along first. */
+const MATCH_ORDER: Record<string, number> = { viewing_scheduled: 0, eligible: 1, eligibility_review: 2, referred: 3 };
+
+function unitTypeOf(raw: string | null | undefined): string | null {
+  if (!raw) return null;
+  try {
+    const v = JSON.parse(raw) as Record<string, unknown> | null;
+    return v && typeof v.unitType === "string" ? v.unitType : null;
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * Who fits each vacant unit at these sites, by the unit type their client
+ * information asks for: first the people on the roster waiting to move in
+ * (accepted applicants, people added without a unit), longest waiting first, who
+ * can be moved in now; then open applicants, furthest along first. A unit with a
+ * program only fits people for that program or with none yet; a unit with no
+ * type fits nobody (there's nothing to match on).
+ */
+export async function vacancyMatches(siteIds: string[]) {
+  const units = (await unitsAt(siteIds)).filter((u) => u.vacant && u.unitType);
+  if (!units.length) return [];
+  const [waiting, open] = await Promise.all([
+    prisma.tenant.findMany({
+      where: { siteId: { in: siteIds }, status: "active", movedIn: false, unitId: null },
+      select: { id: true, siteId: true, firstName: true, lastName: true, preferredName: true, createdAt: true, profile: { select: { data: true, program: true } } },
+      orderBy: { createdAt: "asc" },
+    }),
+    prisma.applicant.findMany({
+      where: { siteId: { in: siteIds }, stage: { in: [...OPEN_STAGES] } },
+      select: { id: true, siteId: true, firstName: true, lastName: true, preferredName: true, stage: true, referralDate: true, program: true, client: true },
+    }),
+  ]);
+  // An accepted applicant's planned move-in, by their resident.
+  const planned = new Map(
+    (
+      await prisma.applicant.findMany({
+        where: { stage: "accepted", tenantId: { in: waiting.map((t) => t.id) }, moveInPlanned: { not: null } },
+        select: { tenantId: true, moveInPlanned: true },
+      })
+    ).map((a) => [a.tenantId!, ymd(a.moveInPlanned!)])
+  );
+  const fits = (u: { siteId: string; unitType: string | null; program: string | null }, siteId: string, type: string | null, program: string | null) =>
+    u.siteId === siteId && type === u.unitType && (!u.program || !program || program === u.program);
+  const ready = waiting.map((t) => ({ t, type: unitTypeOf(t.profile?.data), program: t.profile?.program ?? null }));
+  const applying = open
+    .map((a) => ({ a, type: unitTypeOf(a.client) }))
+    .sort((x, y) => (MATCH_ORDER[x.a.stage] ?? 9) - (MATCH_ORDER[y.a.stage] ?? 9) || (x.a.referralDate?.getTime() ?? 0) - (y.a.referralDate?.getTime() ?? 0));
+  return units.map((u) => ({
+    unitId: u.id,
+    siteId: u.siteId,
+    label: u.label,
+    unitType: u.unitType,
+    program: u.program,
+    vacantSince: u.vacantSince,
+    ready: ready
+      .filter((r) => fits(u, r.t.siteId, r.type, r.program))
+      .map((r) => ({ tenantId: r.t.id, name: displayName(r.t), moveInPlanned: planned.get(r.t.id) ?? null })),
+    applicants: applying
+      .filter((x) => fits(u, x.a.siteId, x.type, x.a.program))
+      .map((x) => ({ id: x.a.id, name: displayName(x.a), stage: x.a.stage, stageLabel: STAGE_LABELS[x.a.stage as Stage] ?? x.a.stage })),
+  }));
+}
+export type VacancyMatch = Awaited<ReturnType<typeof vacancyMatches>>[number];
 
 // ── Tracking: what they're waiting on, the case lead, the planned move-in, contact tries ──
 

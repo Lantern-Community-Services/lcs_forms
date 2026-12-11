@@ -142,6 +142,29 @@ export function useApplicantsMeta(enabled = true) {
 }
 
 /** Applicants at the selected sites (comma list of codes; undefined = all of mine). Stage and program are filtered on the device. */
+/** A vacant unit and who fits it (backend vacancyMatches): people on the roster waiting to move in, then open applicants. */
+export interface VacancyMatch {
+  unitId: string;
+  siteId: string;
+  label: string;
+  unitType: string | null;
+  program: string | null;
+  vacantSince: string | null;
+  ready: { tenantId: string; name: string; moveInPlanned: string | null }[];
+  applicants: { id: string; name: string; stage: string; stageLabel: string }[];
+}
+
+/** Who fits each vacant unit at these sites. For people who see applicants, with case management on. */
+export function useVacancyMatches(site: string | undefined, enabled: boolean) {
+  const qs = new URLSearchParams(site ? { site } : {});
+  return useQuery({
+    queryKey: ["roster", "applicants", "matches", site ?? "all"],
+    queryFn: () => api.get<{ units: VacancyMatch[] }>(`/applicants/matches?${qs}`),
+    enabled,
+    staleTime: 60_000,
+  });
+}
+
 export function useApplicants(site: string | undefined, status: ApplicantStatus, enabled: boolean) {
   const qs = new URLSearchParams({ status, ...(site ? { site } : {}) });
   return useQuery({

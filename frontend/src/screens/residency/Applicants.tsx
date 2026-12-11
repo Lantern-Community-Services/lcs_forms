@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from "react";
+import { createContext, useContext, useEffect, useMemo, useRef, useState } from "react";
 import { Link } from "react-router-dom";
 import { CheckCircle2, Circle, ClipboardList, Plus, Trash2, UserRound } from "lucide-react";
 import { Page, PageHeader } from "@/components/shell/AppShell";
@@ -17,7 +17,7 @@ import { SitePicker, useSiteSelection } from "@/lib/site";
 import { useAuth } from "@/lib/auth";
 import { fmtDay, todayLocal, useResidencyFor, useResidencyRefresh } from "@/lib/residency";
 import {
-  applicantsApi, useApplicantLeadChoices, useApplicantReport, useApplicants, useApplicantsMeta,
+  applicantsApi, useApplicantLeadChoices, useApplicantReport, useApplicants, useApplicantsMeta, useVacancyMatches,
   type Applicant, type ApplicantDetails, type ApplicantReport, type ApplicantsMeta, type ApplicantStatus,
 } from "@/lib/applicants";
 import { useSearchParam } from "@/lib/useSearchParam";
@@ -71,6 +71,18 @@ export function ApplicantsPage() {
   const { data, isLoading } = useApplicants(param, status, on);
   const { data: meta } = useApplicantsMeta(on);
   const { data: report } = useApplicantReport(param, on);
+  // Vacant units each open applicant (or accepted one, by their resident) would fit, for the cards.
+  const { data: matchData } = useVacancyMatches(param, on && status !== "closed");
+  const vacantFor = useMemo(() => {
+    const m = new Map<string, string[]>();
+    const add = (id: string, label: string) => m.set(id, [...(m.get(id) ?? []), label]);
+    for (const u of matchData?.units ?? []) {
+      const label = `${u.unitType ?? "Unit"} ${u.label}`;
+      for (const a of u.applicants) add(a.id, label);
+      for (const r of u.ready) add(r.tenantId, label);
+    }
+    return m;
+  }, [matchData]);
   const manage = data?.can.manage ?? can("roster.edit");
   const [openId, setOpenId] = useState<string | null>(null);
   const [adding, setAdding] = useState(false);
@@ -94,6 +106,7 @@ export function ApplicantsPage() {
   const siteOf = (id: string) => sites.find((s) => s.id === id) ?? selected.find((s) => s.id === id);
 
   return (
+    <VacantFor.Provider value={vacantFor}>
     <Page className="max-w-[1280px]">
       <PageHeader
         title="Applicants"
@@ -223,6 +236,7 @@ export function ApplicantsPage() {
         <MoveInDialog open onOpenChange={(o) => !o && setMovingIn(null)} site={siteOf(movingIn.siteId)!} tenant={movingIn.resident} date={movingIn.date} />
       )}
     </Page>
+    </VacantFor.Provider>
   );
 }
 
@@ -258,9 +272,14 @@ function Board({ items, meta, multiSite, onOpen, className }: { items: Applicant
   );
 }
 
+/** Vacant units by who'd fit them: applicant id, or an accepted applicant's resident id. */
+const VacantFor = createContext<Map<string, string[]>>(new Map());
+
 /** What a card or row says under the name. */
 function CardLines({ a, multiSite }: { a: Applicant; multiSite: boolean }) {
   const stale = a.open && a.daysInStage > 30;
+  const vacantFor = useContext(VacantFor);
+  const fits = a.open ? (vacantFor.get(a.id) ?? (a.resident ? vacantFor.get(a.resident.id) : undefined)) : undefined;
   return (
     <>
       {(multiSite || a.program) && <span className="block truncate text-micro text-muted">{[multiSite ? a.siteName : null, a.program].filter(Boolean).join(" · ")}</span>}
@@ -280,6 +299,12 @@ function CardLines({ a, multiSite }: { a: Applicant; multiSite: boolean }) {
             Waiting on {a.waitingLabel?.toLowerCase()}
             {a.waitingDays ? ` · ${a.waitingDays}d` : ""}
           </span>
+        </span>
+      )}
+      {fits && (
+        <span className="block truncate text-micro font-semibold text-status-greenText" title={`Vacant now: ${fits.join(", ")}`}>
+          Vacant now: {fits.slice(0, 2).join(", ")}
+          {fits.length > 2 ? ` +${fits.length - 2}` : ""}
         </span>
       )}
       {a.open && a.caseLead && <span className="block truncate text-micro text-muted">Lead: {a.caseLead.name}</span>}
