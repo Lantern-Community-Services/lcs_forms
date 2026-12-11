@@ -53,7 +53,7 @@ const applicantFields = {
     .nullable()
     .optional()
     .describe(
-      "The rest of the intake, by client information key (list_client_fields gives each one's choices): program fit — population, unitType, supportiveServicesFunder, projectBasedRentalAssistance, tenantBasedRentalAssistance, repeatReferral, nameSuffix; and, with clients.view only, emergencyContacts, demographics (sex, genderIdentity, pronouns, sexualOrientation, raceEthnicity, preferredLanguage and their Other boxes), veteranStatus (Yes or No) and the HMIS data quality boxes nameDataQuality (\"Full name reported\") and dobDataQuality (\"Full DOB reported\"), ticked or null. Only the keys sent change; null clears one. Copied to the resident's client information on accept."
+      "The rest of the intake, by client information key (list_client_fields gives each one's choices): program fit — population, unitType, supportiveServicesFunder, projectBasedRentalAssistance, tenantBasedRentalAssistance, repeatReferral, nameSuffix; and, with clients.view only, emergencyContacts, demographics (sex, genderIdentity, pronouns, sexualOrientation, raceEthnicity, preferredLanguage and their Other boxes), veteranStatus (Yes or No) and the HMIS data quality boxes nameDataQuality (\"Full name reported\"), ssnDataQuality (\"Full SSN reported\") and dobDataQuality (\"Full DOB reported\"), ticked or null. The SSN itself is never sent or set through the connector: people type it on the application. Only the keys sent change; null clears one. Copied to the resident's client information on accept."
     ),
 };
 
