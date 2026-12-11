@@ -1,5 +1,5 @@
 import { createContext, useContext, useEffect, useRef } from "react";
-import { NavLink, Outlet, useLocation } from "react-router-dom";
+import { Link, NavLink, Outlet, useLocation } from "react-router-dom";
 import { cn } from "@/lib/utils";
 import { CountBadge } from "@/components/ui/badge";
 
@@ -18,6 +18,23 @@ export interface SectionTab {
   end?: boolean;
   /** Amber count pill, e.g. people waiting in the review queue. */
   count?: number;
+  /**
+   * Whether this tab is the current one, when that isn't just its own path:
+   * a tab holding several screens (Residents: the roster and Applicants;
+   * Reports: Overview, Move-ins & outs and Activity). Leave out for NavLink's own matching.
+   */
+  active?: boolean;
+  /** The screens inside this tab, as a second row under the tabs while it's the current one. */
+  views?: SectionView[];
+}
+
+/** One screen inside a tab (see SectionTab.views). */
+export interface SectionView {
+  to: string;
+  label: string;
+  active: boolean;
+  /** A plain count beside the label (people on the roster, vacant units). */
+  count?: number;
 }
 
 /**
@@ -28,17 +45,22 @@ export interface SectionTab {
  * that each screen's PhoneHeader would otherwise have taken.
  */
 export function SectionTabsLayout({ title, tabs, enter = false }: { title: string; tabs: SectionTab[]; enter?: boolean }) {
-  // Five tabs are wider than a phone, so the row scrolls; keep the current one
-  // on screen when it's one of the last (arriving on Overview from a link).
+  // A row wider than a phone scrolls; keep the current tab (and view) on screen
+  // when it's one of the last (arriving on Activity from a link).
   const navRef = useRef<HTMLElement>(null);
-  const { pathname } = useLocation();
+  const viewsRef = useRef<HTMLElement>(null);
+  const { pathname, search } = useLocation();
   useEffect(() => {
-    const show = () => navRef.current?.querySelector<HTMLElement>('[aria-current="page"]')?.scrollIntoView({ block: "nearest", inline: "nearest" });
+    const show = () => {
+      for (const row of [navRef.current, viewsRef.current]) row?.querySelector<HTMLElement>('[aria-current="page"]')?.scrollIntoView({ block: "nearest", inline: "nearest" });
+    };
     show();
     // Again once the webfont is in: measured with the fallback font, the last tab
-    // could still end up clipped ("Overvie") after Archivo swaps in and widens it.
+    // could still end up clipped ("Activit") after Archivo swaps in and widens it.
     void document.fonts?.ready.then(show);
-  }, [pathname]);
+  }, [pathname, search]);
+  const current = tabs.find((t) => t.active);
+  const views = current?.views && current.views.length > 1 ? current.views : null;
 
   // A screen marked data-fit-screen (the calendar) is held to the viewport
   // and scrolls inside itself, so the section stops at the viewport too.
@@ -47,32 +69,66 @@ export function SectionTabsLayout({ title, tabs, enter = false }: { title: strin
       <div data-ui="page-head" className="flex-none pb-2 pt-safe-top md:pb-0 md:pt-6">
         <div className="mx-auto max-w-[1240px] px-3 md:px-7">
           <h1 data-ui="page-title" className={cn("hidden text-title font-heading font-extrabold text-ink md:block", enter && "enter-up")}>{title}</h1>
-          {/* The Roster has up to nine tabs with case management on: wider than a narrow desktop window, so the row scrolls there too, as on a phone. */}
+          {/* Wider than a phone (or a narrow desktop window), the row scrolls sideways. */}
           <nav
             ref={navRef}
             aria-label={title}
             data-tour="section-tabs"
             className={cn("glass-tabs scroll-px-8 md:mt-3", enter && "enter-up")}
           >
-            {tabs.map((t) => (
-              <NavLink
-                key={t.to}
-                to={t.to}
-                end={t.end}
-                data-tour={`tab-${t.label.toLowerCase()}`}
-                data-ui="tab"
-                className={({ isActive }) =>
-                  cn(
-                    "flex min-h-[40px] shrink-0 items-center gap-1.5 whitespace-nowrap px-3 text-label font-semibold md:min-h-[34px] md:px-3.5 md:text-body touch:min-h-[40px]",
-                    isActive ? "text-accent dark:text-white" : "text-muted hover:text-ink"
-                  )
-                }
-              >
-                {t.label}
-                {(t.count ?? 0) > 0 && <CountBadge count={t.count!} max={999} />}
-              </NavLink>
-            ))}
+            {tabs.map((t) => {
+              const look = (isActive: boolean) =>
+                cn(
+                  // px-2.5 on a phone: the Roster's four tabs fit a 375px-wide screen without scrolling.
+                  "flex min-h-[40px] shrink-0 items-center gap-1.5 whitespace-nowrap px-2.5 text-label font-semibold md:min-h-[34px] md:px-3.5 md:text-body touch:min-h-[40px]",
+                  isActive ? "text-accent dark:text-white" : "text-muted hover:text-ink"
+                );
+              const inner = (
+                <>
+                  {t.label}
+                  {(t.count ?? 0) > 0 && <CountBadge count={t.count!} max={999} />}
+                </>
+              );
+              const common = { "data-tour": `tab-${t.label.toLowerCase()}`, "data-ui": "tab" };
+              // A tab holding several screens says itself whether it's current.
+              return t.active === undefined ? (
+                <NavLink key={t.to} to={t.to} end={t.end} {...common} className={({ isActive }) => look(isActive)}>
+                  {inner}
+                </NavLink>
+              ) : (
+                <Link key={t.to} to={t.to} {...common} aria-current={t.active ? "page" : undefined} className={look(t.active)}>
+                  {inner}
+                </Link>
+              );
+            })}
           </nav>
+          {views && (
+            // The current tab's own screens: a smaller second row, like the views inside a list.
+            <nav
+              ref={viewsRef}
+              aria-label={`${current!.label} views`}
+              data-tour="section-views"
+              className={cn("mt-2 flex max-w-full overflow-x-auto [scrollbar-width:none] md:mt-3", enter && "enter-up")}
+            >
+              <div className="flex shrink-0 gap-0.5 rounded-input bg-navsel/60 p-0.5">
+                {views.map((v) => (
+                  <Link
+                    key={v.to}
+                    to={v.to}
+                    aria-current={v.active ? "page" : undefined}
+                    data-tour={`view-${v.label.toLowerCase().replace(/[^a-z]+/g, "-")}`}
+                    className={cn(
+                      "flex min-h-[36px] shrink-0 items-center gap-1.5 whitespace-nowrap rounded-[5px] px-3 text-label font-bold md:min-h-[30px] touch:min-h-[40px]",
+                      v.active ? "bg-surface text-ink shadow-sm" : "text-muted hover:text-ink"
+                    )}
+                  >
+                    {v.label}
+                    {(v.count ?? 0) > 0 && <span className="tabular text-micro font-semibold text-muted">{v.count!.toLocaleString()}</span>}
+                  </Link>
+                ))}
+              </div>
+            </nav>
+          )}
         </div>
       </div>
       <InSectionTabs.Provider value={true}>
