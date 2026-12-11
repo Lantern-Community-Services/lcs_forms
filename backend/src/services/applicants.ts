@@ -121,6 +121,8 @@ export interface ApplicantFormField {
   own?: boolean;
   /** The program list: the chosen site's programs, filled in on the screen. */
   programs?: boolean;
+  /** The case lead list: the site's staff, filled in on the screen (Add resident, services/residentForm.ts). */
+  staff?: boolean;
 }
 export interface ApplicantFormSection {
   key: string;
@@ -137,7 +139,7 @@ export interface ApplicantFormSection {
 const ALONE = new Set(["Not Applicable", "Client doesn't know", "Client prefers not to answer", "Data not collected"]);
 
 /** A client information question as a form field. */
-function asked(key: string, extra: Partial<ApplicantFormField> = {}): ApplicantFormField {
+export function asked(key: string, extra: Partial<ApplicantFormField> = {}): ApplicantFormField {
   const f = clientField(key)!;
   const yesNo = f.type === "select" && f.options?.length === 2 && f.options[0] === "Yes" && f.options[1] === "No";
   const type: FormFieldType = yesNo ? "yesno" : f.type === "year" ? "text" : (f.type as FormFieldType);
@@ -156,7 +158,7 @@ function asked(key: string, extra: Partial<ApplicantFormField> = {}): ApplicantF
   };
 }
 
-const own = (key: string, label: string, type: FormFieldType, extra: Partial<ApplicantFormField> = {}): ApplicantFormField => ({ key, label, type, own: true, ...extra });
+export const own = (key: string, label: string, type: FormFieldType, extra: Partial<ApplicantFormField> = {}): ApplicantFormField => ({ key, label, type, own: true, ...extra });
 
 const FORM: readonly ApplicantFormSection[] = [
   {
@@ -264,6 +266,11 @@ const FORM: readonly ApplicantFormSection[] = [
 /** The application's sections this person sees. */
 export function applicantForm(canSeeClient: boolean): ApplicantFormSection[] {
   return FORM.filter((s) => canSeeClient || !s.restricted);
+}
+
+/** The client information sections (emergency contacts, demographics, veteran status, data quality): Add resident asks them too. */
+export function clientInfoSections(): readonly ApplicantFormSection[] {
+  return FORM.filter((s) => s.restricted);
 }
 
 /** The client information keys an application holds, and the ones only clients.view sees. */

@@ -158,7 +158,7 @@ export const rosterOps = [
   defineOp({
     name: "add_resident",
     description:
-      "Add a resident to a site's roster. At a shelter they need caresId, lastName and the whole intake (intake: { question key: answer }; the questions are GET /api/tenants/meta/intake-fields, the shelters' paper Intake Form).",
+      "Add a resident to a site's roster. At a shelter they need caresId, lastName and the whole intake (intake: { question key: answer }; the questions are GET /api/tenants/meta/intake-fields, the shelters' paper Intake Form). At a supportive site with case management on, client: { client information key: answer } fills in their client profile as they're added (date of birth, phone, program, caseLead as a user id, referral, demographics…; list_client_fields has the keys). Demographics, veteran status, emergency contacts and data quality need client information editing.",
     scope: "roster:write",
     as: "creator",
     http: { method: "POST", path: "/residents" },
@@ -166,6 +166,7 @@ export const rosterOps = [
       site: z.string().describe("Site code or id"),
       ...residentFields,
       intake: z.record(z.unknown()).optional().describe("Shelters only: the intake answers, keyed by question (services/shelterIntake.ts)"),
+      client: z.record(z.unknown()).optional().describe("Supportive sites with case management on: client information answers, keyed by client field"),
     },
     run: (ctx, a) => ctx.route(tenantsRouter, { method: "POST", path: "/", body: a }),
   }),

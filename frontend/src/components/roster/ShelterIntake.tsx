@@ -621,6 +621,10 @@ function IntakeInput({ field, value, onChange, ssnOnFile, languages = [] }: {
     case "yesno":
       return <Segmented block options={field.options ?? ["Yes", "No"]} value={str || undefined} onChange={onChange} />;
     case "select": {
+      // A long list of names (the case lead): a dropdown, its value the id behind the name.
+      if (field.choices) {
+        return <Select value={str} onChange={(e) => text(e.target.value)} placeholder={field.placeholder ?? "Pick one"} options={field.choices} className={inputCls} />;
+      }
       const options = field.options ?? [];
       // A few short choices side by side (one tap on an iPad); longer ones as a grid of tiles.
       if (options.length <= 4 && options.every((o) => o.length <= 12)) return <Segmented block options={options} value={str || undefined} onChange={onChange} />;
