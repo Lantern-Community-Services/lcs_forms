@@ -24,12 +24,14 @@ import { cn, errorMessage } from "@/lib/utils";
 import type { ContactRow, IntakeField, IntakeSection, IntakeValue, Site, Tenant } from "@/lib/types";
 
 /**
- * Applicants (case management): people referred for a unit at a supportive
+ * Applicants (case management, under the Roster's Reports): people referred for a unit at a supportive
  * site, by stage — a board on a wide screen, a list on a phone or iPad — from the referral
  * to Accepted, when they go on the roster as not moved in yet and Move in takes
  * over. Closed ones (ineligible, rejected, declined, withdrawn, moved in) are
  * under Closed. Roster managers add and move them; people with client
- * information see them. A small report sits underneath.
+ * information see them. A small report sits underneath. Open ones are listed on
+ * the Roster too, with the residents, and its Add button adds them: the dialogs
+ * below are shared with it.
  */
 
 const OPEN_COLUMNS = ["referred", "eligibility_review", "eligible", "viewing_scheduled", "accepted"] as const;
@@ -350,7 +352,7 @@ function ReportTable({ r }: { r: ApplicantReport }) {
 
 type Mode = null | "edit" | "move" | "close" | "accept";
 
-function ApplicantDialog({
+export function ApplicantDialog({
   a, meta, sites, manage, onClose, onMoveIn,
 }: {
   a: Applicant;
