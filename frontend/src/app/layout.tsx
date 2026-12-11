@@ -18,10 +18,7 @@ export const viewport: Viewport = {
 
 export default function RootLayout({ children }: { children: React.ReactNode }) {
   return (
-    // The app stamps <html> before React hydrates (data-device and friends, lib/prefs.tsx),
-    // so its attributes differ from the server's on purpose. This covers <html>'s own
-    // attributes only: a mismatch anywhere below it is still reported.
-    <html lang="en" suppressHydrationWarning>
+    <html lang="en">
       <head>
         <link rel="preconnect" href="https://fonts.googleapis.com" />
         <link rel="preconnect" href="https://fonts.gstatic.com" crossOrigin="anonymous" />
