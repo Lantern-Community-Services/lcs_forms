@@ -34,7 +34,7 @@ import {
 } from "@/lib/formats";
 import { intakeApi, qk, rosterApi, useIntakeFields, useShelterIntake, useShelterIntakeSensitive } from "@/lib/queries";
 import { cn, errorMessage, formatDateInput, formatDateTime } from "@/lib/utils";
-import type { IntakeContact, IntakeField, IntakeMedication, IntakeSection, IntakeValue, Tenant, TenantDetail } from "@/lib/types";
+import type { ContactRow, IntakeContact, IntakeField, IntakeMedication, IntakeSection, IntakeValue, Tenant, TenantDetail } from "@/lib/types";
 
 /**
  * A shelter resident's profile (backend services/shelterIntake.ts): the paper
@@ -63,6 +63,8 @@ const same = (a: IntakeValue | undefined, b: IntakeValue | undefined) => JSON.st
 
 /** Medication rows with nothing typed in are dropped, the way the server keeps them. */
 const cleanMeds = (rows: IntakeMedication[]) => rows.filter((m) => m.name?.trim() || m.dose?.trim() || m.frequency?.trim());
+/** Contact rows (a "contacts" list) with nothing typed in, likewise. */
+const cleanContacts = (rows: ContactRow[]) => rows.filter((c) => c.name?.trim() || c.relationship?.trim() || c.phone?.trim() || c.email?.trim());
 
 /** A mistake in the shape of an answer (a phone number one digit short, an email with no @), or null. */
 export function formatProblem(f: IntakeField, v: IntakeValue | undefined): string | null {
@@ -84,6 +86,15 @@ export function formatProblem(f: IntakeField, v: IntakeValue | undefined): strin
       if (!v || typeof v !== "object" || Array.isArray(v)) return null;
       const p = phoneProblem((v as IntakeContact).phone);
       return p ? `Their phone: ${p.charAt(0).toLowerCase()}${p.slice(1)}` : null;
+    }
+    case "contacts": {
+      const rows = Array.isArray(v) ? cleanContacts(v as ContactRow[]) : [];
+      if (rows.some((c) => !c.name?.trim())) return "Each contact needs a name.";
+      for (const c of rows) {
+        const p = c.phone?.trim() ? phoneProblem(c.phone) : c.email?.trim() ? emailProblem(c.email) : null;
+        if (p) return `${c.name.trim()}: ${p.charAt(0).toLowerCase()}${p.slice(1)}`;
+      }
+      return null;
     }
     default:
       return null;
@@ -132,6 +143,16 @@ export function intakeOut(f: IntakeField, v: IntakeValue | undefined): IntakeVal
   if (f.none && v === f.none) return v as string;
   if (f.type === "medications" && Array.isArray(v)) {
     const rows = cleanMeds(v as IntakeMedication[]).map((m) => ({ name: m.name.trim(), dose: m.dose?.trim() || undefined, frequency: m.frequency?.trim() || undefined }));
+    return rows.length ? rows : null;
+  }
+  if (f.type === "contacts" && Array.isArray(v)) {
+    const rows = cleanContacts(v as ContactRow[]).map((c) => {
+      const row: ContactRow = { name: c.name.trim() };
+      if (c.relationship?.trim()) row.relationship = c.relationship.trim();
+      if (c.phone?.trim()) row.phone = c.phone.trim();
+      if (c.email?.trim()) row.email = tidyEmail(c.email);
+      return row;
+    });
     return rows.length ? rows : null;
   }
   if (f.type === "contact" && v && typeof v === "object" && !Array.isArray(v)) {
@@ -183,7 +204,7 @@ const inputCls = "min-h-[44px] md:min-h-9";
 
 /** Widths in twelfths on a wide screen; the whole row on a phone. */
 const SPAN: Record<number, string> = { 3: "sm:col-span-3", 4: "sm:col-span-4", 6: "sm:col-span-6", 8: "sm:col-span-8", 12: "sm:col-span-12" };
-const WHOLE_ROW = new Set(["contact", "medications", "textarea", "describe", "multi"]);
+const WHOLE_ROW = new Set(["contact", "contacts", "medications", "textarea", "describe", "multi"]);
 const spanOf = (f: IntakeField) => (WHOLE_ROW.has(f.type) ? 12 : f.span ?? 6);
 
 export function SensitiveTag() {
@@ -600,6 +621,10 @@ function IntakeInput({ field, value, onChange, ssnOnFile, languages = [] }: {
     case "yesno":
       return <Segmented block options={field.options ?? ["Yes", "No"]} value={str || undefined} onChange={onChange} />;
     case "select": {
+      // A long list of names (the case lead): a dropdown, its value the id behind the name.
+      if (field.choices) {
+        return <Select value={str} onChange={(e) => text(e.target.value)} placeholder={field.placeholder ?? "Pick one"} options={field.choices} className={inputCls} />;
+      }
       const options = field.options ?? [];
       // A few short choices side by side (one tap on an iPad); longer ones as a grid of tiles.
       if (options.length <= 4 && options.every((o) => o.length <= 12)) return <Segmented block options={options} value={str || undefined} onChange={onChange} />;
@@ -640,6 +665,8 @@ function IntakeInput({ field, value, onChange, ssnOnFile, languages = [] }: {
         </>
       );
     }
+    case "contacts":
+      return <ContactRows value={Array.isArray(value) ? (value as ContactRow[]) : []} onChange={(rows) => onChange(rows)} />;
     case "medications": {
       const rows: IntakeMedication[] = Array.isArray(value) && value.length ? (value as IntakeMedication[]) : [{ name: "" }];
       const update = (i: number, patch: Partial<IntakeMedication>) => onChange(rows.map((r, j) => (j === i ? { ...r, ...patch } : r)));
@@ -680,6 +707,58 @@ function IntakeInput({ field, value, onChange, ssnOnFile, languages = [] }: {
         />
       );
   }
+}
+
+/** People to call (an application's emergency contacts): a row each, name, relationship, phone and email. */
+function ContactRows({ value, onChange }: { value: ContactRow[]; onChange: (rows: ContactRow[]) => void }) {
+  const rows = value.length ? value : [{ name: "" }];
+  const update = (i: number, patch: Partial<ContactRow>) => onChange(rows.map((r, j) => (j === i ? { ...r, ...patch } : r)));
+  return (
+    <div className="space-y-2">
+      <div className="hidden grid-cols-[3fr_2fr_2fr_3fr_2.25rem] gap-2 px-0.5 text-micro font-semibold text-muted sm:grid">
+        <span>Name</span>
+        <span>Relationship</span>
+        <span>Phone</span>
+        <span>Email</span>
+      </div>
+      {rows.map((c, i) => (
+        <div key={i} className="grid grid-cols-[1fr_1fr_auto] gap-2 rounded-input border border-hairline p-2 sm:grid-cols-[3fr_2fr_2fr_3fr_2.25rem] sm:border-0 sm:p-0">
+          <Input placeholder="Name" value={c.name} onChange={(e) => update(i, { name: e.target.value })} autoComplete="off" autoCapitalize="words" className={cn(inputCls, "col-span-2 sm:col-span-1")} aria-label="Contact's name" />
+          <Input placeholder="Relationship" value={c.relationship ?? ""} onChange={(e) => update(i, { relationship: e.target.value })} autoComplete="off" className={cn(inputCls, "order-3 sm:order-none")} aria-label="Relationship" />
+          <Input
+            placeholder="(212) 555-0100"
+            type="tel"
+            inputMode="tel"
+            value={c.phone ?? ""}
+            onChange={(e) => update(i, { phone: typePhone(e.target.value) })}
+            autoComplete="off"
+            className={cn(inputCls, "order-4 col-span-2 tabular sm:order-none sm:col-span-1")}
+            aria-label="Contact's phone"
+          />
+          <Input
+            placeholder="name@example.com"
+            type="email"
+            inputMode="email"
+            autoCapitalize="none"
+            spellCheck={false}
+            value={c.email ?? ""}
+            onChange={(e) => update(i, { email: typeEmail(e.target.value) })}
+            autoComplete="off"
+            className={cn(inputCls, "order-5 col-span-3 sm:order-none sm:col-span-1")}
+            aria-label="Contact's email"
+          />
+          <Button variant="ghost" size="icon" onClick={() => onChange(rows.filter((_, j) => j !== i))} aria-label="Remove this contact" className="order-2 justify-self-end sm:order-none">
+            <Trash2 className="h-4 w-4" />
+          </Button>
+        </div>
+      ))}
+      {rows.length < 10 && (
+        <Button variant="secondary" size="sm" onClick={() => onChange([...rows, { name: "" }])}>
+          <Plus className="h-3.5 w-3.5" /> Add a contact
+        </Button>
+      )}
+    </div>
+  );
 }
 
 /** A month and a year ("2024-03"), or the field's "not sure" box. */

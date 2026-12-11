@@ -6,14 +6,15 @@ import { Field } from "@/components/ui/label";
 import { Select } from "@/components/ui/select";
 import { HighAcuityToggle } from "@/components/roster/HighAcuity";
 import { ShelterAddResident } from "@/components/roster/ShelterAddResident";
+import { SupportiveAddResident } from "@/components/roster/SupportiveAddResident";
 import { useToast } from "@/components/ui/toast";
 import { useIsPhone } from "@/lib/useMediaQuery";
 import { rosterApi, useRosterMutation } from "@/lib/queries";
-import { useResidencyFor, useUnits } from "@/lib/residency";
+import { useResidencyFor } from "@/lib/residency";
 import { errorMessage, formatDateInput } from "@/lib/utils";
 import type { Site, SiteRef } from "@/lib/types";
 
-const blank = () => ({ unit: "", unitId: "", firstName: "", lastName: "", preferredName: "", moveInDate: formatDateInput(new Date()), highAcuity: false });
+const blank = () => ({ unit: "", firstName: "", lastName: "", preferredName: "", moveInDate: formatDateInput(new Date()), highAcuity: false });
 
 /**
  * Quick add. Four fields, one of them required, and "Save & add another" keeps
@@ -35,13 +36,10 @@ export function AddResident({ open, onOpenChange, sites }: {
   const [siteCode, setSiteCode] = useState(sites[0]?.code ?? "");
   const site = sites.find((s) => s.code === siteCode);
   const siteName = site?.name;
-  // Case management at a supportive site: being added isn't moving in. A unit
-  // is optional here (picking one moves them in); without one they're on the
-  // roster, not moved in, until Move in.
+  // Case management at a supportive site: units, move-ins and client information,
+  // so adding someone asks their client profile (SupportiveAddResident).
   const residencyFor = useResidencyFor();
   const unitsMode = residencyFor(site as Site | undefined);
-  const { data: unitData } = useUnits(siteCode || undefined, open && unitsMode);
-  const vacant = (unitData?.units ?? []).filter((u) => u.vacant && u.siteId === site?.id);
   const unitRef = useRef<HTMLInputElement>(null);
   const create = useRosterMutation((body: Record<string, unknown>) => rosterApi.create(body));
 
@@ -55,7 +53,7 @@ export function AddResident({ open, onOpenChange, sites }: {
     }
   }, [open]); // eslint-disable-line react-hooks/exhaustive-deps
 
-  const set = (k: Exclude<keyof ReturnType<typeof blank>, "highAcuity" | "unitId">) => (e: React.ChangeEvent<HTMLInputElement>) =>
+  const set = (k: Exclude<keyof ReturnType<typeof blank>, "highAcuity">) => (e: React.ChangeEvent<HTMLInputElement>) =>
     setForm((f) => ({ ...f, [k]: e.target.value }));
 
   async function save(another: boolean) {
@@ -71,14 +69,14 @@ export function AddResident({ open, onOpenChange, sites }: {
     try {
       const t = await create.mutateAsync({
         site: siteCode,
-        ...(unitsMode ? { unitId: form.unitId || null } : { unit: form.unit.trim() || null }),
+        unit: form.unit.trim() || null,
         firstName: form.firstName.trim(),
         lastName: form.lastName.trim(),
         preferredName: form.preferredName.trim() || null,
         moveInDate: form.moveInDate || null,
         highAcuity: form.highAcuity,
       });
-      toast(unitsMode && !form.unitId ? `Added ${t.displayName}. Move them in when they get a unit.` : `Added ${t.displayName}${t.unit ? ` to ${t.unit}` : ""}.`);
+      toast(`Added ${t.displayName}${t.unit ? ` to ${t.unit}` : ""}.`);
       if (another) {
         setAdded((n) => n + 1);
         setForm((f) => ({ ...blank(), moveInDate: f.moveInDate }));
@@ -94,6 +92,10 @@ export function AddResident({ open, onOpenChange, sites }: {
   // A shelter asks the whole intake, CARES number first (ShelterAddResident).
   if (site?.siteType === "shelter") {
     return <ShelterAddResident open={open} onOpenChange={onOpenChange} sites={sites} siteCode={siteCode} onSiteCode={setSiteCode} />;
+  }
+  // A supportive site with case management on asks their client profile too (SupportiveAddResident).
+  if (unitsMode) {
+    return <SupportiveAddResident open={open} onOpenChange={onOpenChange} sites={sites} siteCode={siteCode} onSiteCode={setSiteCode} />;
   }
 
   const title = `Add to ${siteName ?? "roster"}`;
@@ -115,31 +117,12 @@ export function AddResident({ open, onOpenChange, sites }: {
           />
         </Field>
       )}
-      {unitsMode ? (
-        <>
-          <Field label="Unit" className="col-span-1" hint="Leave empty if they haven't moved in yet.">
-            <Select
-              value={form.unitId}
-              onChange={(e) => setForm((f) => ({ ...f, unitId: e.target.value }))}
-              placeholder="Not moved in yet"
-              className="min-h-[44px]"
-              options={vacant.map((u) => ({ value: u.id, label: `${u.label}${u.unitType ? ` · ${u.unitType}` : ""}` }))}
-            />
-          </Field>
-          <Field label="Move-in date" className="col-span-1">
-            <Input type="date" value={form.moveInDate} onChange={set("moveInDate")} disabled={!form.unitId} className="min-h-[44px]" />
-          </Field>
-        </>
-      ) : (
-        <>
-          <Field label="Unit / bed" className="col-span-1">
-            <Input ref={unitRef} value={form.unit} onChange={set("unit")} placeholder="e.g. 3B" className="min-h-[44px]" autoFocus={!phone} />
-          </Field>
-          <Field label="Move-in date" className="col-span-1">
-            <Input type="date" value={form.moveInDate} onChange={set("moveInDate")} className="min-h-[44px]" />
-          </Field>
-        </>
-      )}
+      <Field label="Unit / bed" className="col-span-1">
+        <Input ref={unitRef} value={form.unit} onChange={set("unit")} placeholder="e.g. 3B" className="min-h-[44px]" autoFocus={!phone} />
+      </Field>
+      <Field label="Move-in date" className="col-span-1">
+        <Input type="date" value={form.moveInDate} onChange={set("moveInDate")} className="min-h-[44px]" />
+      </Field>
       <Field label="First name *" className="col-span-2 sm:col-span-1">
         <Input value={form.firstName} onChange={set("firstName")} autoComplete="off" className="min-h-[44px]" autoCapitalize="words" />
       </Field>

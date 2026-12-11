@@ -619,7 +619,9 @@ export type CalendarScope = "all" | "this" | "following";
 
 export type ClientFieldType =
   | "text" | "textarea" | "date" | "select" | "multi" | "year" | "phone" | "email"
-  | "ssn" | "staff" | "program" | "contacts";
+  | "ssn" | "staff" | "program" | "contacts"
+  /** Frontend only: a yes/no roster flag (High Acuity) in a supportive resident's Client profile. */
+  | "flag";
 
 export interface ClientField {
   key: string;
@@ -631,6 +633,8 @@ export interface ClientField {
   wide?: boolean;
   allSites?: boolean;
   column?: string;
+  /** Frontend only: one of the roster's own fields, placed in a supportive resident's Client profile (ClientInfo.tsx). */
+  roster?: boolean;
 }
 
 export interface ClientSection {
@@ -691,7 +695,9 @@ export type IntakeFieldType =
   | "medications"
   | "describe"
   | "cares"
-  | "flag";
+  | "flag"
+  /** Rows of { name, relationship, phone, email } (client information's emergency contacts: an application asks them). */
+  | "contacts";
 
 export interface IntakeField {
   key: string;
@@ -714,6 +720,14 @@ export interface IntakeField {
   roster?: boolean;
   /** Left out of the page while empty. */
   hideEmpty?: boolean;
+  /** An application's own field (lib/applicants.ts), not one of its client information answers. */
+  own?: boolean;
+  /** An application's program: the choices are the chosen site's programs. */
+  programs?: boolean;
+  /** Add resident's case lead: the choices are the site's staff (filled in on the screen as choices). */
+  staff?: boolean;
+  /** A select drawn as a dropdown of these, each saved as its value (a user id) and shown by its label. */
+  choices?: { value: string; label: string }[];
 }
 
 export interface IntakeFieldsMeta {
@@ -727,12 +741,14 @@ export interface IntakeSection {
   title: string;
   description?: string;
   sensitive: boolean;
+  /** An application's client information: only people with clients.view get it. */
+  restricted?: boolean;
   fields: IntakeField[];
 }
 
 export type IntakeContact = { name: string; relationship: string; phone: string; address?: string };
 export type IntakeMedication = { name: string; dose?: string; frequency?: string };
-export type IntakeValue = string | string[] | IntakeContact | IntakeMedication[];
+export type IntakeValue = string | string[] | IntakeContact | IntakeMedication[] | ContactRow[];
 
 export interface ShelterIntake {
   version: number;

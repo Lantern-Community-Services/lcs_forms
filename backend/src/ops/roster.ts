@@ -48,6 +48,13 @@ const applicantFields = {
   referralAgency: z.string().max(255).nullable().optional().describe("Who referred them: agency, worker or contact"),
   referralDate: z.string().nullable().optional().describe("YYYY-MM-DD"),
   eligibilityNotes: z.string().max(4000).nullable().optional(),
+  client: z
+    .record(z.unknown())
+    .nullable()
+    .optional()
+    .describe(
+      "The rest of the intake, by client information key (list_client_fields gives each one's choices): program fit — population, unitType, supportiveServicesFunder, projectBasedRentalAssistance, tenantBasedRentalAssistance, repeatReferral, nameSuffix; and, with clients.view only, emergencyContacts, demographics (sex, genderIdentity, pronouns, sexualOrientation, raceEthnicity, preferredLanguage and their Other boxes), veteran status and nameDataQuality/dobDataQuality. Only the keys sent change; null clears one. Copied to the resident's client information on accept."
+    ),
 };
 
 /** Attendance signatures are PNG data URLs: report whether one is there, not the image. */
@@ -151,7 +158,7 @@ export const rosterOps = [
   defineOp({
     name: "add_resident",
     description:
-      "Add a resident to a site's roster. At a shelter they need caresId, lastName and the whole intake (intake: { question key: answer }; the questions are GET /api/tenants/meta/intake-fields, the shelters' paper Intake Form).",
+      "Add a resident to a site's roster. At a shelter they need caresId, lastName and the whole intake (intake: { question key: answer }; the questions are GET /api/tenants/meta/intake-fields, the shelters' paper Intake Form). At a supportive site with case management on, client: { client information key: answer } fills in their client profile as they're added (date of birth, phone, program, caseLead as a user id, referral, demographics…; list_client_fields has the keys). Demographics, veteran status, emergency contacts and data quality need client information editing.",
     scope: "roster:write",
     as: "creator",
     http: { method: "POST", path: "/residents" },
@@ -159,6 +166,7 @@ export const rosterOps = [
       site: z.string().describe("Site code or id"),
       ...residentFields,
       intake: z.record(z.unknown()).optional().describe("Shelters only: the intake answers, keyed by question (services/shelterIntake.ts)"),
+      client: z.record(z.unknown()).optional().describe("Supportive sites with case management on: client information answers, keyed by client field"),
     },
     run: (ctx, a) => ctx.route(tenantsRouter, { method: "POST", path: "/", body: a }),
   }),
@@ -537,7 +545,7 @@ export const rosterOps = [
   defineOp({
     name: "list_applicants",
     description:
-      "People referred for a unit at supportive sites (PlanStreet's Applicants): name, date of birth, contact, program, referral (source, who referred them, date), eligibility notes, stage and how long they've been at it, the viewing date, why it closed, the resident they became, and every stage change. status: open (the default: still in the pipeline, or accepted and not moved in yet), closed (ineligible, rejected, declined, withdrawn, or moved in) or all. Each has the version update_applicant and accept_applicant need. Case management only.",
+      "People referred for a unit at supportive sites (PlanStreet's Applicants): name, date of birth, contact, program, referral (source, who referred them, date), eligibility notes, what they're waiting on (waitingOn, waitingDays), their case lead, the planned move-in day, tries at reaching them (contacts), who's applying with them (household), the document checklist (documents: each item received, missing or not needed; file names for people with clients.view), the intake's answers (client: program fit, and demographics, veteran status and emergency contacts for people with clients.view), stage and how long they've been at it, the viewing date, why it closed, the resident they became, and every stage change. status: open (the default: still in the pipeline, or accepted and not moved in yet), closed (ineligible, rejected, declined, withdrawn, or moved in) or all. Each has the version update_applicant and accept_applicant need. Case management only.",
     scope: "clients:read",
     as: "creator",
     http: { method: "GET", path: "/applicants" },
@@ -549,6 +557,18 @@ export const rosterOps = [
     },
     annotations: { readOnlyHint: true },
     run: (ctx, a) => ctx.route(applicantsRouter, { method: "GET", path: "/", query: { site: a.site, status: a.status, stage: a.stage, program: a.program } }),
+  }),
+
+  defineOp({
+    name: "vacancy_matches",
+    description:
+      "Who fits each vacant unit at supportive sites, by the unit type in their client information (a unit with a program only fits people for that program or with none yet; units with no unit type are left out). ready: people on the roster waiting to move in (accepted applicants, people added without a unit), longest waiting first, with an accepted applicant's planned move-in; move them in with move_in. applicants: open applicants, furthest along first; accept_applicant before moving them in. Case management only.",
+    scope: "clients:read",
+    as: "creator",
+    http: { method: "GET", path: "/applicants/matches" },
+    shape: { site },
+    annotations: { readOnlyHint: true },
+    run: (ctx, a) => ctx.route(applicantsRouter, { method: "GET", path: "/matches", query: { site: a.site } }),
   }),
 
   defineOp({
@@ -596,7 +616,7 @@ export const rosterOps = [
   defineOp({
     name: "accept_applicant",
     description:
-      "Accept an eligible applicant (eligible or viewing_scheduled): they go on the site's roster as a resident who isn't moved in yet, and their date of birth, contact, program and referral are copied into their client information. Returns the applicant, the new resident and which client information fields were filled. Moving in is then move_in with the resident's id.",
+      "Accept an eligible applicant (eligible or viewing_scheduled): they go on the site's roster as a resident who isn't moved in yet, and everything their application holds (date of birth, contact, program, referral, the intake answers in client, and their case lead while they still work at the site) is copied into their client information. moveInPlanned: the day they're due to move in, if known. Returns the applicant, the new resident and which client information fields were filled. Moving in is then move_in with the resident's id.",
     scope: "roster:write",
     as: "creator",
     http: { method: "POST", path: "/applicants/:id/accept" },
@@ -605,8 +625,85 @@ export const rosterOps = [
       version: z.number().int().describe("From list_applicants"),
       date: z.string().optional().describe("YYYY-MM-DD: when they were accepted (default today)"),
       note: z.string().max(2000).optional(),
+      moveInPlanned: z.string().optional().describe("YYYY-MM-DD: the day they're due to move in"),
     },
     run: (ctx, { id: aid, ...body }) => ctx.route(applicantsRouter, { method: "POST", path: `/${id(aid)}/accept`, body }),
+  }),
+
+  defineOp({
+    name: "mark_applicant_document",
+    description:
+      "Mark an item on an applicant's document checklist (list_applicants documents: id = Photo ID, ssn = Social Security card, income = Proof of income, approval = HRA approval letter, eligibility = Proof of disability or homelessness): have (seen, no copy kept), not_needed, or null back to missing. An item with a file attached on the site is received whatever its mark. Files themselves are added on the site. Until they move in. Pass the version from list_applicants.",
+    scope: "roster:write",
+    as: "creator",
+    http: { method: "POST", path: "/applicants/:id/document-status" },
+    shape: {
+      id: z.string().describe("The applicant's id"),
+      version: z.number().int().describe("From list_applicants"),
+      item: z.enum(["id", "ssn", "income", "approval", "eligibility"]),
+      mark: z.enum(["have", "not_needed"]).nullable(),
+    },
+    run: (ctx, a) => ctx.route(applicantsRouter, { method: "POST", path: `/${id(a.id)}/document-status`, body: { version: a.version, item: a.item, mark: a.mark } }),
+  }),
+
+  defineOp({
+    name: "set_applicant_household",
+    description:
+      "Who's applying with an applicant, at a household site (Admin → Sites marks one): the whole list, replacing what's there; [] for applying on their own. Each needs firstName and relation (Head of household's child | Head of household's spouse or partner | Head of household's other relation member | Other: non-relation member); lastName and dateOfBirth (YYYY-MM-DD) are optional. On accept_applicant each goes on the roster linked to the applicant as head of household, and move_in can bring them in together. Only before they're accepted. Pass the version from list_applicants.",
+    scope: "roster:write",
+    as: "creator",
+    http: { method: "PUT", path: "/applicants/:id/household" },
+    shape: {
+      id: z.string().describe("The applicant's id"),
+      version: z.number().int().describe("From list_applicants"),
+      members: z
+        .array(z.object({ firstName: z.string().max(80), lastName: z.string().max(80).nullable().optional(), dateOfBirth: z.string().max(10).nullable().optional(), relation: z.string().max(80) }))
+        .max(12),
+    },
+    run: (ctx, a) => ctx.route(applicantsRouter, { method: "PUT", path: `/${id(a.id)}/household`, body: { version: a.version, members: a.members } }),
+  }),
+
+  defineOp({
+    name: "track_applicant",
+    description:
+      "Track an open applicant (in the pipeline, or accepted and not moved in) without moving their stage. waitingOn: what's holding them up — contact (trying to reach them), documents, funder (funder approval) — or null when nothing. caseLead: the user id of the staff member working them (someone approved for their site; null removes it); it becomes the resident's case lead on accept. moveInPlanned: accepted only, YYYY-MM-DD the day they're due to move in, or null. Pass the version from list_applicants. Each change is kept on their history.",
+    scope: "roster:write",
+    as: "creator",
+    http: { method: "POST", path: "/applicants/:id/track" },
+    shape: {
+      id: z.string().describe("The applicant's id"),
+      version: z.number().int().describe("From list_applicants"),
+      waitingOn: z.enum(["contact", "documents", "funder"]).nullable().optional(),
+      note: z.string().max(2000).optional().describe("With waitingOn: why, for their history"),
+      caseLead: z.string().nullable().optional().describe("User id (list_people), or null"),
+      moveInPlanned: z.string().nullable().optional().describe("YYYY-MM-DD, or null"),
+    },
+    run: async (ctx, { id: aid, version, waitingOn, note, caseLead, moveInPlanned }) => {
+      let current: { version: number } | null = null;
+      const v = () => current?.version ?? version;
+      if (waitingOn !== undefined) current = await ctx.route(applicantsRouter, { method: "POST", path: `/${id(aid)}/waiting`, body: { version: v(), waitingOn, note } });
+      if (caseLead !== undefined) current = await ctx.route(applicantsRouter, { method: "POST", path: `/${id(aid)}/case-lead`, body: { version: v(), caseLead } });
+      if (moveInPlanned !== undefined) current = await ctx.route(applicantsRouter, { method: "POST", path: `/${id(aid)}/move-in-plan`, body: { version: v(), date: moveInPlanned } });
+      return current ?? { error: "Nothing to change: pass waitingOn, caseLead or moveInPlanned." };
+    },
+  }),
+
+  defineOp({
+    name: "log_applicant_contact",
+    description:
+      "Log one try at reaching an open applicant — the record behind closing them as Rejected: No contact. method: Phone call | Text | Email | In person | Through the referral source. result: Reached them | No answer | Left a message | Wrong or disconnected number | No reply yet. stopWaiting: true when they were reached and were waiting on contact. Tries show newest first in list_applicants (contacts).",
+    scope: "roster:write",
+    as: "creator",
+    http: { method: "POST", path: "/applicants/:id/contacts" },
+    shape: {
+      id: z.string().describe("The applicant's id"),
+      date: z.string().optional().describe("YYYY-MM-DD (default today)"),
+      method: z.enum(["Phone call", "Text", "Email", "In person", "Through the referral source"]),
+      result: z.enum(["Reached them", "No answer", "Left a message", "Wrong or disconnected number", "No reply yet"]),
+      note: z.string().max(2000).optional(),
+      stopWaiting: z.boolean().optional(),
+    },
+    run: (ctx, { id: aid, ...body }) => ctx.route(applicantsRouter, { method: "POST", path: `/${id(aid)}/contacts`, body }),
   }),
 ];
 

@@ -7,11 +7,13 @@ import { asyncHandler, badRequest, forbidden, HttpError, notFound } from "../htt
 import { canAccessSite, requireAuth, requirePermission } from "../auth/middleware.js";
 import { resolveSite, sitesInScope } from "../services/siteScope.js";
 import { loadRoster } from "../services/rosterQuery.js";
+import { filterRoster, parseSearchParam } from "../services/rosterFilter.js";
 import { residentPrograms } from "../services/residentProgram.js";
 import { exportFilename, scopeLabel, toCsv, toPdf, toXlsx, type ExportContext } from "../services/rosterExport.js";
 import { actorOf, audit, auditView, diff } from "../services/audit.js";
 import { attentionHours, clientInfoEnabled } from "../services/settings.js";
-import { clientFieldsView, formatSsn } from "../services/clientFields.js";
+import { clientFieldsView, formatSsn, programs } from "../services/clientFields.js";
+import { checkNewClient, residentForm } from "../services/residentForm.js";
 import { caseLeadChoices, fieldWords, PROFILE_AUDIT_ACTIONS, profileView, saveProfile } from "../services/clientProfile.js";
 import {
   assertCaresFree,
@@ -135,7 +137,7 @@ tenantsRouter.get(
 // ── Export ───────────────────────────────────────────────────────────────
 
 /**
- * GET /api/tenants/export?format=csv|xlsx|pdf&site=…&status=…&q=…[&inline=1]
+ * GET /api/tenants/export?format=csv|xlsx|pdf&site=…&status=…&q=…[&search=…][&inline=1]
  *
  * Same selection, tab and search as the roster screen, so the file matches what
  * was on it. `inline=1` serves the PDF for the browser to display/print rather
@@ -153,7 +155,13 @@ tenantsRouter.get(
   asyncHandler(async (req, res) => {
     const format = String(req.query.format ?? "csv") as keyof typeof EXPORT_TYPES;
     if (!(format in EXPORT_TYPES)) throw badRequest("format must be csv, xlsx or pdf.");
-    const { sites, status, q, items } = await loadRoster(req, req.query);
+    // The screen's search as it read it (services/rosterFilter.ts): applied here instead of
+    // matching q as text, which a phrase like "high acuity" never would. q is still what was typed.
+    const search = parseSearchParam(req.query.search);
+    const loaded = await loadRoster(req, search ? { ...req.query, q: undefined } : req.query);
+    const { sites, status } = loaded;
+    const q = search ? String(req.query.q ?? "").trim() : loaded.q;
+    const items = search ? await filterRoster(loaded.items, search, sites) : loaded.items;
     const ctx: ExportContext = {
       sites,
       isAll: typeof req.query.site !== "string" || req.query.site.trim() === "",
@@ -269,6 +277,29 @@ tenantsRouter.get(
   asyncHandler(async (req, res) => {
     await clientInfoGate(req, "clients.view");
     res.json(clientFieldsView());
+  })
+);
+
+/**
+ * Add resident at a supportive site with case management on: the client profile
+ * questions (services/residentForm.ts), the site's programs and who can be case
+ * lead. Elsewhere { enabled: false }: the quick add.
+ */
+tenantsRouter.get(
+  "/meta/resident-form",
+  requirePermission("roster.edit"),
+  asyncHandler(async (req, res) => {
+    const site = await resolveSite(req, typeof req.query.site === "string" ? req.query.site : "");
+    if (!site) throw notFound("Site not found.");
+    if (!(await residencyOnFor(site)) || !(await clientInfoEnabled())) return res.json({ enabled: false });
+    const canEditClient = req.user!.permissions.includes("clients.edit");
+    res.json({
+      enabled: true,
+      canEditClient,
+      form: residentForm(canEditClient),
+      programs: programs().filter((p) => p.site === site.code).map((p) => p.value),
+      staff: await caseLeadChoices(site.id),
+    });
   })
 );
 
@@ -534,12 +565,25 @@ tenantsRouter.post(
         unitId: z.string().max(64).nullable().optional(),
         /** Shelters: the whole intake, { question key: answer } (services/shelterIntake.ts). */
         intake: z.record(z.unknown()).optional(),
+        /** Supportive sites with case management on: their client profile, { client information key: answer } (services/residentForm.ts). */
+        client: z.record(z.unknown()).optional(),
       })
       .parse(req.body);
     const site = await resolveSite(req, body.site);
     if (!site) throw badRequest("Choose a site.");
     if (isOffice(site)) throw badRequest(`${site.name} is an office: it has no roster.`);
-    const { site: _s, unitId, intake: intakeRaw, ...data } = body;
+    const { site: _s, unitId, intake: intakeRaw, client: clientRaw, ...data } = body;
+    // Their client profile, checked before anything is saved: every problem comes back at once.
+    let client: Record<string, unknown> | null = null;
+    if (clientRaw && Object.keys(clientRaw).length) {
+      if (!(await residencyOnFor(site)) || !(await clientInfoEnabled())) {
+        throw badRequest("Client information is filled in when adding someone at a supportive site, with case management on.");
+      }
+      const checked = await checkNewClient(clientRaw, site.id, req.user!.permissions.includes("clients.edit"));
+      const keys = Object.keys(checked.errors);
+      if (keys.length) throw new HttpError(400, keys.length === 1 ? checked.errors[keys[0]] : `${keys.length} questions need an answer or a fix.`, { errors: checked.errors });
+      if (Object.keys(checked.values).length) client = checked.values;
+    }
     // A shelter adds someone with their CARES number and the whole intake; anywhere
     // else a CARES number is optional. Every problem comes back at once (details.errors).
     data.caresId = parseCaresId(data.caresId);
@@ -585,6 +629,16 @@ tenantsRouter.post(
       if (intake) await tx.tenantProfile.create({ data: { tenantId: created.id, ...newIntakeRow(intake, req.user!.userId) } });
       return created;
     });
+    let profile: Awaited<ReturnType<typeof saveProfile>> = null;
+    if (client) {
+      try {
+        profile = await saveProfile({ tenant: t, before: null, version: 0, changes: client, userId: req.user!.userId });
+      } catch (err) {
+        // Checked above, so this is rare: don't leave a resident without the profile they were added with.
+        await prisma.tenant.delete({ where: { id: t.id } });
+        throw err;
+      }
+    }
     if (units && unitId) {
       try {
         await moveIn(
@@ -608,9 +662,19 @@ tenantsRouter.post(
       action: "tenant.created",
       tenantId: t.id,
       siteId: site.id,
-      summary: `Added ${displayName(t)}${t.caresId ? ` (CARES # ${t.caresId})` : ""}${t.unit ? ` to unit ${t.unit}` : ""}${t.bed ? `, bed ${t.bed}` : ""} at ${site.name}${t.highAcuity ? " (High Acuity)" : ""}${intake ? ", with their intake" : ""}`,
+      summary: `Added ${displayName(t)}${t.caresId ? ` (CARES # ${t.caresId})` : ""}${t.unit ? ` to unit ${t.unit}` : ""}${t.bed ? `, bed ${t.bed}` : ""} at ${site.name}${t.highAcuity ? " (High Acuity)" : ""}${intake ? ", with their intake" : ""}${profile ? ", with their client information" : ""}`,
       webhook: { event: "tenant.created", data: publicTenant(t) },
     });
+    if (profile?.changed.length) {
+      await audit({
+        actor: actorOf(req),
+        action: "tenant.profile_updated",
+        tenantId: t.id,
+        siteId: site.id,
+        summary: `Filled in client information for ${displayName(t)} as they were added (${fieldWords(profile.changed)})`,
+        changes: profile.diff,
+      });
+    }
     res.status(201).json(serializeTenant(t, await attentionHours()));
   })
 );
