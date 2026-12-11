@@ -11,7 +11,7 @@ import { EmptyState, LoadingState } from "./components/ui/misc";
 import { currentDeviceKind, useDeviceKind } from "./lib/device";
 import { lazyScreen } from "./lib/lazyScreen";
 import { useCaseManagementNav } from "./lib/caseload";
-import { useResidencyFor, useUnits } from "./lib/residency";
+import { useResidencyFor } from "./lib/residency";
 import { useSiteSelection } from "./lib/site";
 import { TourProvider } from "./lib/tour/TourProvider";
 
@@ -181,13 +181,14 @@ function ReviewOrRoster() {
 }
 
 /**
- * The Roster: one sidebar entry, four tabs. Residents and Reports each hold
- * several screens, shown as a second row of views under the tabs:
- * - Residents: On roster, Vacant (units) and Removed. Open applicants are listed
- *   with the residents, and the Add button adds either. Units (for managers, from
- *   Vacant's "Edit units") and the old Checklist link sit here too.
- * - Reports: Overview, Move-ins & outs, Applicants (the pipeline, closed ones and
- *   their numbers) and Activity.
+ * The Roster: one sidebar entry, four tabs.
+ * - Residents: one list with a filter row of its own (On roster, Applicants, Can
+ *   be moved in, Vacant, Removed; RosterPage), and one Add button for a resident
+ *   or an applicant. Units (for managers, from Vacant's "Edit units") and the old
+ *   Checklist link sit here too.
+ * - Reports holds several screens, shown as a second row of views under the tabs:
+ *   Overview, Move-ins & outs, Applicants (the pipeline, closed ones and their
+ *   numbers) and Activity.
  * The move-in checklist lives on the Case Management board (and each resident's page).
  */
 const RESIDENTS_PATHS = ["/roster", "/roster/units", "/roster/checklist"];
@@ -200,20 +201,13 @@ function RosterSection() {
   const reviews = can("roster.archive");
   // Case management: units, applicants and move-ins & move-outs at supportive sites.
   const caseManagement = useCaseManagement();
-  const { pathname, search } = useLocation();
+  const { pathname } = useLocation();
   const onResidents = RESIDENTS_PATHS.includes(pathname);
   const onReports = REPORTS_PATHS.includes(pathname);
 
-  const { selected, param } = useSiteSelection();
+  const { selected } = useSiteSelection();
   const residencyFor = useResidencyFor();
   const unitsMode = selected.some((s) => residencyFor(s));
-  // The counts beside the views: the roster from the sites themselves, vacant units only while they show.
-  const { data: unitData } = useUnits(param, onResidents && unitsMode);
-  const onRoster = selected.reduce((n, s) => n + s.activeCount, 0);
-  const vacant = (unitData?.units ?? []).filter((u) => u.vacant && selected.some((s) => s.id === u.siteId)).length;
-  // Which roster view (RosterPage reads the same ?tab).
-  const tab = new URLSearchParams(search).get("tab");
-  const rosterView = pathname !== "/roster" ? null : tab === "archived" ? "archived" : tab === "vacant" && unitsMode ? "vacant" : "active";
   // Applicants' own page: roster managers move them along; client information sees them.
   const applicants = (caseManagement && unitsMode && (can("roster.edit") || can("clients.view"))) || pathname === "/roster/applicants";
 
@@ -221,16 +215,7 @@ function RosterSection() {
     <SectionTabsLayout
       title="Roster"
       tabs={[
-        {
-          to: "/roster",
-          label: "Residents",
-          active: onResidents,
-          views: [
-            { to: "/roster", label: "On roster", active: rosterView === "active", count: onRoster },
-            ...(unitsMode ? [{ to: "/roster?tab=vacant", label: "Vacant", active: rosterView === "vacant" || pathname === "/roster/units", count: vacant }] : []),
-            { to: "/roster?tab=archived", label: "Removed", active: rosterView === "archived" },
-          ],
-        },
+        { to: "/roster", label: "Residents", active: onResidents },
         ...(reviews ? [{ to: "/roster/review", label: "Review", count: reviewCount }] : []),
         { to: "/roster/attendance", label: "Attendance" },
         {

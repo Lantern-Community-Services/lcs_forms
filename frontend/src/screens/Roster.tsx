@@ -29,14 +29,14 @@ import { cn, formatDate, formatDay, relativeTime, tintFor, toggled } from "@/lib
 import type { Tenant } from "@/lib/types";
 
 /**
- * The Residents tab's views (the row under the Roster's tabs, App.tsx
- * RosterSection). "vacant": case management at supportive sites, where people
- * are assigned to units and a unit nobody lives in shows as vacant. There, On
- * roster also lists open applicants (after each site's residents), and Add adds
- * a resident or an applicant. Old links: ?tab=all is On roster, ?tab=attention
- * the Review tab (the same people, one at a time).
+ * The Residents tab's filter row (?tab=), one at a time: On roster ("active"),
+ * Removed ("archived"), and with case management at supportive sites, where
+ * people are assigned to units: Applicants (open, not accepted yet), Can be
+ * moved in ("ready": on the roster, not moved into a unit yet) and Vacant.
+ * Add adds a resident or an applicant there. Old links: ?tab=all is On roster,
+ * ?tab=attention the Review tab (the same people, one at a time).
  */
-type Tab = "active" | "vacant" | "archived";
+type Tab = "active" | "applicants" | "ready" | "vacant" | "archived";
 
 /** A line of the list: a resident, a unit nobody lives in, or someone referred for one. */
 type Row =
@@ -44,7 +44,37 @@ type Row =
   | { kind: "vacant"; key: string; siteId: string; siteName: string; u: UnitRow }
   | { kind: "applicant"; key: string; siteId: string; siteName: string; a: Applicant };
 
-type SiteGroup = { count: number; attention: number; applicants: number };
+type SiteGroup = { count: number; attention: number };
+
+/** What a site's heading counts, by filter. */
+const NOUNS: Record<Tab, [string, string]> = {
+  active: ["resident", "residents"],
+  applicants: ["applicant", "applicants"],
+  ready: ["to move in", "to move in"],
+  vacant: ["vacant", "vacant"],
+  archived: ["resident", "residents"],
+};
+
+/** The list's empty state, by filter. */
+const EMPTY: Record<Tab, string> = {
+  active: "Nobody on this roster",
+  applicants: "No open applicants",
+  ready: "Nobody waiting to move in",
+  vacant: "No vacant units",
+  archived: "Nobody removed yet",
+};
+
+/** The desktop table's third and fourth columns, by filter. */
+const COLUMNS: Record<Tab, [string, string]> = {
+  active: ["Last on a form", "Moved in"],
+  applicants: ["Referred", "At this stage"],
+  ready: ["Last on a form", "On the roster since"],
+  vacant: ["Unit type", "Vacant since"],
+  archived: ["Removed", "Reason"],
+};
+
+/** Longest at their stage first: they're the ones to chase. */
+const byWait = (a: Applicant, b: Applicant) => b.daysInStage - a.daysInStage || a.displayName.localeCompare(b.displayName);
 
 const unitCollator = new Intl.Collator("en", { numeric: true, sensitivity: "base" });
 
@@ -188,9 +218,21 @@ export function RosterPage() {
   // Case management at supportive sites: units, vacancies, move-ins.
   const residencyFor = useResidencyFor();
   const unitsMode = selected.some((s) => residencyFor(s));
-  const [tabParam] = useSearchParam("tab");
-  // Vacant is the plain roster where there are no units; anything else unknown (an old ?tab=all) too.
-  const tab: Tab = tabParam === "archived" ? "archived" : tabParam === "vacant" && unitsMode ? "vacant" : "active";
+  const [tabParam, setTab] = useSearchParam("tab");
+  // Applicants, at supportive sites (case management): roster managers add and move
+  // them along, people who see client information see them.
+  const applicantSites = selected.filter((s) => residencyFor(s));
+  const applicantsOn = applicantSites.length > 0 && (can("roster.edit") || can("clients.view"));
+  // A filter that doesn't apply here (Vacant where there are no units), or anything
+  // unknown (an old ?tab=all), is On roster.
+  const tab: Tab =
+    tabParam === "archived"
+      ? "archived"
+      : unitsMode && (tabParam === "vacant" || tabParam === "ready")
+        ? tabParam
+        : applicantsOn && tabParam === "applicants"
+          ? "applicants"
+          : "active";
   // Needs check-in was a view here; it's the Review tab now, for the people who can act on it.
   const toReview = tabParam === "attention" && can("roster.archive");
   const [q, setQ] = useState("");
@@ -220,18 +262,23 @@ export function RosterPage() {
     else setRemoving(t);
   }, []);
 
-  const { data, isLoading } = useTenants(param, tab === "archived" ? "archived" : "active", selected.length > 0 && tab !== "vacant");
-  const all = useMemo(() => data?.items ?? [], [data]);
-  // Units load with the roster where there are any: the vacant count is in the subtitle (and, same request, beside the Vacant view).
-  const { data: unitData, isLoading: unitsLoading } = useUnits(param, unitsMode && tab !== "archived");
+  // The roster itself always loads (it's the device's own copy): every filter's count comes from it.
+  const { data, isLoading: activeLoading } = useTenants(param, "active", selected.length > 0);
+  const { data: removedData, isLoading: removedLoading } = useTenants(param, "archived", selected.length > 0 && tab === "archived");
+  const active = useMemo(() => data?.items ?? [], [data]);
+  const removed = useMemo(() => removedData?.items ?? [], [removedData]);
+  // On the roster but not in a unit yet (accepted applicants, mostly): the ones who can be moved in.
+  // (unitsMode means case management is on, so a supportive site here keeps units.)
+  const waiting = useMemo(
+    () => (unitsMode ? active.filter((t) => t.movedIn === false && siteById.get(t.siteId)?.siteType === "supportive") : []),
+    [active, unitsMode, siteById]
+  );
+  // Units load with the roster where there are any: the vacant count is in the subtitle and on the Vacant filter.
+  const { data: unitData, isLoading: unitsLoading } = useUnits(param, unitsMode);
   const vacantUnits = useMemo(() => (unitData?.units ?? []).filter((u) => u.vacant && siteById.has(u.siteId)), [unitData, siteById]);
 
-  // Applicants, at supportive sites (case management): roster managers add and move
-  // them along, people who see client information see them. Accepted ones are
-  // already on the roster (not moved in yet), so the list skips them.
-  const applicantSites = selected.filter((s) => residencyFor(s));
-  const applicantsOn = applicantSites.length > 0 && (can("roster.edit") || can("clients.view"));
-  const { data: applicantData } = useApplicants(param, "open", applicantsOn);
+  // Accepted applicants are already on the roster (Can be moved in), so Applicants skips them.
+  const { data: applicantData, isLoading: applicantsLoading } = useApplicants(param, "open", applicantsOn);
   const { data: applicantMeta } = useApplicantsMeta(applicantsOn);
   const manageApplicants = applicantsOn && (applicantData?.can.manage ?? can("roster.edit"));
   const applicants = useMemo(
@@ -241,44 +288,53 @@ export function RosterPage() {
   const [addingApplicant, setAddingApplicant] = useState(false);
   const [applicantId, setApplicantId] = useState<string | null>(null);
   const openApplicant = applicantId ? applicantData?.items.find((a) => a.id === applicantId) ?? null : null;
-  const [applicantMovingIn, setApplicantMovingIn] = useState<{ siteId: string; resident: Tenant } | null>(null);
+  // Moving in someone already on the roster: an accepted applicant, or anyone under Can be moved in.
+  const [movingIn, setMovingIn] = useState<{ siteId: string; resident: Tenant } | null>(null);
+  const onMoveInResident = useCallback((t: Tenant) => setMovingIn({ siteId: t.siteId, resident: t }), []);
 
   const rows = useMemo<Row[]>(() => {
     const match = (vals: (string | null | undefined)[]) => !query || vals.some((v) => v?.toLowerCase().includes(query));
+    const siteName = (id: string, fallback?: string | null) => siteById.get(id)?.name ?? fallback ?? "";
     const people = (list: Tenant[]) =>
       list
         // An old name finds them too (formerNames, kept on each rename).
         // So does a shelter resident's CARES number, and their bed.
         .filter((t) => match([t.displayName, t.firstName, t.lastName, t.preferredName, t.unit, t.bed, t.caresId, multiSite ? t.site?.name : null, ...(t.formerNames ?? [])]))
-        .map((t): Row => ({ kind: "tenant", key: t.id, siteId: t.siteId, siteName: t.site?.name ?? siteById.get(t.siteId)?.name ?? "", t }));
-    if (tab === "archived" || (tab === "active" && !unitsMode)) return people(all);
+        .map((t): Row => ({ kind: "tenant", key: t.id, siteId: t.siteId, siteName: t.site?.name ?? siteName(t.siteId), t }));
+    if (tab === "archived") return people(removed);
+    if (tab === "active" && !unitsMode) return people(active);
+    if (tab === "applicants") {
+      return applicants
+        .filter((a) => match([a.displayName, a.firstName, a.lastName, a.preferredName, a.referralAgency, a.stageLabel, a.program, multiSite ? a.siteName : null]))
+        .sort((a, b) => unitCollator.compare(siteName(a.siteId, a.siteName), siteName(b.siteId, b.siteName)) || byWait(a, b))
+        .map((a): Row => ({ kind: "applicant", key: `applicant:${a.id}`, siteId: a.siteId, siteName: siteName(a.siteId, a.siteName), a }));
+    }
+    if (tab === "ready") {
+      // Longest on the roster without a unit first.
+      return people(waiting).sort((a, b) =>
+        unitCollator.compare(a.siteName, b.siteName) ||
+        (a.kind === "tenant" && b.kind === "tenant" ? a.t.createdAt.localeCompare(b.t.createdAt) || a.t.displayName.localeCompare(b.t.displayName) : 0)
+      );
+    }
     const list =
       tab === "vacant"
         ? vacantUnits
             .filter((u) => match([u.label, "vacant", u.unitType, multiSite ? siteById.get(u.siteId)?.name : null]))
-            .map((u): Row => ({ kind: "vacant", key: `unit:${u.id}`, siteId: u.siteId, siteName: siteById.get(u.siteId)?.name ?? "", u }))
-        : [
-            ...people(all),
-            ...applicants
-              .filter((a) => match([a.displayName, a.firstName, a.lastName, a.preferredName, a.referralAgency, "applicant", multiSite ? a.siteName : null]))
-              .map((a): Row => ({ kind: "applicant", key: `applicant:${a.id}`, siteId: a.siteId, siteName: siteById.get(a.siteId)?.name ?? a.siteName ?? "", a })),
-          ];
+            .map((u): Row => ({ kind: "vacant", key: `unit:${u.id}`, siteId: u.siteId, siteName: siteName(u.siteId), u }))
+        : people(active);
     // Where people live in units: by site, then unit (anyone without one last),
-    // a head of household before their household, then by name. Applicants
-    // (no unit yet) come after everyone at their site.
+    // a head of household before their household, then by name.
     const unitOf = (r: Row) => (r.kind === "vacant" ? r.u.label : r.kind === "tenant" ? r.t.unit : null);
     return list.sort(
       (a, b) =>
         unitCollator.compare(a.siteName, b.siteName) ||
-        Number(a.kind === "applicant") - Number(b.kind === "applicant") ||
-        (a.kind === "applicant" && b.kind === "applicant" ? a.a.displayName.localeCompare(b.a.displayName) : 0) ||
         Number(!unitOf(a)) - Number(!unitOf(b)) ||
         unitCollator.compare(unitOf(a) ?? "", unitOf(b) ?? "") ||
         (a.kind === "tenant" && b.kind === "tenant"
           ? Number(Boolean(a.t.householdHeadId)) - Number(Boolean(b.t.householdHeadId)) || a.t.displayName.localeCompare(b.t.displayName)
           : Number(a.kind === "tenant") - Number(b.kind === "tenant"))
     );
-  }, [all, tab, query, multiSite, vacantUnits, siteById, unitsMode, applicants]);
+  }, [active, removed, waiting, tab, query, multiSite, vacantUnits, siteById, unitsMode, applicants]);
 
   // Grouped by site whenever more than one is in view. The archived tab is
   // sorted by removal date across sites, so it stays one flat list.
@@ -286,9 +342,8 @@ export function RosterPage() {
   const groups = useMemo(() => {
     const m = new Map<string, SiteGroup>();
     for (const r of rows) {
-      const g = m.get(r.siteId) ?? { count: 0, attention: 0, applicants: 0 };
-      if (r.kind === "applicant") g.applicants++;
-      else g.count++;
+      const g = m.get(r.siteId) ?? { count: 0, attention: 0 };
+      g.count++;
       if (r.kind === "tenant" && r.t.needsAttention) g.attention++;
       m.set(r.siteId, g);
     }
@@ -325,14 +380,50 @@ export function RosterPage() {
   const canAdd = can("roster.edit") && selected.length > 0;
   // Adding, retiring and re-typing units: the people who keep the roster (or set up sites).
   const canEditUnits = unitsMode && (can("roster.archive") || can("sites.manage"));
-  // Exports and printouts are of exactly this: selection, view and search (Vacant exports the roster).
-  const exportView = { site: param, status: tab === "vacant" ? "active" : tab, q };
-  const vacantCount = vacantUnits.length;
-  const subtitle = selected.length
-    ? `${onRoster.toLocaleString()} on roster${unitsMode ? ` · ${vacantCount} vacant` : ""}${
-        applicants.length ? ` · ${applicants.length} ${applicants.length === 1 ? "applicant" : "applicants"}` : ""
-      }`
-    : undefined;
+  // Exports and printouts are of the selection and search: Removed exports removed people, every other filter the roster.
+  const exportView = { site: param, status: tab === "archived" ? ("archived" as const) : ("active" as const), q };
+  // The counts are on the filters themselves.
+  const subtitle = selected.length ? `${onRoster.toLocaleString()} on roster` : undefined;
+
+  // The filter row: one at a time. A count shows once it's known, and only when there's something.
+  const filters: { key: Tab; label: string; count?: number }[] = [
+    { key: "active", label: "On roster", count: onRoster },
+    ...(applicantsOn ? [{ key: "applicants" as const, label: "Applicants", count: applicantData ? applicants.length : undefined }] : []),
+    ...(unitsMode
+      ? [
+          { key: "ready" as const, label: "Can be moved in", count: data ? waiting.length : undefined },
+          { key: "vacant" as const, label: "Vacant", count: unitData ? vacantUnits.length : undefined },
+        ]
+      : []),
+    { key: "archived", label: "Removed" },
+  ];
+  const filterRow = (
+    <div role="radiogroup" aria-label="Show" className="flex flex-wrap gap-1.5">
+      {filters.map((f) => {
+        const on = tab === f.key;
+        return (
+          <button
+            key={f.key}
+            type="button"
+            role="radio"
+            aria-checked={on}
+            data-tour={`roster-filter-${f.key}`}
+            onClick={() => {
+              setTab(f.key === "active" ? null : f.key);
+              closeOpenSwipeRows();
+            }}
+            className={cn(
+              "inline-flex min-h-[38px] shrink-0 items-center gap-1.5 whitespace-nowrap rounded-pill border px-3.5 text-label font-semibold transition-colors md:min-h-[34px] touch:min-h-11",
+              on ? "border-navy bg-navsel text-accent dark:text-white" : "border-hairline text-muted hover:bg-rowhover hover:text-ink"
+            )}
+          >
+            {f.label}
+            {f.count !== undefined && f.count > 0 && <span className={cn("text-micro tabular", on ? "opacity-75" : "text-muted")}>{f.count.toLocaleString()}</span>}
+          </button>
+        );
+      })}
+    </div>
+  );
 
   // One Add: a resident, or (where applicants are kept) a choice of resident or applicant.
   const addLabel = (phone: boolean) => (
@@ -379,15 +470,16 @@ export function RosterPage() {
     );
   };
 
-  // The views themselves are the row under the Roster's tabs (App.tsx RosterSection).
+  // Search, then the filter row; Edit units on Vacant (the Units screen, not a tab of its own).
   const controls = (
-    <div className="flex flex-col gap-2.5 md:flex-row md:items-center md:gap-3">
+    <div className="flex flex-col gap-2.5 md:flex-row md:flex-wrap md:items-center md:gap-3">
       <SearchInput
         value={q}
         onChange={(e) => setQ(e.target.value)}
-        placeholder={tab === "vacant" ? "Search unit or type" : "Search name or unit"}
-        wrapperClassName="min-w-0 md:max-w-[480px] md:flex-1"
+        placeholder={tab === "vacant" ? "Search unit or type" : tab === "applicants" ? "Search name or who referred them" : "Search name or unit"}
+        wrapperClassName="min-w-0 md:w-[320px] md:shrink-0"
       />
+      {filterRow}
       {tab === "vacant" && canEditUnits && (
         <Link to="/roster/units" className={cn(buttonVariants({ variant: "secondary" }), "min-h-[44px] md:ml-auto md:min-h-0")}>
           <Building2 className="h-4 w-4" /> Edit units
@@ -434,21 +526,32 @@ export function RosterPage() {
           <div className="mb-4">{controls}</div>
         </div>
 
-        {sitesLoading || (tab === "vacant" ? unitsLoading : isLoading) ? (
+        {sitesLoading ||
+        (tab === "vacant" ? unitsLoading : tab === "archived" ? removedLoading : tab === "applicants" ? applicantsLoading : activeLoading) ? (
           <RosterSkeleton />
         ) : selected.length === 0 ? (
           <EmptyState title="No sites assigned" hint="You aren't assigned to any sites yet, so there's no roster to show. Ask an administrator to add you to one." icon={<Users className="h-8 w-8" />} />
         ) : rows.length === 0 ? (
           <EmptyState
-            title={query ? "Nobody matches" : tab === "archived" ? "Nobody removed yet" : tab === "vacant" ? "No vacant units" : "Nobody on this roster"}
-            hint={query ? "Try a unit number or part of a name." : tab === "active" && canAdd ? "Tap Add to put the first person on." : undefined}
+            title={query ? "Nobody matches" : EMPTY[tab]}
+            hint={
+              query
+                ? "Try a unit number or part of a name."
+                : tab === "active" && canAdd
+                  ? "Tap Add to put the first person on."
+                  : tab === "ready"
+                    ? "Accepted applicants show here until they're moved into a unit."
+                    : tab === "applicants" && manageApplicants
+                      ? "Add someone with Add, then Applicant, when a referral comes in."
+                      : undefined
+            }
           />
         ) : (
           <>
           {grouped && (
             <div className="mb-2 flex items-center justify-between px-4 md:px-0">
               <span className="text-micro text-muted">
-                {groups.size} sites{query ? " · showing matches in every site" : ""}
+                {groups.size} {groups.size === 1 ? "site" : "sites"}{query ? " · showing matches in every site" : ""}
               </span>
               <button
                 type="button"
@@ -472,8 +575,8 @@ export function RosterPage() {
             <div className="hidden grid-cols-[88px_minmax(0,1.6fr)_minmax(0,1fr)_minmax(0,1fr)_120px_32px] gap-3 border-b border-hairline px-4 py-2.5 text-caption font-semibold text-muted lg:grid">
               <span>Unit</span>
               <span>Name</span>
-              <span>{tab === "archived" ? "Removed" : tab === "vacant" ? "Unit type" : "Last on a form"}</span>
-              <span>{tab === "archived" ? "Reason" : tab === "vacant" ? "Vacant since" : "Moved in"}</span>
+              <span>{COLUMNS[tab][0]}</span>
+              <span>{COLUMNS[tab][1]}</span>
               <span>Status</span>
               <span />
             </div>
@@ -494,6 +597,7 @@ export function RosterPage() {
                   onRestore={onRestore}
                   onKeep={can("roster.edit") ? onKeep : undefined}
                   onMoveIn={can("roster.edit") ? setMoveInto : undefined}
+                  onMoveInResident={can("roster.edit") ? onMoveInResident : undefined}
                   onOpenApplicant={setApplicantId}
                 />
               ))}
@@ -518,12 +622,12 @@ export function RosterPage() {
           onClose={() => setApplicantId(null)}
           onMoveIn={(resident) => {
             setApplicantId(null);
-            setApplicantMovingIn({ siteId: openApplicant.siteId, resident });
+            setMovingIn({ siteId: openApplicant.siteId, resident });
           }}
         />
       )}
-      {applicantMovingIn && siteById.get(applicantMovingIn.siteId) && (
-        <MoveInDialog open onOpenChange={(o) => !o && setApplicantMovingIn(null)} site={siteById.get(applicantMovingIn.siteId)!} tenant={applicantMovingIn.resident} />
+      {movingIn && siteById.get(movingIn.siteId) && (
+        <MoveInDialog open onOpenChange={(o) => !o && setMovingIn(null)} site={siteById.get(movingIn.siteId)!} tenant={movingIn.resident} />
       )}
       {moveInto && siteById.get(moveInto.siteId) && (
         <MoveInDialog open onOpenChange={(o) => !o && setMoveInto(null)} site={siteById.get(moveInto.siteId)!} unit={moveInto} />
@@ -557,7 +661,7 @@ const NO_SITES: Set<string> = new Set();
 
 /** One batch of the list. Re-renders only when its own rows, the folds or the tab change. */
 const RosterChunk = memo(function RosterChunk({
-  entries, folded, groups, tab, multiSite, query, canRestore, canArchive, onToggleSite, onRemove, onRestore, onKeep, onMoveIn, onOpenApplicant,
+  entries, folded, groups, tab, multiSite, query, canRestore, canArchive, onToggleSite, onRemove, onRestore, onKeep, onMoveIn, onMoveInResident, onOpenApplicant,
 }: {
   entries: { r: Row; heading: boolean; index: number }[];
   folded: Set<string>;
@@ -575,6 +679,8 @@ const RosterChunk = memo(function RosterChunk({
   onKeep?: (t: Tenant) => void;
   /** Move someone into a vacant unit (roster editors). */
   onMoveIn?: (u: UnitRow) => void;
+  /** Move someone on the roster into a unit, from Can be moved in (roster editors). */
+  onMoveInResident?: (t: Tenant) => void;
   /** Open an applicant: their details, and moving them along. */
   onOpenApplicant: (id: string) => void;
 }) {
@@ -588,9 +694,8 @@ const RosterChunk = memo(function RosterChunk({
               name={r.siteName}
               folded={folded.has(r.siteId)}
               count={groups.get(r.siteId)?.count ?? 0}
-              applicants={groups.get(r.siteId)?.applicants ?? 0}
               attention={tab === "active" && canArchive ? groups.get(r.siteId)?.attention ?? 0 : 0}
-              noun={tab === "vacant" ? "vacant" : (groups.get(r.siteId)?.count ?? 0) === 1 ? "resident" : "residents"}
+              noun={NOUNS[tab][(groups.get(r.siteId)?.count ?? 0) === 1 ? 0 : 1]}
               onToggle={onToggleSite}
             />
           )}
@@ -614,6 +719,7 @@ const RosterChunk = memo(function RosterChunk({
               onRemove={onRemove}
               onRestore={onRestore}
               onKeep={onKeep}
+              onMoveIn={tab === "ready" ? onMoveInResident : undefined}
             />
           )}
         </Fragment>
@@ -624,13 +730,12 @@ const RosterChunk = memo(function RosterChunk({
 
 /** A site's heading in a grouped roster. Memoised for the same reason as RosterRow. */
 const SiteHeading = memo(function SiteHeading({
-  siteId, name, folded, count, applicants, attention, noun, onToggle,
+  siteId, name, folded, count, attention, noun, onToggle,
 }: {
   siteId: string;
   name: string;
   folded: boolean;
   count: number;
-  applicants: number;
   attention: number;
   noun: string;
   onToggle: (siteId: string) => void;
@@ -648,10 +753,7 @@ const SiteHeading = memo(function SiteHeading({
         {attention > 0 && (
           <span className="shrink-0 rounded-pill bg-status-amberBg px-2 py-px text-micro font-bold text-status-amberText">{attention} to check</span>
         )}
-        <span className="shrink-0 text-caption tabular text-muted">
-          {count} {noun}
-          {applicants > 0 && ` · ${applicants} ${applicants === 1 ? "applicant" : "applicants"}`}
-        </span>
+        <span className="shrink-0 text-caption tabular text-muted">{count} {noun}</span>
       </button>
     </li>
   );
@@ -663,7 +765,7 @@ const SiteHeading = memo(function SiteHeading({
  * square of the list and took seconds at ~1,900 people.
  */
 const RosterRow = memo(function RosterRow({
-  t, tab, multiSite, formerly, enterDelay, canRestore, canArchive, onRemove, onRestore, onKeep,
+  t, tab, multiSite, formerly, enterDelay, canRestore, canArchive, onRemove, onRestore, onKeep, onMoveIn,
 }: {
   t: Tenant;
   tab: Tab;
@@ -676,6 +778,8 @@ const RosterRow = memo(function RosterRow({
   onRemove: (t: Tenant) => void;
   onRestore: (t: Tenant) => void;
   onKeep?: (t: Tenant) => void;
+  /** Can be moved in: a Move in button on the row (roster editors). */
+  onMoveIn?: (t: Tenant) => void;
 }) {
   const [offset, setOffset] = useState(0);
   // Someone who needs a check-in gets "Still here" on their row (phone and iPad list),
@@ -771,7 +875,7 @@ const RosterRow = memo(function RosterRow({
             <span className="flex flex-wrap items-center gap-x-1.5 gap-y-0.5 lg:flex-nowrap">
               <span className="max-w-full truncate text-body-lg font-semibold text-ink lg:text-body">{t.displayName}</span>
               {t.highAcuity && <HighAcuityFlag />}
-              {tab !== "archived" && t.movedIn === false && <span className="shrink-0 rounded-pill bg-status-amberBg px-1.5 py-px text-micro font-bold text-status-amberText">Not moved in</span>}
+              {tab !== "archived" && tab !== "ready" && t.movedIn === false && <span className="shrink-0 rounded-pill bg-status-amberBg px-1.5 py-px text-micro font-bold text-status-amberText">Not moved in</span>}
               {tab !== "archived" && t.awaySince && <span className="shrink-0 rounded-pill bg-subtle2 px-1.5 py-px text-micro font-bold text-ink" title={t.awayReason ?? undefined}>Away</span>}
               {t.needsAttention && canArchive && <span className="h-2 w-2 shrink-0 rounded-full bg-status-amberDot lg:hidden" aria-label="Needs check-in" />}
             </span>
@@ -802,12 +906,15 @@ const RosterRow = memo(function RosterRow({
           {tab === "archived" ? formatDate(t.archivedAt) : t.lastActivityAt ? relativeTime(t.lastActivityAt) : "—"}
         </span>
         <span className="hidden truncate text-label text-muted lg:block">
-          {tab === "archived" ? t.archiveReason : t.movedIn === false ? "—" : formatDay(t.moveInDate)}
+          {tab === "archived" ? t.archiveReason : tab === "ready" ? formatDate(t.createdAt) : t.movedIn === false ? "—" : formatDay(t.moveInDate)}
         </span>
-        <span className="hidden lg:flex lg:items-center">
-          <TenantStatusBadge status={t.status} needsAttention={t.needsAttention && canArchive} />
-        </span>
-        <span className="relative z-[1] flex shrink-0 items-center gap-1">
+        {/* Can be moved in: Move in takes the Status column too (they're all on the roster, not moved in). */}
+        {!onMoveIn && (
+          <span className="hidden lg:flex lg:items-center">
+            <TenantStatusBadge status={t.status} needsAttention={t.needsAttention && canArchive} />
+          </span>
+        )}
+        <span className={cn("relative z-[1] flex shrink-0 items-center gap-1", onMoveIn && "lg:col-span-2")}>
           {tab === "archived" ? (
             canRestore && (
               <Button size="sm" variant="ghost" onClick={() => onRestore(t)} className="min-h-[40px] lg:min-h-0">
@@ -818,7 +925,17 @@ const RosterRow = memo(function RosterRow({
             <>
               {/* Phone and iPad list: "Still here" when they need a check-in, else a plain way in.
                   Removing is a swipe, or the resident's page: not a trash can on every row. */}
-              {quickKeep ? (
+              {onMoveIn ? (
+                <Button
+                  size="sm"
+                  variant="secondary"
+                  onClick={() => { closeOpenSwipeRows(); onMoveIn(t); }}
+                  aria-label={`Move ${t.displayName} into a unit`}
+                  className="min-h-[40px] lg:min-h-0 touch:min-h-11"
+                >
+                  Move in
+                </Button>
+              ) : quickKeep ? (
                 <Button
                   size="sm"
                   variant="secondary"
@@ -910,18 +1027,15 @@ const ApplicantRow = memo(function ApplicantRow({ a, enterDelay, onOpen }: { a: 
           <Avatar name={a.displayName} color={tintFor(a.id)} size={34} className="hidden md:inline-flex lg:hidden" />
           <Avatar name={a.displayName} color={tintFor(a.id)} size={30} className="hidden lg:inline-flex" />
           <span className="min-w-0">
-            <span className="flex flex-wrap items-center gap-x-1.5 gap-y-0.5 lg:flex-nowrap">
-              <span className="max-w-full truncate text-body-lg font-semibold text-ink lg:text-body">{a.displayName}</span>
-              <span className="shrink-0 rounded-pill bg-navsel px-1.5 py-px text-micro font-bold text-accent dark:text-white">Applicant</span>
-            </span>
+            <span className="block truncate text-body-lg font-semibold text-ink lg:text-body">{a.displayName}</span>
             <span className={cn("block truncate text-caption lg:hidden", stale ? "font-semibold text-status-amberText" : "text-muted")}>
               {stage} · {days}
             </span>
             {a.program && <span className="hidden truncate text-micro text-muted lg:block">{a.program}</span>}
           </span>
         </span>
-        <span className="hidden truncate text-label text-muted lg:block">{a.referralDate ? `Referred ${fmtDay(a.referralDate)}` : "Referred"}</span>
-        <span className={cn("hidden truncate text-label lg:block", stale ? "font-semibold text-status-amberText" : "text-muted")}>{days} at this stage</span>
+        <span className="hidden truncate text-label text-muted lg:block">{a.referralDate ? fmtDay(a.referralDate) : "—"}</span>
+        <span className={cn("hidden truncate text-label lg:block", stale ? "font-semibold text-status-amberText" : "text-muted")}>{days}</span>
         <span className="hidden min-w-0 lg:flex lg:items-center">
           <span className="truncate rounded-pill bg-navsel px-2 py-0.5 text-micro font-bold text-accent dark:text-white" title={stage}>{stage}</span>
         </span>
