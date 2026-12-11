@@ -96,9 +96,7 @@ export function selectionLabel(codes: string[], sites: Site[]) {
 
 /**
  * Pick All, one site, or any combination. A popover on desktop, a popup
- * on a phone. "All my sites" is a toggle of its own: ticking it clears every
- * site's box, and ticking a site (from All, just that one) clears it — as the
- * code forms' SiteFilter does. Unticking the last site goes back to All.
+ * on a phone. Tapping a row toggles it (from All, it selects just that site).
  * Hidden entirely for someone assigned to a single site — there's nothing to pick.
  */
 export function SitePicker({
@@ -156,7 +154,8 @@ export function SitePicker({
 
   const all = codes.length === 0;
   const toggle = (code: string) => {
-    // From All, tapping a site means "just this one".
+    // From All, tapping a site means "just this one" — starting from every box
+    // ticked and unticking twenty is not what anybody wants.
     if (all) return onChange([code]);
     const next = codes.includes(code) ? codes.filter((c) => c !== code) : [...codes, code];
     onChange(next.length === 0 || next.length === list.length ? [] : next);
@@ -202,7 +201,8 @@ export function SitePicker({
       {shown.map((s) => (
         <Row
           key={s.code}
-          checked={!all && codes.includes(s.code)}
+          checked={all || codes.includes(s.code)}
+          dim={all}
           label={s.name}
           meta={counts ? `${s.activeCount}` : undefined}
           badge={counts ? s.attentionCount || undefined : undefined}
@@ -255,9 +255,10 @@ export function SitePicker({
 }
 
 function Row({
-  checked, label, meta, badge, strong, onClick,
+  checked, dim, label, meta, badge, strong, onClick,
 }: {
   checked: boolean;
+  dim?: boolean;
   label: string;
   meta?: string;
   badge?: number;
@@ -276,7 +277,7 @@ function Row({
         <span
           className={cn(
             "flex h-[18px] w-[18px] shrink-0 items-center justify-center rounded-[4px] border",
-            checked ? "border-navy bg-navy" : "border-strongline"
+            checked ? (dim ? "border-navy/50 bg-navy/50" : "border-navy bg-navy") : "border-strongline"
           )}
         >
           {checked && <Check className="h-3 w-3 text-white" strokeWidth={3} />}

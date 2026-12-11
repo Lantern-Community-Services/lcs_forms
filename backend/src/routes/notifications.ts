@@ -1,5 +1,4 @@
 import { Router } from "express";
-import type { Prisma } from "@prisma/client";
 import { z } from "zod";
 import { prisma } from "../prisma.js";
 import { asyncHandler, badRequest, notFound } from "../http.js";
@@ -130,27 +129,11 @@ notificationsRouter.post(
   })
 );
 
-/**
- * Taken off their list (Delete, Clear read). The row stays, without its text, until the usual
- * clean-up (services/notifications.ts KEEP_DAYS), because its email is still in someone's inbox:
- * that email's link has to keep opening the page, for them and for anyone they forwarded it to.
- * And on forms where being told about an entry is what lets someone open it (forms/entries.ts
- * notifiedEntryIds), clearing the notification mustn't take the entry away.
- */
-async function takeOffList(where: Prisma.NotificationWhereInput): Promise<number> {
-  const [, hidden] = await prisma.$transaction([
-    // Not emailed yet (waiting its turn, or for the daily summary): then it never is.
-    prisma.notification.updateMany({ where: { ...where, emailStatus: { in: ["pending", "digest"] } }, data: { emailStatus: "skipped", emailError: "Deleted before it was emailed." } }),
-    prisma.notification.updateMany({ where, data: { inApp: false, body: null, emailDetail: null } }),
-  ]);
-  return hidden.count;
-}
-
 /** Clear out the ones already read. */
 notificationsRouter.delete(
   "/read",
   asyncHandler(async (req, res) => {
-    const count = await takeOffList({ ...mine(req), readAt: { not: null } });
+    const { count } = await prisma.notification.deleteMany({ where: { ...mine(req), readAt: { not: null } } });
     res.json({ ok: true, count });
   })
 );
@@ -160,23 +143,17 @@ const sitePath = (link: string | null) => (link && /^\/(?![/\\])/.test(link) ? l
 
 /**
  * One notification, for /notifications/:id (an email's link), which marks it read and opens its page.
- * Theirs even after they took it off their list: the email outlives that.
- * An email that was forwarded brings someone else to this link. If they were told about the same
- * thing themselves, their own notification is the one opened (and marked read). Otherwise they get
- * only where it points (forwarded: true), never its title or text, and that page checks what they
- * may see as always.
+ * An email that was forwarded brings someone else to this link: they get only where it points
+ * (forwarded: true), never its title or text, and that page checks what they may see as always.
  */
 notificationsRouter.get(
   "/:id",
   asyncHandler(async (req, res) => {
-    const userId = req.user!.userId;
-    const n = await prisma.notification.findFirst({ where: { id: req.params.id, userId } });
+    const n = await prisma.notification.findFirst({ where: { id: req.params.id, userId: req.user!.userId } });
     if (n) return void res.json(shapeNotification(n));
     const other = await prisma.notification.findUnique({ where: { id: req.params.id }, select: { link: true } });
     const link = sitePath(other?.link ?? null);
     if (!link) throw notFound("That notification isn't yours, or it's been cleared.");
-    const own = await prisma.notification.findFirst({ where: { userId, link }, orderBy: { createdAt: "desc" } });
-    if (own) return void res.json(shapeNotification(own));
     res.json({ forwarded: true, link });
   })
 );
@@ -194,7 +171,7 @@ notificationsRouter.post(
 notificationsRouter.delete(
   "/:id",
   asyncHandler(async (req, res) => {
-    const count = await takeOffList({ id: req.params.id, ...mine(req) });
+    const { count } = await prisma.notification.deleteMany({ where: { id: req.params.id, userId: req.user!.userId } });
     if (!count) throw notFound();
     res.json({ ok: true });
   })
