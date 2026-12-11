@@ -48,6 +48,13 @@ const applicantFields = {
   referralAgency: z.string().max(255).nullable().optional().describe("Who referred them: agency, worker or contact"),
   referralDate: z.string().nullable().optional().describe("YYYY-MM-DD"),
   eligibilityNotes: z.string().max(4000).nullable().optional(),
+  client: z
+    .record(z.unknown())
+    .nullable()
+    .optional()
+    .describe(
+      "The rest of the intake, by client information key (list_client_fields gives each one's choices): program fit — population, unitType, supportiveServicesFunder, projectBasedRentalAssistance, tenantBasedRentalAssistance, repeatReferral, nameSuffix; and, with clients.view only, emergencyContacts, demographics (sex, genderIdentity, pronouns, sexualOrientation, raceEthnicity, preferredLanguage and their Other boxes), veteran status and nameDataQuality/dobDataQuality. Only the keys sent change; null clears one. Copied to the resident's client information on accept."
+    ),
 };
 
 /** Attendance signatures are PNG data URLs: report whether one is there, not the image. */
@@ -537,7 +544,7 @@ export const rosterOps = [
   defineOp({
     name: "list_applicants",
     description:
-      "People referred for a unit at supportive sites (PlanStreet's Applicants): name, date of birth, contact, program, referral (source, who referred them, date), eligibility notes, stage and how long they've been at it, the viewing date, why it closed, the resident they became, and every stage change. status: open (the default: still in the pipeline, or accepted and not moved in yet), closed (ineligible, rejected, declined, withdrawn, or moved in) or all. Each has the version update_applicant and accept_applicant need. Case management only.",
+      "People referred for a unit at supportive sites (PlanStreet's Applicants): name, date of birth, contact, program, referral (source, who referred them, date), eligibility notes, the intake's answers (client: program fit, and demographics, veteran status and emergency contacts for people with clients.view), stage and how long they've been at it, the viewing date, why it closed, the resident they became, and every stage change. status: open (the default: still in the pipeline, or accepted and not moved in yet), closed (ineligible, rejected, declined, withdrawn, or moved in) or all. Each has the version update_applicant and accept_applicant need. Case management only.",
     scope: "clients:read",
     as: "creator",
     http: { method: "GET", path: "/applicants" },
@@ -596,7 +603,7 @@ export const rosterOps = [
   defineOp({
     name: "accept_applicant",
     description:
-      "Accept an eligible applicant (eligible or viewing_scheduled): they go on the site's roster as a resident who isn't moved in yet, and their date of birth, contact, program and referral are copied into their client information. Returns the applicant, the new resident and which client information fields were filled. Moving in is then move_in with the resident's id.",
+      "Accept an eligible applicant (eligible or viewing_scheduled): they go on the site's roster as a resident who isn't moved in yet, and everything their application holds (date of birth, contact, program, referral, and the intake answers in client) is copied into their client information. Returns the applicant, the new resident and which client information fields were filled. Moving in is then move_in with the resident's id.",
     scope: "roster:write",
     as: "creator",
     http: { method: "POST", path: "/applicants/:id/accept" },

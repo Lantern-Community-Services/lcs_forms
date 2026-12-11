@@ -245,6 +245,10 @@ model Applicant {
   referralAgency   String?         @db.NVarChar(255)
   referralDate     DateTime?       @db.Date
   eligibilityNotes String?         @db.NVarChar(4000)
+  /// The rest of PlanStreet's intake (services/applicants.ts APPLICANT_FORM): program fit,
+  /// demographics, veteran status, emergency contacts and HMIS data quality, as JSON keyed
+  /// like client information (services/clientFields.ts), so Accept copies it over as it is.
+  client           String?         @db.NVarChar(Max)
   /// services/applicants.ts STAGES: referred | eligibility_review | eligible |
   /// viewing_scheduled | accepted | ineligible | rejected | declined | withdrawn.
   stage            String          @default("referred") @db.NVarChar(30)

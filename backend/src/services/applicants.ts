@@ -2,7 +2,7 @@ import type { Applicant, ApplicantStep, Prisma, Site } from "@prisma/client";
 import { prisma } from "../prisma.js";
 import { badRequest, HttpError } from "../http.js";
 import { audit, diff, type Actor } from "./audit.js";
-import { clientField, ClientFieldError, parseClientValue, programs } from "./clientFields.js";
+import { clientField, ClientFieldError, fieldApplies, parseClientValue, programs, type ClientField, type ClientValue, type ClientValues } from "./clientFields.js";
 import { ageOn, fieldWords, saveProfile } from "./clientProfile.js";
 import { displayName, type TenantDTO } from "./roster.js";
 import { moveDate } from "./residency.js";
@@ -72,8 +72,10 @@ const isOpen = (s: string): s is OpenStage => (OPEN_STAGES as readonly string[])
 const isClosed = (s: string): s is ClosedStage => (CLOSED_STAGES as readonly string[]).includes(s);
 export const isStage = (s: unknown): s is Stage => typeof s === "string" && (STAGES as readonly string[]).includes(s);
 
-export function applicantMeta() {
+export function applicantMeta(canSeeClient = false) {
   return {
+    form: applicantForm(canSeeClient),
+    canSeeClient,
     stages: STAGES.map((key) => ({ key, label: STAGE_LABELS[key], hint: STAGE_HINTS[key], group: isOpen(key) ? "open" : key === "accepted" ? "accepted" : "closed" })),
     closeReasons: CLOSE_REASONS,
     acceptFrom: ACCEPT_FROM,
@@ -82,9 +84,242 @@ export function applicantMeta() {
   };
 }
 
+// ── The intake ───────────────────────────────────────────────────────────
+
+/**
+ * Everything an application asks, laid out the way the shelter intake is
+ * (services/shelterIntake.ts IntakeSection, drawn by the same questions on the
+ * screen). Fields marked `own` are the applicant's own columns (names, date of
+ * birth, contact, program, referral); the rest are client information
+ * questions (services/clientFields.ts), kept in Applicant.client by the same
+ * keys so Accept copies them to the resident as they are.
+ *
+ * Program fit (population, unit type, funders, rental assistance) is for
+ * everyone who sees applicants: it's what matches someone to a unit. The rest
+ * (demographics, veteran status, emergency contacts, HMIS data quality) is
+ * client information: only people with clients.view see or change it, as on a
+ * resident's page. The SSN isn't asked here; it waits until they're accepted.
+ */
+type FormFieldType = "text" | "textarea" | "date" | "select" | "multi" | "yesno" | "phone" | "email" | "contacts";
+export interface ApplicantFormField {
+  key: string;
+  label: string;
+  type: FormFieldType;
+  options?: readonly string[];
+  exclusive?: readonly string[];
+  hint?: string;
+  placeholder?: string;
+  required?: boolean;
+  showIf?: { key: string; in: readonly string[] };
+  attach?: boolean;
+  span?: 3 | 4 | 6 | 8 | 12;
+  column?: "dateOfBirth";
+  /** The applicant's own column, not client information. */
+  own?: boolean;
+  /** The program list: the chosen site's programs, filled in on the screen. */
+  programs?: boolean;
+}
+export interface ApplicantFormSection {
+  key: string;
+  title: string;
+  description?: string;
+  /** Client information: only for clients.view. */
+  restricted: boolean;
+  /** The shelter intake's flag, always false here (the screens share one type). */
+  sensitive: false;
+  fields: ApplicantFormField[];
+}
+
+/** In a tick-all-that-apply question, answers that can't sit beside another ("Not Applicable", HUD's "Client doesn't know"…). */
+const ALONE = new Set(["Not Applicable", "Client doesn't know", "Client prefers not to answer", "Data not collected"]);
+
+/** A client information question as a form field. */
+function asked(key: string, extra: Partial<ApplicantFormField> = {}): ApplicantFormField {
+  const f = clientField(key)!;
+  const yesNo = f.type === "select" && f.options?.length === 2 && f.options[0] === "Yes" && f.options[1] === "No";
+  const type: FormFieldType = yesNo ? "yesno" : f.type === "year" ? "text" : (f.type as FormFieldType);
+  const alone = f.type === "multi" ? (f.options ?? []).filter((o) => ALONE.has(o)) : [];
+  return {
+    key: f.key,
+    label: f.label,
+    type,
+    ...(f.options ? { options: f.options } : {}),
+    ...(alone.length ? { exclusive: alone } : {}),
+    ...(f.hint ? { hint: f.hint } : {}),
+    ...(f.showIf ? { showIf: f.showIf, attach: true } : {}),
+    ...(f.type === "year" ? { placeholder: "YYYY", span: 3 as const } : {}),
+    ...(f.wide || f.type === "multi" || f.type === "contacts" ? { span: 12 as const } : {}),
+    ...extra,
+  };
+}
+
+const own = (key: string, label: string, type: FormFieldType, extra: Partial<ApplicantFormField> = {}): ApplicantFormField => ({ key, label, type, own: true, ...extra });
+
+const FORM: readonly ApplicantFormSection[] = [
+  {
+    key: "person",
+    title: "Person",
+    restricted: false,
+    sensitive: false,
+    fields: [
+      own("firstName", "First name", "text", { required: true, span: 4 }),
+      own("middleName", "Middle name", "text", { span: 4 }),
+      own("lastName", "Last name", "text", { span: 4 }),
+      own("preferredName", "Goes by", "text", { span: 4 }),
+      own("dateOfBirth", "Date of birth", "date", { column: "dateOfBirth", span: 4 }),
+      asked("nameSuffix", { span: 4 }),
+    ],
+  },
+  {
+    key: "contact",
+    title: "Contact",
+    restricted: false,
+    sensitive: false,
+    fields: [own("phone", "Mobile number", "phone"), own("email", "Email", "email")],
+  },
+  {
+    key: "referral",
+    title: "Referral",
+    restricted: false,
+    sensitive: false,
+    fields: [
+      own("program", "Program", "select", { programs: true, span: 12 }),
+      own("referralDate", "Referral date", "date", { span: 4 }),
+      own("referralSource", "Referral source", "select", { options: clientField("referralSource")?.options ?? [], span: 8 }),
+      own("referralAgency", "Referred by", "text", { hint: "The agency, worker or contact.", span: 12 }),
+      asked("repeatReferral"),
+      own("eligibilityNotes", "Eligibility notes", "textarea"),
+    ],
+  },
+  {
+    key: "fit",
+    title: "Program fit",
+    description: "What they're applying for: what matches them to a unit.",
+    restricted: false,
+    sensitive: false,
+    fields: [
+      asked("population", { span: 12 }),
+      asked("unitType", { span: 12 }),
+      asked("supportiveServicesFunder"),
+      asked("projectBasedRentalAssistance"),
+      asked("tenantBasedRentalAssistance", { span: 12 }),
+    ],
+  },
+  {
+    key: "emergency",
+    title: "Emergency contacts",
+    description: "Client information: only people who can see client information see this.",
+    restricted: true,
+    sensitive: false,
+    fields: [asked("emergencyContacts", { label: "Who to call" })],
+  },
+  {
+    key: "demographics",
+    title: "Demographics",
+    description: "As the person describes themselves; every question can be left blank. Client information: only people who can see client information see this.",
+    restricted: true,
+    sensitive: false,
+    fields: [
+      asked("sex", { span: 12 }),
+      asked("genderIdentity", { span: 12 }),
+      asked("genderIdentityOther"),
+      asked("pronouns", { span: 12 }),
+      asked("pronounsOther"),
+      asked("sexualOrientation", { span: 12 }),
+      asked("sexualOrientationOther"),
+      asked("raceEthnicity"),
+      asked("raceEthnicityDetail"),
+      asked("preferredLanguage", { span: 12 }),
+      asked("preferredLanguageOther"),
+    ],
+  },
+  {
+    key: "veteran",
+    title: "Veteran status",
+    description: "Client information: only people who can see client information see this.",
+    restricted: true,
+    sensitive: false,
+    fields: [
+      asked("veteranStatus", { span: 12 }),
+      asked("militaryEntryYear"),
+      asked("militarySeparationYear"),
+      asked("theatersOfOperation"),
+      asked("militaryBranch", { span: 12 }),
+      asked("dischargeStatus", { span: 12 }),
+    ],
+  },
+  {
+    key: "dataQuality",
+    title: "HMIS data quality",
+    description: "Are the name and date of birth above complete? Client information: only people who can see client information see this.",
+    restricted: true,
+    sensitive: false,
+    fields: [asked("nameDataQuality", { span: 12 }), asked("dobDataQuality", { span: 12 })],
+  },
+];
+
+/** The application's sections this person sees. */
+export function applicantForm(canSeeClient: boolean): ApplicantFormSection[] {
+  return FORM.filter((s) => canSeeClient || !s.restricted);
+}
+
+/** The client information keys an application holds, and the ones only clients.view sees. */
+const CLIENT_KEYS = new Set(FORM.flatMap((s) => s.fields.filter((f) => !f.own).map((f) => f.key)));
+const RESTRICTED_KEYS = new Set(FORM.filter((s) => s.restricted).flatMap((s) => s.fields.map((f) => f.key)));
+
+/** The intake answers on file. A row that won't parse reads as empty rather than breaking the page. */
+export function clientOf(a: Pick<Applicant, "client">): ClientValues {
+  if (!a.client) return {};
+  try {
+    const v = JSON.parse(a.client);
+    return v && typeof v === "object" && !Array.isArray(v) ? (v as ClientValues) : {};
+  } catch {
+    return {};
+  }
+}
+
+/** The answers this person may see: client information only with clients.view. */
+export function clientFor(values: ClientValues, canSeeClient: boolean): ClientValues {
+  return canSeeClient ? values : Object.fromEntries(Object.entries(values).filter(([k]) => !RESTRICTED_KEYS.has(k)));
+}
+
+/**
+ * Apply the intake answers sent to the ones on file: each key sent is set (null
+ * or "" clears it), the rest are kept, and answers that stop applying (an
+ * "Other" box once Other is unticked) go. Client information is changed only
+ * with clients.view. Returns the JSON to store and the labels of what changed.
+ */
+function nextClient(raw: unknown, before: ClientValues, canSeeClient: boolean): { json: string | null; changed: string[] } | null {
+  if (raw === undefined) return null;
+  if (raw !== null && (typeof raw !== "object" || Array.isArray(raw))) throw badRequest("client: expected the answers as { key: value }.");
+  const sent = (raw ?? {}) as Record<string, unknown>;
+  const next: ClientValues = { ...before };
+  for (const [key, value] of Object.entries(sent)) {
+    if (!CLIENT_KEYS.has(key)) throw badRequest(`"${key}" isn't asked of applicants.`);
+    if (RESTRICTED_KEYS.has(key) && !canSeeClient) throw new HttpError(403, "Only people who can see client information can change demographics, veteran status, emergency contacts or data quality.");
+    let parsed: ClientValue | null;
+    try {
+      parsed = parseClientValue(clientField(key)!, value);
+    } catch (e) {
+      if (e instanceof ClientFieldError) throw badRequest(e.message);
+      throw e;
+    }
+    if (parsed === null) delete next[key];
+    else next[key] = parsed;
+  }
+  for (const key of Object.keys(next)) {
+    const f = clientField(key);
+    if (!f || !CLIENT_KEYS.has(key) || !fieldApplies(f as ClientField, next)) delete next[key];
+  }
+  const changed = [...new Set([...Object.keys(before), ...Object.keys(next)])]
+    .filter((k) => JSON.stringify(before[k] ?? null) !== JSON.stringify(next[k] ?? null))
+    .map((k) => clientField(k)?.label ?? k);
+  return { json: Object.keys(next).length ? JSON.stringify(next) : null, changed };
+}
+
 // ── Details ──────────────────────────────────────────────────────────────
 
-type Ctx = { actor: Actor; userId: string | null; byName: string };
+type Ctx = { actor: Actor; userId: string | null; byName: string; canSeeClient?: boolean };
 type SiteRow = Pick<Site, "id" | "code" | "name">;
 type WithSteps = Applicant & { steps: ApplicantStep[] };
 
@@ -104,6 +339,8 @@ export interface ApplicantDetails {
   referralAgency?: unknown;
   referralDate?: unknown;
   eligibilityNotes?: unknown;
+  /** Intake answers by client information key (APPLICANT_FORM): only the keys sent change. */
+  client?: unknown;
 }
 
 const DETAIL_KEYS = [
@@ -209,6 +446,8 @@ export function applicantOut(a: WithSteps, extra: { siteName?: string; resident?
     referralAgency: a.referralAgency,
     referralDate: a.referralDate ? ymd(a.referralDate) : null,
     eligibilityNotes: a.eligibilityNotes,
+    /** Every intake answer: the routes leave out client information for people without clients.view (clientFor). */
+    client: clientOf(a),
     stage: a.stage,
     stageLabel: STAGE_LABELS[a.stage as Stage] ?? a.stage,
     stageDate: ymd(a.stageDate),
@@ -282,6 +521,8 @@ export async function listApplicants(sites: SiteRow[], filters: { stage?: Stage 
 
 export async function createApplicant(ctx: Ctx, site: SiteRow, input: ApplicantDetails) {
   const data = cleanDetails(input, site, false) as Prisma.ApplicantUncheckedCreateInput;
+  const answers = nextClient(input.client, {}, Boolean(ctx.canSeeClient));
+  if (answers) data.client = answers.json;
   // The referral's day is the day they were referred; without one, today.
   const on = data.referralDate instanceof Date ? data.referralDate : day(todayNY());
   const a = await prisma.applicant.create({
@@ -316,7 +557,13 @@ export async function updateApplicant(ctx: Ctx, a: Applicant & { site: SiteRow }
     // A program belongs to a building: one that isn't the new site's goes.
     if (data.program === undefined && a.program && !programAt(site, a.program)) data.program = null;
   }
-  const changes = diff(a as unknown as Record<string, unknown>, data as Record<string, unknown>, [...DETAIL_KEYS, "siteId"]);
+  const changes: Record<string, unknown> = diff(a as unknown as Record<string, unknown>, data as Record<string, unknown>, [...DETAIL_KEYS, "siteId"]);
+  // The intake answers: which changed, never what they say (client information stays off the audit log).
+  const answers = nextClient(input.client, clientOf(a), Boolean(ctx.canSeeClient));
+  if (answers?.changed.length) {
+    data.client = answers.json;
+    changes.intakeAnswers = answers.changed;
+  }
   if (!Object.keys(changes).length) return viewOf(a.id);
   const saved = await prisma.applicant.updateMany({ where: { id: a.id, version }, data: { ...data, updatedById: ctx.userId, version: { increment: 1 } } });
   if (!saved.count) throw conflict();
@@ -327,7 +574,9 @@ export async function updateApplicant(ctx: Ctx, a: Applicant & { site: SiteRow }
     actor: ctx.actor,
     action: "applicant.updated",
     siteId: site.id,
-    summary: moving ? `Moved applicant ${name} from ${a.site.name} to ${site.name}` : `Updated applicant ${name} (${Object.keys(changes).map((k) => FIELD_WORDS[k] ?? k).join(", ")})`,
+    summary: moving
+      ? `Moved applicant ${name} from ${a.site.name} to ${site.name}`
+      : `Updated applicant ${name} (${[...Object.keys(changes).filter((k) => k !== "intakeAnswers").map((k) => FIELD_WORDS[k] ?? k), ...(answers?.changed ?? []).map((l) => l.toLowerCase())].join(", ")})`,
     changes,
   });
   return viewOf(a.id);
@@ -399,13 +648,17 @@ export async function moveApplicant(
 }
 
 /**
- * What their client information starts with: date of birth, middle name,
- * contact, program and the referral (services/clientFields.ts keys). A value
+ * What their client information starts with: everything the application
+ * asked (program fit, demographics, veteran status, emergency contacts, data
+ * quality), then date of birth, middle name, contact, program and the referral
+ * (services/clientFields.ts keys). A value
  * that no longer passes (a program renamed since) is left out rather than
  * stopping the accept.
  */
 function clientInfoFrom(a: Applicant): Record<string, unknown> {
   const wanted: Record<string, unknown> = {
+    // The intake's answers first (program fit, demographics…), then the applicant's own fields.
+    ...clientOf(a),
     dateOfBirth: a.dateOfBirth ? ymd(a.dateOfBirth) : null,
     middleName: a.middleName,
     phone: a.phone,
@@ -413,6 +666,7 @@ function clientInfoFrom(a: Applicant): Record<string, unknown> {
     program: a.program,
     referralDate: a.referralDate ? ymd(a.referralDate) : null,
     referralSource: a.referralSource,
+    referralAgency: a.referralAgency,
     referralProgram: a.program,
     eligible: "Yes",
   };

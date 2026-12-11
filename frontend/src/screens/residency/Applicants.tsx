@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { Link } from "react-router-dom";
-import { ClipboardList, Plus } from "lucide-react";
+import { CheckCircle2, Circle, ClipboardList, Plus } from "lucide-react";
 import { Page, PageHeader } from "@/components/shell/AppShell";
 import { Card } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
@@ -11,6 +11,7 @@ import { EmptyState, LoadingState } from "@/components/ui/misc";
 import { ResponsiveDialog } from "@/components/ui/responsive-dialog";
 import { useToast } from "@/components/ui/toast";
 import { MoveInDialog } from "@/components/residency/Dialogs";
+import { IntakeQuestions, intakeApplies, intakeOut, intakeProblems, type IntakeDraft } from "@/components/roster/ShelterIntake";
 import { SitePicker, useSiteSelection } from "@/lib/site";
 import { useAuth } from "@/lib/auth";
 import { fmtDay, todayLocal, useResidencyFor, useResidencyRefresh } from "@/lib/residency";
@@ -20,7 +21,7 @@ import {
 } from "@/lib/applicants";
 import { useSearchParam } from "@/lib/useSearchParam";
 import { cn, errorMessage } from "@/lib/utils";
-import type { Site, Tenant } from "@/lib/types";
+import type { ContactRow, IntakeField, IntakeSection, IntakeValue, Site, Tenant } from "@/lib/types";
 
 /**
  * Applicants (case management): people referred for a unit at a supportive
@@ -369,15 +370,7 @@ function ApplicantDialog({
   if (mode === "move" || mode === "close") return <StageDialog a={a} meta={meta} closing={mode === "close"} onClose={() => setMode(null)} />;
   if (mode === "accept") return <AcceptDialog a={a} onClose={() => setMode(null)} onMoveIn={onMoveIn} />;
 
-  const rows: [string, React.ReactNode][] = [
-    ["Site", a.siteName],
-    ["Program", a.program],
-    ["Date of birth", a.dateOfBirth ? `${fmtDay(a.dateOfBirth)}${a.age !== null ? ` (${a.age})` : ""}` : null],
-    ["Phone", a.phone],
-    ["Email", a.email],
-    ["Referral", [a.referralSource, a.referralAgency, a.referralDate ? fmtDay(a.referralDate) : null].filter(Boolean).join(" · ") || null],
-    ["Eligibility notes", a.eligibilityNotes],
-  ];
+  const answers = answersOf(a);
   return (
     <ResponsiveDialog
       open
@@ -416,14 +409,11 @@ function ApplicantDialog({
           </p>
         )}
         {!manage && a.open && !accepted && <p className="text-micro text-muted">Only people who manage the roster move applicants along.</p>}
-        <dl className="grid grid-cols-[120px_minmax(0,1fr)] gap-x-3 gap-y-1.5 text-label">
-          {rows.map(([k, v]) => (
-            <div key={k} className="contents">
-              <dt className="text-muted">{k}</dt>
-              <dd className={cn("min-w-0 break-words", v ? "text-ink" : "text-muted")}>{v || "—"}</dd>
-            </div>
-          ))}
+        <dl className="grid grid-cols-[140px_minmax(0,1fr)] gap-x-3 gap-y-1.5 text-label">
+          <dt className="text-muted">Site</dt>
+          <dd className="min-w-0 break-words text-ink">{a.siteName ?? "—"}</dd>
         </dl>
+        <ApplicationView sections={meta?.form ?? []} answers={answers} age={a.age} />
         <div>
           <p className="kicker mb-1.5">History</p>
           <ol className="grid gap-2 border-l border-hairline pl-3">
@@ -452,44 +442,135 @@ function ErrorLine({ error }: { error: string | null }) {
   return error ? <p ref={ref} role="alert" className="rounded-input bg-status-redBg px-3 py-2 text-label text-status-redText">{error}</p> : null;
 }
 
-/** Add an applicant, or change one's details. */
-function DetailsDialog({ a, sites, meta, onClose, onSaved }: { a?: Applicant; sites: SiteChoice[]; meta?: ApplicantsMeta; onClose: () => void; onSaved?: (a: Applicant) => void }) {
+/** What an application holds, as the questions name it: its own fields and its intake answers together. */
+function answersOf(a?: Applicant): IntakeDraft {
+  const draft: IntakeDraft = {};
+  for (const [k, v] of Object.entries(a?.client ?? {})) draft[k] = typeof v === "number" ? String(v) : (v as IntakeValue);
+  const own: Record<string, string | null | undefined> = {
+    firstName: a?.firstName,
+    middleName: a?.middleName,
+    lastName: a?.lastName,
+    preferredName: a?.preferredName,
+    dateOfBirth: a?.dateOfBirth,
+    phone: a?.phone,
+    email: a?.email,
+    program: a?.program,
+    referralSource: a?.referralSource,
+    referralAgency: a?.referralAgency,
+    // A new referral came in today, unless they say otherwise.
+    referralDate: a ? a.referralDate : todayLocal(),
+    eligibilityNotes: a?.eligibilityNotes,
+  };
+  for (const [k, v] of Object.entries(own)) if (v) draft[k] = v;
+  return draft;
+}
+
+const blankAnswer = (v: IntakeValue | undefined) => v === undefined || v === "" || (Array.isArray(v) && v.length === 0);
+
+/** An application read back: each section with an answer, its answered questions under it. */
+function ApplicationView({ sections, answers, age }: { sections: IntakeSection[]; answers: IntakeDraft; age: number | null }) {
+  const shown = sections
+    .map((s) => ({ s, fields: s.fields.filter((f) => intakeApplies(f, answers) && !blankAnswer(answers[f.key])) }))
+    .filter((x) => x.fields.length > 0);
+  if (!shown.length) return null;
+  return (
+    <div className="grid gap-4">
+      {shown.map(({ s, fields }) => (
+        <section key={s.key}>
+          <p className="kicker mb-1.5">{s.title}</p>
+          <dl className="grid grid-cols-[140px_minmax(0,1fr)] gap-x-3 gap-y-1.5 text-label">
+            {fields.map((f) => (
+              <div key={f.key} className="contents">
+                <dt className="text-muted">{f.label}</dt>
+                <dd className="min-w-0 whitespace-pre-line break-words text-ink">{answerText(f, answers[f.key], age)}</dd>
+              </div>
+            ))}
+          </dl>
+        </section>
+      ))}
+    </div>
+  );
+}
+
+function answerText(f: IntakeField, v: IntakeValue | undefined, age: number | null): string {
+  if (f.type === "contacts" && Array.isArray(v)) {
+    return (v as ContactRow[])
+      .map((c) => [c.relationship ? `${c.name} (${c.relationship})` : c.name, c.phone, c.email].filter(Boolean).join(" · "))
+      .join("\n");
+  }
+  if (Array.isArray(v)) return (v as string[]).join(", ");
+  if (typeof v !== "string") return "";
+  if (f.type === "date") return f.column === "dateOfBirth" && age !== null ? `${fmtDay(v)} (${age})` : fmtDay(v);
+  return v;
+}
+
+const FORM_ID = "applicant-form";
+
+/**
+ * Add an applicant, or change one's application: everything PlanStreet's intake
+ * asked, a section at a time, laid out like a shelter's Add resident (the same
+ * questions, components/roster/ShelterIntake.tsx). Only the site and first name
+ * are needed to start; the rest fills in as the application goes, and all of it
+ * goes to their client information when they're accepted. On a computer a list of
+ * the sections sits beside the form, showing how much of each is answered.
+ */
+export function DetailsDialog({ a, sites, meta, onClose, onSaved }: { a?: Applicant; sites: SiteChoice[]; meta?: ApplicantsMeta; onClose: () => void; onSaved?: (a: Applicant) => void }) {
   const toast = useToast();
   const refresh = useResidencyRefresh();
   const startSite = a ? sites.find((s) => s.id === a.siteId)?.code ?? "" : sites.length === 1 ? sites[0].code : "";
   const [site, setSite] = useState(startSite);
-  const [f, setF] = useState<ApplicantDetails>(() => ({
-    firstName: a?.firstName ?? "",
-    middleName: a?.middleName ?? "",
-    lastName: a?.lastName ?? "",
-    preferredName: a?.preferredName ?? "",
-    dateOfBirth: a?.dateOfBirth ?? "",
-    phone: a?.phone ?? "",
-    email: a?.email ?? "",
-    program: a?.program ?? "",
-    referralSource: a?.referralSource ?? "",
-    referralAgency: a?.referralAgency ?? "",
-    referralDate: a?.referralDate ?? (a ? "" : todayLocal()),
-    eligibilityNotes: a?.eligibilityNotes ?? "",
-  }));
+  const [answers, setAnswers] = useState<IntakeDraft>(() => answersOf(a));
+  const [errors, setErrors] = useState<Record<string, string>>({});
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const set = (k: keyof ApplicantDetails) => (e: { target: { value: string } }) => setF((x) => ({ ...x, [k]: e.target.value }));
-  const programs = (meta?.programs ?? []).filter((p) => p.site === site);
+  const sitePrograms = useMemo(() => (meta?.programs ?? []).filter((p) => p.site === site).map((p) => p.value), [meta, site]);
   // A program belongs to a building: changing the site drops one that isn't the new site's.
   useEffect(() => {
-    if (f.program && !programs.some((p) => p.value === f.program)) setF((x) => ({ ...x, program: "" }));
-  }, [site]); // eslint-disable-line react-hooks/exhaustive-deps
+    const p = answers.program;
+    if (typeof p === "string" && !sitePrograms.includes(p)) setAnswers((x) => ({ ...x, program: undefined }));
+  }, [sitePrograms]); // eslint-disable-line react-hooks/exhaustive-deps
+  // The program question offers the site's programs (and isn't asked where the site has none).
+  const sections = useMemo(
+    () => (meta?.form ?? []).map((s) => ({ ...s, fields: s.fields.flatMap((f) => (f.programs ? (sitePrograms.length ? [{ ...f, options: sitePrograms }] : []) : [f])) })),
+    [meta, sitePrograms]
+  );
+  const progress = sections.map((s) => {
+    const asked = s.fields.filter((f) => intakeApplies(f, answers));
+    return { section: s, asked: asked.length, answered: asked.filter((f) => !blankAnswer(answers[f.key])).length };
+  });
+
+  function showErrors(found: Record<string, string>) {
+    setErrors(found);
+    const n = Object.keys(found).length;
+    setError(n === 1 ? "One question needs an answer or a fix." : `${n} questions need an answer or a fix.`);
+    window.setTimeout(() => {
+      const first = [...document.querySelectorAll<HTMLElement>("[data-intake-key]")].find((el) => found[el.dataset.intakeKey!]);
+      first?.scrollIntoView({ behavior: "smooth", block: "center" });
+    }, 0);
+  }
 
   async function save() {
     if (!site) return setError("Pick a site.");
-    if (!f.firstName.trim()) return setError("First name is required.");
+    const found = intakeProblems(sections, answers);
+    if (Object.keys(found).length) return showErrors(found);
+    // The application's own fields at the top; the intake's answers under client (a blank clears one).
+    const body: Record<string, unknown> = {};
+    const client: Record<string, unknown> = {};
+    for (const s of sections) {
+      for (const f of s.fields) {
+        const v = intakeApplies(f, answers) ? intakeOut(f, answers[f.key]) : null;
+        if (f.own) body[f.key] = v ?? (f.key === "lastName" ? "" : null);
+        else client[f.key] = v;
+      }
+    }
+    // A site with no programs doesn't ask for one: clear any left from before.
+    if (!("program" in body)) body.program = null;
+    body.client = client;
     setBusy(true);
     setError(null);
-    // Blanks clear a field.
-    const body = Object.fromEntries(Object.entries(f).map(([k, v]) => [k, typeof v === "string" && !v.trim() ? (k === "lastName" ? "" : null) : v])) as unknown as ApplicantDetails;
     try {
-      const saved = a ? await applicantsApi.update(a.id, { ...body, version: a.version, site }) : await applicantsApi.add({ ...body, site });
+      const details = body as unknown as ApplicantDetails;
+      const saved = a ? await applicantsApi.update(a.id, { ...details, version: a.version, site }) : await applicantsApi.add({ ...details, site });
       await refresh();
       toast(a ? "Saved." : `Added ${saved.displayName}.`);
       onClose();
@@ -500,46 +581,90 @@ function DetailsDialog({ a, sites, meta, onClose, onSaved }: { a?: Applicant; si
       setBusy(false);
     }
   }
+
+  const siteChoice =
+    sites.length > 1 ? (
+      <Field label={<>Site<span className="text-status-redText" aria-hidden> *</span></>}>
+        <Select
+          value={site}
+          onChange={(e) => setSite(e.target.value)}
+          placeholder="Pick a site"
+          className={cn(big, "font-semibold sm:max-w-sm md:min-h-9")}
+          options={sites.map((s) => ({ value: s.code, label: s.name }))}
+        />
+      </Field>
+    ) : undefined;
+
   return (
     <ResponsiveDialog
       open
       onOpenChange={(o) => !o && onClose()}
       title={a ? `Edit ${a.displayName}` : "Add an applicant"}
+      dialogClassName="w-[min(1040px,calc(100vw-2rem))]"
       footer={
         <>
-          <Button variant="secondary" onClick={onClose} className={footBtn}>Cancel</Button>
-          <Button onClick={() => void save()} disabled={busy} className={footBtn}>{busy ? "Saving…" : a ? "Save" : "Add"}</Button>
+          <Button variant="secondary" onClick={onClose} disabled={busy} className={footBtn}>Cancel</Button>
+          <Button onClick={() => void save()} disabled={busy || !meta} className={footBtn}>{busy ? "Saving…" : a ? "Save" : "Add"}</Button>
         </>
       }
     >
-      <div className="grid grid-cols-2 gap-3">
-        <Field label="Site *" className="col-span-2">
-          <Select value={site} onChange={(e) => setSite(e.target.value)} placeholder="Pick a site" className={big} options={sites.map((s) => ({ value: s.code, label: s.name }))} />
-        </Field>
-        <Field label="First name *"><Input value={f.firstName} onChange={set("firstName")} maxLength={80} className={big} autoFocus={!a} /></Field>
-        <Field label="Last name"><Input value={f.lastName ?? ""} onChange={set("lastName")} maxLength={80} className={big} /></Field>
-        <Field label="Middle name"><Input value={f.middleName ?? ""} onChange={set("middleName")} maxLength={80} className={big} /></Field>
-        <Field label="Goes by"><Input value={f.preferredName ?? ""} onChange={set("preferredName")} maxLength={80} className={big} /></Field>
-        <Field label="Date of birth"><Input type="date" value={f.dateOfBirth ?? ""} max={todayLocal()} onChange={set("dateOfBirth")} className={big} /></Field>
-        <Field label="Phone"><Input type="tel" value={f.phone ?? ""} onChange={set("phone")} maxLength={40} className={big} /></Field>
-        <Field label="Email" className="col-span-2"><Input type="email" value={f.email ?? ""} onChange={set("email")} maxLength={200} className={big} /></Field>
-        {programs.length > 0 && (
-          <Field label="Program" className="col-span-2">
-            <Select value={f.program ?? ""} onChange={set("program")} placeholder="—" className={big} options={programs.map((p) => ({ value: p.value, label: p.value }))} />
-          </Field>
-        )}
-        <Field label="Referral source">
-          <Select value={f.referralSource ?? ""} onChange={set("referralSource")} placeholder="—" className={big} options={(meta?.referralSources ?? []).map((s) => ({ value: s, label: s }))} />
-        </Field>
-        <Field label="Referral date"><Input type="date" value={f.referralDate ?? ""} max={todayLocal()} onChange={set("referralDate")} className={big} /></Field>
-        <Field label="Referred by" hint="The agency, worker or contact." className="col-span-2">
-          <Input value={f.referralAgency ?? ""} onChange={set("referralAgency")} maxLength={255} className={big} />
-        </Field>
-        <Field label="Eligibility notes" className="col-span-2">
-          <Textarea value={f.eligibilityNotes ?? ""} onChange={set("eligibilityNotes")} maxLength={4000} rows={3} />
-        </Field>
-        <div className="col-span-2"><ErrorLine error={error} /></div>
-      </div>
+      {!meta ? (
+        <LoadingState />
+      ) : (
+        <form
+          onSubmit={(e) => {
+            e.preventDefault();
+            void save();
+          }}
+          className="md:grid md:grid-cols-[11rem_minmax(0,1fr)] md:gap-6"
+        >
+          <nav aria-label="Application sections" className="hidden md:block">
+            <ol className="sticky top-0 space-y-0.5">
+              {progress.map(({ section: s, asked, answered }) => (
+                <li key={s.key}>
+                  <button
+                    type="button"
+                    onClick={() => document.getElementById(`${FORM_ID}-${s.key}`)?.scrollIntoView({ behavior: "smooth", block: "start" })}
+                    className="flex w-full items-center gap-2 rounded-input px-2 py-1.5 text-left text-label text-ink hover:bg-navsel/60"
+                  >
+                    {asked > 0 && answered === asked ? (
+                      <CheckCircle2 className="h-4 w-4 shrink-0 text-status-greenText" aria-label="All answered" />
+                    ) : (
+                      <Circle className="h-4 w-4 shrink-0 text-muted" aria-hidden />
+                    )}
+                    <span className={cn("min-w-0 flex-1 truncate", asked > 0 && answered === asked ? "font-semibold" : "font-medium")}>{s.title}</span>
+                    {answered < asked && (
+                      <span className="text-micro tabular text-muted" title={`${answered} of ${asked} answered`}>
+                        {answered}/{asked}
+                      </span>
+                    )}
+                  </button>
+                </li>
+              ))}
+            </ol>
+          </nav>
+          <div className="min-w-0 space-y-4">
+            <p className="text-label text-muted">
+              Only the site and first name are needed to start; fill in the rest as the application goes. All of it goes to their client information when
+              they&apos;re accepted.
+              {!meta.canSeeClient && " Emergency contacts, demographics and veteran status are client information: people who can see client information fill those in."}
+            </p>
+            <IntakeQuestions
+              sections={sections}
+              values={answers}
+              onChange={(k, v) => {
+                setAnswers((x) => ({ ...x, [k]: v }));
+                setErrors((e) => (e[k] ? Object.fromEntries(Object.entries(e).filter(([x]) => x !== k)) : e));
+              }}
+              errors={errors}
+              idPrefix={FORM_ID}
+              extra={siteChoice ? { person: siteChoice } : undefined}
+            />
+            <ErrorLine error={error} />
+          </div>
+          <button type="submit" hidden />
+        </form>
+      )}
     </ResponsiveDialog>
   );
 }
@@ -697,7 +822,7 @@ function AcceptDialog({ a, onClose, onMoveIn }: { a: Applicant; onClose: () => v
     >
       <div className="grid gap-3">
         <p className="text-body text-ink">
-          They go on {a.siteName}'s roster as not moved in yet. Their date of birth, phone, email, program and referral are copied into their client information.
+          They go on {a.siteName}'s roster as not moved in yet. Everything on their application except the eligibility notes is copied into their client information.
         </p>
         <Field label="Accepted on">
           <Input type="date" value={date} max={todayLocal()} onChange={(e) => setDate(e.target.value)} className={big} />

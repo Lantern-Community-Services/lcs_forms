@@ -1,6 +1,6 @@
 import { useQuery } from "@tanstack/react-query";
 import { api } from "./api";
-import type { SiteRef, Tenant } from "./types";
+import type { ClientValue, IntakeSection, SiteRef, Tenant } from "./types";
 
 /**
  * Applicants: people referred for a unit at a supportive site, up to the day
@@ -41,6 +41,8 @@ export interface Applicant {
   referralAgency: string | null;
   referralDate: string | null;
   eligibilityNotes: string | null;
+  /** The intake's answers by client information key. Demographics, veteran status, emergency contacts and data quality only come with clients.view. */
+  client: Record<string, ClientValue>;
   stage: string;
   stageLabel: string;
   stageDate: string;
@@ -65,6 +67,10 @@ export interface ApplicantsMeta {
   acceptFrom: string[];
   referralSources: string[];
   programs: { value: string; site: string }[];
+  /** What an application asks, a section at a time (backend services/applicants.ts FORM), as this person sees it. */
+  form: IntakeSection[];
+  /** Can see (and fill in) the application's client information. */
+  canSeeClient: boolean;
 }
 
 export type ApplicantStatus = "open" | "closed" | "all";
@@ -101,6 +107,8 @@ export interface ApplicantDetails {
   referralAgency?: string | null;
   referralDate?: string | null;
   eligibilityNotes?: string | null;
+  /** Intake answers to set (null clears one); the ones not sent stay as they are. */
+  client?: Record<string, unknown>;
 }
 
 export function useApplicantsMeta(enabled = true) {

@@ -13,12 +13,14 @@ import {
   acceptApplicant,
   applicantMeta,
   applicantReport,
+  clientFor,
   createApplicant,
   isStage,
   listApplicants,
   moveApplicant,
   updateApplicant,
   type AddResident,
+  type ApplicantView,
 } from "../services/applicants.js";
 
 /**
@@ -43,7 +45,11 @@ applicantsRouter.use(
 const SEE = requirePermission("roster.edit", "clients.view");
 const MANAGE = requirePermission("roster.edit");
 const SITE_SELECT = { id: true, code: true, name: true, siteType: true } as const;
-const ctxOf = (req: Request) => ({ actor: actorOf(req), userId: req.user?.userId ?? null, byName: req.user?.name ?? "Someone" });
+/** Client information (an application's demographics, veteran status, emergency contacts, data quality): clients.view, as on a resident's page. */
+const canSeeClient = (req: Request) => Boolean(req.user?.permissions.includes("clients.view"));
+const ctxOf = (req: Request) => ({ actor: actorOf(req), userId: req.user?.userId ?? null, byName: req.user?.name ?? "Someone", canSeeClient: canSeeClient(req) });
+/** An applicant as this person may see them. */
+const outFor = (req: Request, a: ApplicantView): ApplicantView => ({ ...a, client: clientFor(a.client, canSeeClient(req)) });
 
 /** Applicants are for supportive housing: shelters and offices have none. */
 async function siteFor(req: Request, raw: unknown) {
@@ -75,6 +81,8 @@ const details = {
   referralAgency: optional(255),
   referralDate: optional(10),
   eligibilityNotes: optional(4000),
+  /** Intake answers by client information key (services/applicants.ts FORM); only the keys sent change. */
+  client: z.record(z.unknown()).nullable().optional(),
 };
 
 // ── Lists ────────────────────────────────────────────────────────────────
@@ -82,7 +90,7 @@ const details = {
 applicantsRouter.get(
   "/meta",
   SEE,
-  asyncHandler(async (_req, res) => res.json(applicantMeta()))
+  asyncHandler(async (req, res) => res.json(applicantMeta(canSeeClient(req))))
 );
 
 /** ?site= (codes), ?status=open|closed|all (open by default), ?stage=, ?program=. */
@@ -99,7 +107,7 @@ applicantsRouter.get(
     res.json({
       status,
       sites: sites.map((s) => ({ id: s.id, code: s.code, name: s.name })),
-      items,
+      items: items.map((a) => outFor(req, a)),
       truncated,
       can: { manage: req.user!.permissions.includes("roster.edit") },
     });
@@ -123,7 +131,7 @@ applicantsRouter.post(
   asyncHandler(async (req, res) => {
     const body = z.object({ site: z.string(), ...details }).parse(req.body);
     const site = await siteFor(req, body.site);
-    res.status(201).json(await createApplicant(ctxOf(req), site, body));
+    res.status(201).json(outFor(req, await createApplicant(ctxOf(req), site, body)));
   })
 );
 
@@ -137,7 +145,7 @@ applicantsRouter.patch(
     const a = await applicantFor(req, req.params.id);
     const { version, site, ...input } = body;
     const toSite = site ? await siteFor(req, site) : undefined;
-    res.json(await updateApplicant(ctxOf(req), a, version, input, toSite));
+    res.json(outFor(req, await updateApplicant(ctxOf(req), a, version, input, toSite)));
   })
 );
 
@@ -157,7 +165,7 @@ applicantsRouter.post(
       })
       .parse(req.body);
     const a = await applicantFor(req, req.params.id);
-    res.json(await moveApplicant(ctxOf(req), a, body));
+    res.json(outFor(req, await moveApplicant(ctxOf(req), a, body)));
   })
 );
 
@@ -176,6 +184,7 @@ applicantsRouter.post(
     if (a.site.siteType !== "supportive") throw badRequest(`${a.site.name} isn't a supportive site any more. Move the applicant to one first.`);
     const addResident: AddResident = async (resident) =>
       (await callRouteOk(tenantsRouter, { method: "POST", path: "/", body: resident }, { user: req.user!, apiKey: req.apiKey, from: fromRequest(req) })) as TenantDTO;
-    res.json(await acceptApplicant(ctxOf(req), a, body, addResident));
+    const done = await acceptApplicant(ctxOf(req), a, body, addResident);
+    res.json({ ...done, applicant: outFor(req, done.applicant) });
   })
 );
