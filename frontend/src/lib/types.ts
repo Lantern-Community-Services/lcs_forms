@@ -619,7 +619,9 @@ export type CalendarScope = "all" | "this" | "following";
 
 export type ClientFieldType =
   | "text" | "textarea" | "date" | "select" | "multi" | "year" | "phone" | "email"
-  | "ssn" | "staff" | "program" | "contacts";
+  | "ssn" | "staff" | "program" | "contacts"
+  /** Frontend only: a yes/no roster flag (High Acuity) in a supportive resident's Client profile. */
+  | "flag";
 
 export interface ClientField {
   key: string;
@@ -631,6 +633,8 @@ export interface ClientField {
   wide?: boolean;
   allSites?: boolean;
   column?: string;
+  /** Frontend only: one of the roster's own fields, placed in a supportive resident's Client profile (ClientInfo.tsx). */
+  roster?: boolean;
 }
 
 export interface ClientSection {
