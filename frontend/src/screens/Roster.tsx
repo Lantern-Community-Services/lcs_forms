@@ -4,6 +4,7 @@ import { Building2, CheckCircle2, ChevronDown, ChevronRight, ChevronsDownUp, Che
 import { Page } from "@/components/shell/AppShell";
 import { PhoneHeader } from "@/components/shell/PhoneHeader";
 import { PageHelp } from "@/components/PageHelp";
+import { applicantMatches, parseRosterSearch, tenantMatches, unitMatches, type SearchView } from "@/lib/rosterSearch";
 import { Card } from "@/components/ui/card";
 import { Button, buttonVariants } from "@/components/ui/button";
 import { SearchInput } from "@/components/ui/input";
@@ -293,20 +294,43 @@ export function RosterPage() {
   const [movingIn, setMovingIn] = useState<{ siteId: string; resident: Tenant } | null>(null);
   const onMoveInResident = useCallback((t: Tenant) => setMovingIn({ siteId: t.siteId, resident: t }), []);
 
+  // The search, read as plain language (lib/rosterSearch.ts): a name or unit as ever, and
+  // phrases about what the roster knows. Words naming a filter pick it.
+  const programs = useMemo(
+    () => [...new Set([...active.map((t) => t.program), ...(unitData?.units ?? []).map((u) => u.program), ...applicants.map((a) => a.program)].filter((p): p is string => Boolean(p)))],
+    [active, unitData, applicants]
+  );
+  const searchViews = useMemo<SearchView[]>(
+    () => ["active", "archived", ...(applicantsOn ? (["applicants"] as const) : []), ...(unitsMode ? (["ready", "vacant"] as const) : [])],
+    [applicantsOn, unitsMode]
+  );
+  const search = useMemo(() => parseRosterSearch(query, { sites: selected, programs, views: searchViews }), [query, selected, programs, searchViews]);
+  const lastSearchView = useRef<SearchView | undefined>(undefined);
+  useEffect(() => {
+    if (search.view && search.view !== lastSearchView.current && search.view !== tab) setTab(search.view === "active" ? null : search.view);
+    lastSearchView.current = search.view;
+  }, [search.view, tab, setTab]);
+  const unitTypeById = useMemo(() => new Map((unitData?.units ?? []).map((u) => [u.id, u.unitType])), [unitData]);
+  const headIds = useMemo(() => new Set(active.map((t) => t.householdHeadId).filter((id): id is string => Boolean(id))), [active]);
+
   const rows = useMemo<Row[]>(() => {
-    const match = (vals: (string | null | undefined)[]) => !query || vals.some((v) => v?.toLowerCase().includes(query));
     const siteName = (id: string, fallback?: string | null) => siteById.get(id)?.name ?? fallback ?? "";
+    const env = {
+      siteName: (id: string) => siteName(id),
+      unitType: (id: string | null | undefined) => (id ? unitTypeById.get(id) ?? null : null),
+      isHead: (id: string) => headIds.has(id),
+    };
     const people = (list: Tenant[]) =>
       list
         // An old name finds them too (formerNames, kept on each rename).
         // So does a shelter resident's CARES number, and their bed.
-        .filter((t) => match([t.displayName, t.firstName, t.lastName, t.preferredName, t.unit, t.bed, t.caresId, multiSite ? t.site?.name : null, ...(t.formerNames ?? [])]))
+        .filter((t) => tenantMatches(t, search, env))
         .map((t): Row => ({ kind: "tenant", key: t.id, siteId: t.siteId, siteName: t.site?.name ?? siteName(t.siteId), t }));
     if (tab === "archived") return people(removed);
     if (tab === "active" && !unitsMode) return people(active);
     if (tab === "applicants") {
       return applicants
-        .filter((a) => match([a.displayName, a.firstName, a.lastName, a.preferredName, a.referralAgency, a.stageLabel, a.program, multiSite ? a.siteName : null]))
+        .filter((a) => applicantMatches(a, search, siteName(a.siteId, a.siteName)))
         .sort((a, b) => unitCollator.compare(siteName(a.siteId, a.siteName), siteName(b.siteId, b.siteName)) || byWait(a, b))
         .map((a): Row => ({ kind: "applicant", key: `applicant:${a.id}`, siteId: a.siteId, siteName: siteName(a.siteId, a.siteName), a }));
     }
@@ -320,7 +344,7 @@ export function RosterPage() {
     const list =
       tab === "vacant"
         ? vacantUnits
-            .filter((u) => match([u.label, "vacant", u.unitType, multiSite ? siteById.get(u.siteId)?.name : null]))
+            .filter((u) => unitMatches(u, search, siteName(u.siteId)))
             .map((u): Row => ({ kind: "vacant", key: `unit:${u.id}`, siteId: u.siteId, siteName: siteName(u.siteId), u }))
         : people(active);
     // Where people live in units: by site, then unit (anyone without one last),
@@ -335,7 +359,7 @@ export function RosterPage() {
           ? Number(Boolean(a.t.householdHeadId)) - Number(Boolean(b.t.householdHeadId)) || a.t.displayName.localeCompare(b.t.displayName)
           : Number(a.kind === "tenant") - Number(b.kind === "tenant"))
     );
-  }, [active, removed, waiting, tab, query, multiSite, vacantUnits, siteById, unitsMode, applicants]);
+  }, [active, removed, waiting, tab, search, vacantUnits, siteById, unitsMode, applicants, unitTypeById, headIds]);
 
   // Grouped by site whenever more than one is in view. The archived tab is
   // sorted by removal date across sites, so it stays one flat list.
@@ -382,7 +406,13 @@ export function RosterPage() {
   // Adding, retiring and re-typing units: the people who keep the roster (or set up sites).
   const canEditUnits = unitsMode && (can("roster.archive") || can("sites.manage"));
   // Exports and printouts are of the selection and search: Removed exports removed people, every other filter the roster.
-  const exportView = { site: param, status: tab === "archived" ? ("archived" as const) : ("active" as const), q };
+  // The server applies the same search (backend services/rosterFilter.ts), so a file matches the screen.
+  const exportView = {
+    site: param,
+    status: tab === "archived" ? ("archived" as const) : ("active" as const),
+    q,
+    search: search.raw ? JSON.stringify({ raw: search.raw, view: search.view, conds: search.conds, words: search.words, tz: search.tz }) : undefined,
+  };
 
   // The filter row: one at a time. A count shows once it's known, and only when there's something.
   const filters: { key: Tab; label: string; count?: number }[] = [
@@ -470,7 +500,7 @@ export function RosterPage() {
   };
 
   const help = { article: "roster", text: "The residents at your sites. Search by name or unit, and open someone for their details." };
-  const search = (className: string) => (
+  const searchBox = (className: string) => (
     <SearchInput
       value={q}
       onChange={(e) => setQ(e.target.value)}
@@ -519,7 +549,7 @@ export function RosterPage() {
       >
         <div className="mt-3 flex flex-col gap-2.5">
           <SitePicker codes={codes} onChange={setCodes} />
-          {search("min-w-0")}
+          {searchBox("min-w-0")}
           {filterRow}
           {editUnits}
         </div>
@@ -532,7 +562,7 @@ export function RosterPage() {
         <div className="mb-4 hidden space-y-3 md:block">
           <div className="flex flex-wrap items-center gap-2">
             <SitePicker codes={codes} onChange={setCodes} className="w-[200px] shrink-0 xl:w-[240px]" />
-            {search("min-w-[180px] max-w-[440px] flex-1")}
+            {searchBox("min-w-[180px] max-w-[440px] flex-1")}
             <div className="ml-auto flex items-center gap-2">
               {/* A wide computer screen gets Print and Export side by side; an iPad, or a window
                   under 1280px (the sidebar takes ~240px of it), one "…" for both, so the line doesn't wrap. */}
@@ -611,7 +641,7 @@ export function RosterPage() {
                   groups={groups}
                   tab={tab}
                   multiSite={multiSite}
-                  query={query}
+                  query={search.conds.length ? search.words.join(" ") : query}
                   canRestore={can("roster.restore")}
                   canArchive={can("roster.archive")}
                   onToggleSite={toggleSite}

@@ -7,6 +7,7 @@ import { asyncHandler, badRequest, forbidden, HttpError, notFound } from "../htt
 import { canAccessSite, requireAuth, requirePermission } from "../auth/middleware.js";
 import { resolveSite, sitesInScope } from "../services/siteScope.js";
 import { loadRoster } from "../services/rosterQuery.js";
+import { filterRoster, parseSearchParam } from "../services/rosterFilter.js";
 import { residentPrograms } from "../services/residentProgram.js";
 import { exportFilename, scopeLabel, toCsv, toPdf, toXlsx, type ExportContext } from "../services/rosterExport.js";
 import { actorOf, audit, auditView, diff } from "../services/audit.js";
@@ -135,7 +136,7 @@ tenantsRouter.get(
 // ── Export ───────────────────────────────────────────────────────────────
 
 /**
- * GET /api/tenants/export?format=csv|xlsx|pdf&site=…&status=…&q=…[&inline=1]
+ * GET /api/tenants/export?format=csv|xlsx|pdf&site=…&status=…&q=…[&search=…][&inline=1]
  *
  * Same selection, tab and search as the roster screen, so the file matches what
  * was on it. `inline=1` serves the PDF for the browser to display/print rather
@@ -153,7 +154,13 @@ tenantsRouter.get(
   asyncHandler(async (req, res) => {
     const format = String(req.query.format ?? "csv") as keyof typeof EXPORT_TYPES;
     if (!(format in EXPORT_TYPES)) throw badRequest("format must be csv, xlsx or pdf.");
-    const { sites, status, q, items } = await loadRoster(req, req.query);
+    // The screen's search as it read it (services/rosterFilter.ts): applied here instead of
+    // matching q as text, which a phrase like "high acuity" never would. q is still what was typed.
+    const search = parseSearchParam(req.query.search);
+    const loaded = await loadRoster(req, search ? { ...req.query, q: undefined } : req.query);
+    const { sites, status } = loaded;
+    const q = search ? String(req.query.q ?? "").trim() : loaded.q;
+    const items = search ? await filterRoster(loaded.items, search, sites) : loaded.items;
     const ctx: ExportContext = {
       sites,
       isAll: typeof req.query.site !== "string" || req.query.site.trim() === "",
