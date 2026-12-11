@@ -1,27 +1,31 @@
 import { useEffect, useId, useRef, useState } from "react";
 import { ListFilter } from "lucide-react";
 import { SearchInput } from "@/components/ui/input";
+import { Avatar } from "@/components/ui/avatar";
 import { useFitPopup } from "@/components/ui/use-fit-popup";
-import { cn } from "@/lib/utils";
+import { cn, tintFor } from "@/lib/utils";
 import type { Suggestion } from "@/lib/rosterSuggest";
 
 /**
- * The roster's search box, with filters to pick from (lib/rosterSuggest.ts) in a
- * list under it while it has the focus: each one's words and how many it finds.
- * Picking one puts it in the box and keeps the focus there, so the next can be
- * picked straight after. Arrow keys and Enter work too; Escape closes the list.
+ * The roster's search box, with suggestions in a list under it while it has the
+ * focus: the people what's typed finds (picking one opens them), and filters
+ * (lib/rosterSuggest.ts), each with how many it finds. Picking a filter puts it in
+ * the box and keeps the focus there, so the next can be picked straight after.
+ * Arrow keys and Enter pick; Enter with nothing picked, or Escape, closes the list.
  */
 export function RosterSearchBox({
   value,
   onChange,
   placeholder,
   suggestions,
+  onOpenPerson,
   className,
 }: {
   value: string;
   onChange: (v: string) => void;
   placeholder: string;
   suggestions: Suggestion[];
+  onOpenPerson: (p: NonNullable<Suggestion["person"]>) => void;
   /** Sizes the box in its row. */
   className?: string;
 }) {
@@ -41,6 +45,12 @@ export function RosterSearchBox({
   }, [active]);
 
   const pick = (s: Suggestion) => {
+    if (s.person) {
+      setClosed(true);
+      box.current?.blur();
+      onOpenPerson(s.person);
+      return;
+    }
     onChange(s.query);
     setActive(-1);
     box.current?.focus();
@@ -80,6 +90,9 @@ export function RosterSearchBox({
           } else if (e.key === "Enter" && open && active >= 0 && suggestions[active]) {
             e.preventDefault();
             pick(suggestions[active]);
+          } else if (e.key === "Enter") {
+            // The phone keyboard's Search key: done typing, so show the list behind.
+            setClosed(true);
           } else if (e.key === "Escape" && open) {
             // Closes the list instead of clearing the box (a search field's own Escape).
             e.preventDefault();
@@ -104,7 +117,7 @@ export function RosterSearchBox({
         >
           {suggestions.map((s, i) => (
             <li
-              key={s.query}
+              key={s.person ? `person:${s.person.id}` : s.query}
               id={`${listId}-${i}`}
               data-i={i}
               role="option"
@@ -113,12 +126,24 @@ export function RosterSearchBox({
               onMouseMove={() => active !== i && setActive(i)}
               className={cn(
                 "flex min-h-[44px] cursor-pointer items-center gap-2.5 rounded-input px-2.5 text-body text-ink md:min-h-9 touch:min-h-11",
-                i === active ? "bg-navsel" : "hover:bg-navsel/60"
+                i === active ? "bg-navsel" : "hover:bg-navsel/60",
+                // A line between the people and the filters.
+                i > 0 && !s.person && suggestions[i - 1].person && "relative mt-2 before:absolute before:-top-1 before:inset-x-1 before:border-t before:border-hairline"
               )}
             >
-              <ListFilter className="h-4 w-4 shrink-0 text-muted" aria-hidden />
-              <span className="min-w-0 flex-1 truncate py-1">{s.label}</span>
-              <span className="shrink-0 text-micro tabular text-muted">{s.count.toLocaleString()}</span>
+              {s.person ? (
+                <>
+                  <Avatar name={s.label} color={tintFor(s.person.id)} size={22} className="shrink-0" />
+                  <span className="min-w-0 flex-1 truncate py-1 font-semibold">{s.label}</span>
+                  <span className="min-w-0 max-w-[45%] shrink truncate text-caption text-muted">{s.person.detail}</span>
+                </>
+              ) : (
+                <>
+                  <ListFilter className="h-4 w-4 shrink-0 text-muted" aria-hidden />
+                  <span className="min-w-0 flex-1 truncate py-1">{s.label}</span>
+                  <span className="shrink-0 text-micro tabular text-muted">{s.count?.toLocaleString()}</span>
+                </>
+              )}
             </li>
           ))}
         </ul>

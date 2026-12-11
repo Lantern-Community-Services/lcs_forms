@@ -17,10 +17,12 @@ export interface Candidate {
 }
 
 export interface Suggestion {
-  /** The search box after picking it. */
+  /** The search box after picking it (a filter). */
   query: string;
   label: string;
-  count: number;
+  count?: number;
+  /** A person the box finds: picking them opens them instead. */
+  person?: { id: string; kind: "tenant" | "applicant"; detail: string };
 }
 
 export interface CandidateData {
@@ -189,12 +191,15 @@ export function suggest(
   const understood = base.words.length === 0;
   // More filters on top only after a word that did something ("high acuity", not a half-typed "at").
   const lastCounts = !midWord || keyOf(read(words.slice(0, -1).join(" "))) !== baseKey;
+  // A name (or other words) finding more than one: filters that tell them apart, sites first.
+  const splitting = !understood && trimmed.length >= 3 && (baseCount ?? 0) > 1;
+  const ordered = splitting ? [...candidates.filter((c) => c.phrase.startsWith("at ")), ...candidates.filter((c) => !c.phrase.startsWith("at "))] : candidates;
 
   const finishing: Suggestion[] = [];
   const narrowing: Suggestion[] = [];
   // On an empty box, the ones kept for typing, in case the everyday ones narrow nothing here.
   const spare: Candidate[] = [];
-  for (const c of candidates) {
+  for (const c of ordered) {
     const phrase = c.phrase.toLowerCase();
     let next: string | null = null;
     let finish = false;
@@ -212,8 +217,8 @@ export function suggest(
       }
     }
     if (!next) {
-      // Not being typed toward: one more filter on what's understood (not while a name is being typed).
-      if (!understood || !lastCounts) continue;
+      // Not being typed toward: one more filter on what's understood, or on a name more than one has.
+      if ((!understood && !splitting) || !lastCounts) continue;
       if (!trimmed && c.typed) {
         spare.push(c);
         continue;

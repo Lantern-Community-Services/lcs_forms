@@ -1,11 +1,11 @@
 import { Fragment, memo, useCallback, useDeferredValue, useEffect, useMemo, useRef, useState } from "react";
-import { Link, Navigate } from "react-router-dom";
+import { Link, Navigate, useNavigate } from "react-router-dom";
 import { Building2, CheckCircle2, ChevronDown, ChevronRight, ChevronsDownUp, ChevronsUpDown, ClipboardList, Plus, UserPlus, Users } from "lucide-react";
 import { Page } from "@/components/shell/AppShell";
 import { PhoneHeader } from "@/components/shell/PhoneHeader";
 import { PageHelp } from "@/components/PageHelp";
 import { applicantMatches, floorOf, parseRosterSearch, tenantMatches, unitMatches, type RosterSearch, type SearchView } from "@/lib/rosterSearch";
-import { candidatesFor, suggest, tally, type Tally } from "@/lib/rosterSuggest";
+import { candidatesFor, suggest, tally, type Suggestion, type Tally } from "@/lib/rosterSuggest";
 import { RosterSearchBox } from "@/components/roster/RosterSearchBox";
 import { Card } from "@/components/ui/card";
 import { Button, buttonVariants } from "@/components/ui/button";
@@ -48,6 +48,14 @@ type Row =
   | { kind: "applicant"; key: string; siteId: string; siteName: string; a: Applicant };
 
 type SiteGroup = { count: number; attention: number };
+
+const PLACEHOLDER: Record<Tab, string> = {
+  active: "Search or filter residents",
+  applicants: "Search or filter applicants",
+  ready: "Search or filter residents",
+  vacant: "Search or filter vacant units",
+  archived: "Search or filter removed residents",
+};
 
 /** What a site's heading counts, by filter. */
 const NOUNS: Record<Tab, [string, string]> = {
@@ -352,9 +360,41 @@ export function RosterPage() {
     });
   }, [tab, unitData, siteById, multiSite, selected, vacantUnits, active, programs, applicants, unitsMode]);
   const typedForSuggestions = useDeferredValue(q);
-  const suggestions = useMemo(
-    () => suggest(typedForSuggestions, candidates, (text) => parseRosterSearch(text, searchCtx), countFor),
-    [typedForSuggestions, candidates, searchCtx, countFor]
+  // The people what's typed finds come first (a name, a unit), then filters: ones that tell them apart when there are several.
+  const suggestions = useMemo(() => {
+    const read = (text: string) => parseRosterSearch(text, searchCtx);
+    const s = read(typedForSuggestions.trim());
+    const people: Suggestion[] = [];
+    if (s.words.length) {
+      const view = s.view ?? tab;
+      const siteName = (id: string, fallback?: string | null) => (multiSite ? siteById.get(id)?.name ?? fallback ?? "" : "");
+      // Names that start with what's typed first, then ones with a word that does.
+      const first = s.words[0];
+      const rank = (n: string) => {
+        const l = n.toLowerCase();
+        return l.startsWith(first) ? 0 : l.split(/[\s'-]+/).some((w) => w.startsWith(first)) ? 1 : 2;
+      };
+      const best = <T,>(list: T[], nameOf: (x: T) => string) =>
+        list.sort((a, b) => rank(nameOf(a)) - rank(nameOf(b)) || nameOf(a).localeCompare(nameOf(b))).slice(0, 3);
+      const detail = (...parts: (string | null | undefined)[]) => parts.filter(Boolean).join(" · ");
+      if (view === "applicants") {
+        const found = applicants.filter((a) => applicantMatches(a, s, siteById.get(a.siteId)?.name ?? a.siteName ?? ""));
+        for (const a of best(found, (x) => x.displayName))
+          people.push({ query: "", label: a.displayName, person: { id: a.id, kind: "applicant", detail: detail(a.stageLabel, siteName(a.siteId, a.siteName)) } });
+      } else if (view !== "vacant") {
+        // Removed people load only on Removed.
+        const list = view === "archived" ? (tab === "archived" ? removed : []) : view === "ready" ? waiting : active;
+        const found = list.filter((t) => tenantMatches(t, s, matchEnv));
+        for (const t of best(found, (x) => x.displayName))
+          people.push({ query: "", label: t.displayName, person: { id: t.id, kind: "tenant", detail: detail(t.unit ?? t.bed, siteName(t.siteId, t.site?.name)) } });
+      }
+    }
+    return [...people, ...suggest(typedForSuggestions, candidates, read, countFor, people.length ? 4 : 6)];
+  }, [typedForSuggestions, candidates, searchCtx, countFor, tab, multiSite, siteById, applicants, removed, waiting, active, matchEnv]);
+  const navigate = useNavigate();
+  const openPerson = useCallback(
+    (p: NonNullable<Suggestion["person"]>) => (p.kind === "applicant" ? setApplicantId(p.id) : navigate(`/tenants/${p.id}`)),
+    [navigate]
   );
 
   const rows = useMemo<Row[]>(() => {
@@ -544,8 +584,9 @@ export function RosterPage() {
     <RosterSearchBox
       value={q}
       onChange={setQ}
-      placeholder={tab === "vacant" ? "Search unit or type" : tab === "applicants" ? "Search name or who referred them" : "Search name or unit"}
+      placeholder={PLACEHOLDER[tab]}
       suggestions={suggestions}
+      onOpenPerson={openPerson}
       className={className}
     />
   );
