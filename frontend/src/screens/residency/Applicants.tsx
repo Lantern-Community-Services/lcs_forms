@@ -1,6 +1,6 @@
 import { createContext, useContext, useEffect, useMemo, useRef, useState } from "react";
 import { Link } from "react-router-dom";
-import { CheckCircle2, Circle, ClipboardList, Plus, Trash2, UserRound } from "lucide-react";
+import { CheckCircle2, Circle, ClipboardList, FileText, MinusCircle, Plus, Trash2, Upload, UserRound } from "lucide-react";
 import { Page, PageHeader } from "@/components/shell/AppShell";
 import { Card } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
@@ -17,7 +17,7 @@ import { SitePicker, useSiteSelection } from "@/lib/site";
 import { useAuth } from "@/lib/auth";
 import { fmtDay, shortRelation, todayLocal, useResidencyFor, useResidencyMeta, useResidencyRefresh } from "@/lib/residency";
 import {
-  applicantsApi, useApplicantLeadChoices, useApplicantReport, useApplicants, useApplicantsMeta, useVacancyMatches,
+  applicantDocumentUrl, applicantsApi, uploadApplicantDocument, useApplicantLeadChoices, useApplicantReport, useApplicants, useApplicantsMeta, useVacancyMatches,
   type Applicant, type ApplicantDetails, type ApplicantMember, type ApplicantReport, type ApplicantsMeta, type ApplicantStatus,
 } from "@/lib/applicants";
 import { useSearchParam } from "@/lib/useSearchParam";
@@ -308,6 +308,11 @@ function CardLines({ a, multiSite }: { a: Applicant; multiSite: boolean }) {
         </span>
       )}
       {a.household.length > 0 && <span className="block truncate text-micro text-muted">Household of {a.household.length + 1}</span>}
+      {a.open && a.documents.missing > 0 && (
+        <span className="block truncate text-micro text-muted">
+          Missing {a.documents.missing} of {a.documents.needed} documents
+        </span>
+      )}
       {a.open && a.caseLead && <span className="block truncate text-micro text-muted">Lead: {a.caseLead.name}</span>}
       {a.open && a.contacts.length > 0 && (
         <span className="block truncate text-micro text-muted">
@@ -478,7 +483,7 @@ export function ApplicantDialog({
         ) : undefined
       }
     >
-      <div className="grid gap-4">
+      <div className="grid grid-cols-[minmax(0,1fr)] gap-4">
         <div className="flex flex-wrap items-center gap-2 text-label">
           <span className={cn("rounded-pill px-2 py-0.5 text-micro font-bold", a.open ? "bg-navsel text-accent dark:text-white" : accepted ? "bg-status-greenBg text-status-greenText" : "bg-status-redBg text-status-redText")}>
             {a.open ? (accepted ? "Accepted, waiting to move in" : a.stageLabel) : a.outcome}
@@ -498,6 +503,7 @@ export function ApplicantDialog({
         {!manage && a.open && !accepted && <p className="text-micro text-muted">Only people who manage the roster move applicants along.</p>}
         {(a.open || a.contacts.length > 0) && <Tracking a={a} meta={meta} manage={manage} />}
         {(a.household.length > 0 || (householdSite && a.open && !accepted)) && <Household a={a} edit={manage && householdSite && a.open && !accepted} />}
+        {(a.open || a.documents.items.some((i) => i.status !== "missing")) && <Documents a={a} meta={meta} manage={manage} />}
         <dl className="grid grid-cols-[140px_minmax(0,1fr)] gap-x-3 gap-y-1.5 text-label">
           <dt className="text-muted">Site</dt>
           <dd className="min-w-0 break-words text-ink">{a.siteName ?? "—"}</dd>
@@ -825,7 +831,7 @@ function Tracking({ a, meta, manage }: { a: Applicant; meta?: ApplicantsMeta; ma
   if (a.caseLead && !leadOptions.some((u) => u.id === a.caseLead!.id)) leadOptions.unshift({ id: a.caseLead.id, name: a.caseLead.name, title: null });
 
   return (
-    <section className="grid gap-3 rounded-card border border-hairline p-3">
+    <section className="grid grid-cols-[minmax(0,1fr)] gap-3 rounded-card border border-hairline p-3">
       {a.open && (
         <>
           <div className="grid gap-1.5">
@@ -855,7 +861,7 @@ function Tracking({ a, meta, manage }: { a: Applicant; meta?: ApplicantsMeta; ma
             )}
           </div>
 
-          <div className="grid gap-3 sm:grid-cols-2">
+          <div className="grid grid-cols-[minmax(0,1fr)] gap-3 sm:grid-cols-2">
             <Field label="Case lead">
               {manage ? (
                 <Select
@@ -1161,6 +1167,9 @@ function AcceptDialog({ a, onClose, onMoveIn }: { a: Applicant; onClose: () => v
           </Field>
         </div>
         {a.caseLead && <p className="text-label text-muted">{a.caseLead.name} carries over as their case lead.</p>}
+        {a.documents.items.some((i) => i.fileCount > 0) && (
+          <p className="text-label text-muted">Their documents go on their record.</p>
+        )}
         {a.household.length > 0 && (
           <p className="text-label text-muted">
             Their household goes on the roster with them, as household members: {a.household.map((m) => `${m.displayName} (${shortRelation(m.relation)?.toLowerCase()})`).join(", ")}.
@@ -1218,7 +1227,7 @@ function Household({ a, edit }: { a: Applicant; edit: boolean }) {
   }
 
   return (
-    <section className="grid gap-2 rounded-card border border-hairline p-3">
+    <section className="grid grid-cols-[minmax(0,1fr)] gap-2 rounded-card border border-hairline p-3">
       <div className="flex items-center justify-between gap-2">
         <p className="text-label font-semibold text-ink">
           Household
@@ -1275,6 +1284,167 @@ function Household({ a, edit }: { a: Applicant; edit: boolean }) {
           </ul>
         )
       )}
+      <ErrorLine error={error} />
+    </section>
+  );
+}
+
+// ── Documents ────────────────────────────────────────────────────────────
+
+const fileSize = (n: number) => (n < 1024 * 1024 ? `${Math.max(1, Math.round(n / 1024))} KB` : `${(n / 1024 / 1024).toFixed(1)} MB`);
+
+/**
+ * What's needed before move-in (backend APPLICANT_DOCUMENTS): each item received
+ * (a file, or marked as seen), not needed, or missing. Files are added while
+ * they're applying, by people who can change client information, and move to
+ * their record on Accept; the marks can change until they move in. People
+ * without client information see the statuses, not the files.
+ */
+function Documents({ a, meta, manage }: { a: Applicant; meta?: ApplicantsMeta; manage: boolean }) {
+  const { can } = useAuth();
+  const toast = useToast();
+  const refresh = useResidencyRefresh();
+  const seeFiles = can("clients.view");
+  const accepted = a.stage === "accepted";
+  const addFiles = manage && can("clients.edit") && a.open && !accepted;
+  const canMark = manage && a.open;
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const fileRef = useRef<HTMLInputElement>(null);
+  const forItem = useRef<string | null>(null);
+  const d = a.documents;
+
+  async function run(what: () => Promise<unknown>, done: string) {
+    setBusy(true);
+    setError(null);
+    try {
+      await what();
+      await refresh();
+      toast(done);
+    } catch (e) {
+      setError(errorMessage(e, "Could not save."));
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  function pick(item: string) {
+    forItem.current = item;
+    fileRef.current?.click();
+  }
+
+  const files = d.items.reduce((n, i) => n + i.fileCount, 0);
+  return (
+    <section className="grid grid-cols-[minmax(0,1fr)] gap-2 rounded-card border border-hairline p-3">
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <p className="text-label font-semibold text-ink">
+          Documents
+          <span className={cn("font-normal", d.missing ? "text-status-amberText" : "text-muted")}> · {d.missing ? `missing ${d.missing} of ${d.needed}` : "everything's in"}</span>
+        </p>
+        {manage && a.open && a.waitingOn === "documents" && d.missing === 0 && (
+          <Button size="sm" variant="secondary" disabled={busy} onClick={() => void run(() => applicantsApi.waiting(a.id, { version: a.version, waitingOn: null }), "No longer waiting on documents.")}>
+            Stop waiting on documents
+          </Button>
+        )}
+      </div>
+      {accepted && a.resident && files === 0 && (
+        <p className="text-micro text-muted">
+          Their files are on <Link to={`/tenants/${a.resident.id}`} className="text-accent hover:underline">their record</Link>; add any more there.
+        </p>
+      )}
+      <ul className="grid grid-cols-[minmax(0,1fr)] gap-1.5">
+        {d.items.map((i) => (
+          <li key={i.key} className="grid grid-cols-[minmax(0,1fr)] gap-1 rounded-input bg-subtle px-2.5 py-2">
+            <div className="flex flex-wrap items-center gap-2">
+              {i.status === "received" ? (
+                <CheckCircle2 className="h-4 w-4 shrink-0 text-status-greenText" aria-label="Received" />
+              ) : i.status === "not_needed" ? (
+                <MinusCircle className="h-4 w-4 shrink-0 text-muted" aria-label="Not needed" />
+              ) : (
+                <Circle className="h-4 w-4 shrink-0 text-status-amberText" aria-label="Missing" />
+              )}
+              <span className="min-w-0 flex-1">
+                <span className={cn("block text-label font-semibold", i.status === "not_needed" ? "text-muted line-through" : "text-ink")}>{i.label}</span>
+                <span className="block text-micro text-muted">
+                  {i.fileCount
+                    ? `${i.fileCount} ${i.fileCount === 1 ? "file" : "files"}`
+                    : i.mark === "have"
+                      ? "Seen, no copy kept here"
+                      : i.status === "not_needed"
+                        ? "Not needed"
+                        : i.hint ?? "Missing"}
+                </span>
+              </span>
+              {(addFiles || (canMark && i.fileCount === 0)) && (
+                // Its own line on a phone, beside the name on anything wider.
+                <span className="flex basis-full gap-2 pl-6 sm:basis-auto sm:pl-0">
+              {addFiles && (
+                <Button size="sm" variant="secondary" onClick={() => pick(i.key)} disabled={busy} aria-label={`Add a file for ${i.label}`} className="h-8">
+                  <Upload className="h-3.5 w-3.5" /> File
+                </Button>
+              )}
+              {canMark && i.fileCount === 0 && (
+                <Select
+                  value={i.mark ?? ""}
+                  onChange={(e) => {
+                    const mark = (e.target.value || null) as "have" | "not_needed" | null;
+                    void run(() => applicantsApi.markDocument(a.id, { version: a.version, item: i.key, mark }), mark === "have" ? `${i.label}: seen.` : mark === "not_needed" ? `${i.label}: not needed.` : `${i.label}: missing.`);
+                  }}
+                  disabled={busy}
+                  aria-label={`${i.label} status`}
+                  placeholder="Missing"
+                  options={[
+                    { value: "have", label: "Seen, no copy" },
+                    { value: "not_needed", label: "Not needed" },
+                  ]}
+                  className="h-8 flex-1 text-micro sm:w-[140px] sm:flex-none"
+                />
+              )}
+                </span>
+              )}
+            </div>
+            {seeFiles && i.files.length > 0 && (
+              <ul className="grid grid-cols-[minmax(0,1fr)] gap-1 pl-6">
+                {i.files.map((f) => (
+                  <li key={f.id} className="flex items-center gap-2 text-micro">
+                    <FileText className="h-3.5 w-3.5 shrink-0 text-muted" aria-hidden />
+                    <a href={applicantDocumentUrl(a.id, f.id)} target="_blank" rel="noreferrer" className="min-w-0 truncate font-semibold text-accent hover:underline">{f.name}</a>
+                    <span className="shrink-0 text-muted">{fileSize(f.size)} · {f.createdByName}</span>
+                    {addFiles && (
+                      <Button
+                        variant="ghost"
+                        size="sm"
+                        className="ml-auto h-7 px-2"
+                        disabled={busy}
+                        aria-label={`Remove ${f.name}`}
+                        onClick={() => {
+                          if (window.confirm(`Remove ${f.name} from the application?`)) void run(() => applicantsApi.removeDocument(a.id, f.id), "File removed.");
+                        }}
+                      >
+                        <Trash2 className="h-3.5 w-3.5" />
+                      </Button>
+                    )}
+                  </li>
+                ))}
+              </ul>
+            )}
+            {!seeFiles && i.fileCount > 0 && <p className="pl-6 text-micro text-muted">Only people with client information open the files.</p>}
+          </li>
+        ))}
+      </ul>
+      {addFiles && <p className="text-micro text-muted">PDFs, photos or Word files, up to 20 MB. They move to their record when they're accepted.</p>}
+      <input
+        ref={fileRef}
+        type="file"
+        accept={meta?.documentAccept}
+        className="hidden"
+        onChange={(e) => {
+          const file = e.target.files?.[0];
+          const item = forItem.current;
+          e.target.value = "";
+          if (file && item) void run(() => uploadApplicantDocument(a.id, item, file), `Added ${file.name}.`);
+        }}
+      />
       <ErrorLine error={error} />
     </section>
   );

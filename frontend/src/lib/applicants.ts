@@ -1,5 +1,6 @@
 import { useQuery } from "@tanstack/react-query";
-import { api } from "./api";
+import { api, API_BASE, ApiError, NetworkError } from "./api";
+import { shrinkPhotoFile } from "./upload";
 import type { ClientValue, IntakeSection, SiteRef, Tenant } from "./types";
 
 /**
@@ -37,6 +38,30 @@ export interface ApplicantMember {
   relation: string;
   residentId: string | null;
 }
+/** A file kept for one checklist item (names only for people with client information). */
+export interface ApplicantFile {
+  id: string;
+  name: string;
+  mime: string;
+  size: number;
+  createdAt: string;
+  createdByName: string;
+}
+export interface ApplicantDocItem {
+  key: string;
+  label: string;
+  hint: string | null;
+  status: "received" | "missing" | "not_needed";
+  mark: "have" | "not_needed" | null;
+  fileCount: number;
+  files: ApplicantFile[];
+}
+export interface ApplicantChecklist {
+  items: ApplicantDocItem[];
+  missing: number;
+  needed: number;
+}
+
 export type ApplicantMemberInput = { firstName: string; lastName: string; dateOfBirth: string | null; relation: string };
 
 export interface Applicant {
@@ -77,6 +102,8 @@ export interface Applicant {
   contacts: ApplicantContact[];
   /** Who's applying with them (household sites). */
   household: ApplicantMember[];
+  /** What's needed before move-in, and what's in. */
+  documents: ApplicantChecklist;
   /** Still in the pipeline, or accepted and not moved in yet. */
   open: boolean;
   /** "Waiting to move in", "Moved in", "Removed from the roster", or the closed stage. */
@@ -100,6 +127,8 @@ export interface ApplicantContact {
 }
 
 export interface ApplicantsMeta {
+  /** The document checklist's file picker types. */
+  documentAccept?: string;
   waitingOn: { key: string; label: string; hint: string }[];
   contactMethods: string[];
   contactResults: string[];
@@ -208,6 +237,8 @@ export const applicantsApi = {
   accept: (id: string, body: { version: number; date?: string; note?: string | null; moveInPlanned?: string | null }) =>
     api.post<{ applicant: Applicant; resident: Tenant; copied: string[]; household: { added: number; missed: string[] } }>(`/applicants/${id}/accept`, body),
   household: (id: string, body: { version: number; members: ApplicantMemberInput[] }) => api.put<Applicant>(`/applicants/${id}/household`, body),
+  markDocument: (id: string, body: { version: number; item: string; mark: "have" | "not_needed" | null }) => api.post<Applicant>(`/applicants/${id}/document-status`, body),
+  removeDocument: (id: string, docId: string) => api.delete<Applicant>(`/applicants/${encodeURIComponent(id)}/documents/${encodeURIComponent(docId)}`),
   waiting: (id: string, body: { version: number; waitingOn: string | null; note?: string | null }) => api.post<Applicant>(`/applicants/${id}/waiting`, body),
   planMoveIn: (id: string, body: { version: number; date: string | null }) => api.post<Applicant>(`/applicants/${id}/move-in-plan`, body),
   caseLead: (id: string, body: { version: number; caseLead: string | null }) => api.post<Applicant>(`/applicants/${id}/case-lead`, body),
@@ -224,4 +255,35 @@ export function useApplicantLeadChoices(id: string, enabled: boolean) {
     enabled,
     staleTime: 5 * 60_000,
   });
+}
+
+/** Where an application's document opens (PDFs and photos in the browser) or, with download, is saved. */
+export function applicantDocumentUrl(id: string, docId: string, download = false) {
+  return `${API_BASE}/applicants/${encodeURIComponent(id)}/documents/${encodeURIComponent(docId)}${download ? "?download=1" : ""}`;
+}
+
+/** Send one file for a checklist item, as a resident's documents are sent (lib/clientRecord.ts uploadDocument). */
+export async function uploadApplicantDocument(id: string, item: string, file: File): Promise<Applicant> {
+  const toSend = file.type.startsWith("image/") ? await shrinkPhotoFile(file) : file;
+  let res: Response;
+  try {
+    res = await fetch(`${API_BASE}/applicants/${encodeURIComponent(id)}/documents/${encodeURIComponent(item)}`, {
+      method: "POST",
+      credentials: "include",
+      headers: { "Content-Type": "application/octet-stream", "X-File-Name": encodeURIComponent(toSend.name) },
+      body: toSend,
+    });
+  } catch {
+    throw new NetworkError();
+  }
+  if (!res.ok) {
+    let payload: { error?: string; details?: unknown; requestId?: string } | undefined;
+    try {
+      payload = await res.json();
+    } catch {
+      // not JSON (a proxy's page)
+    }
+    throw new ApiError(res.status, payload?.error ?? (res.status === 413 ? "That file is too big." : res.statusText), payload?.details, payload?.requestId);
+  }
+  return (await res.json()) as Applicant;
 }

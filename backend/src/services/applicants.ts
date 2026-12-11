@@ -1,4 +1,6 @@
 import type { Applicant, ApplicantContact, ApplicantMember, ApplicantStep, Prisma, Site } from "@prisma/client";
+import { checkFile, DOCUMENT_ACCEPT } from "./clientDocuments.js";
+import { blobConfigured, deleteBlobs, fileBytes, putBlob } from "./fileStore.js";
 import { prisma } from "../prisma.js";
 import { badRequest, HttpError } from "../http.js";
 import { audit, diff, type Actor } from "./audit.js";
@@ -82,6 +84,8 @@ export function applicantMeta(canSeeClient = false) {
     contactMethods: CONTACT_METHODS,
     contactResults: CONTACT_RESULTS,
     acceptFrom: ACCEPT_FROM,
+    /** The file picker's types, for the document checklist. */
+    documentAccept: DOCUMENT_ACCEPT,
     referralSources: clientField("referralSource")?.options ?? [],
     programs: programs(),
   };
@@ -331,7 +335,11 @@ function nextClient(raw: unknown, before: ClientValues, canSeeClient: boolean): 
 
 type Ctx = { actor: Actor; userId: string | null; byName: string; canSeeClient?: boolean };
 type SiteRow = Pick<Site, "id" | "code" | "name">;
-type WithSteps = Applicant & { steps: ApplicantStep[]; contacts: ApplicantContact[]; members: ApplicantMember[] };
+/** An application document's columns without its bytes. */
+export const APPLICANT_DOC_SELECT = { id: true, item: true, name: true, mime: true, size: true, createdAt: true, createdByName: true } satisfies Prisma.ApplicantDocumentSelect;
+type DocRow = Prisma.ApplicantDocumentGetPayload<{ select: typeof APPLICANT_DOC_SELECT }>;
+type WithSteps = Applicant & { steps: ApplicantStep[]; contacts: ApplicantContact[]; members: ApplicantMember[]; documents: DocRow[] };
+const WITH_ALL = { steps: true, contacts: true, members: true, documents: { where: { removedAt: null }, select: APPLICANT_DOC_SELECT } } as const;
 
 const conflict = () => new HttpError(409, "Someone else changed this applicant while you were working on it. Reload and try again.");
 
@@ -484,6 +492,8 @@ export function applicantOut(a: WithSteps, extra: { siteName?: string; resident?
     contacts: [...a.contacts]
       .sort((x, y) => y.date.getTime() - x.date.getTime() || y.createdAt.getTime() - x.createdAt.getTime())
       .map((c) => ({ id: c.id, date: ymd(c.date), method: c.method, result: c.result, note: c.note, byName: c.byName, at: c.createdAt })),
+    /** The document checklist (APPLICANT_DOCUMENTS). */
+    documents: checklistOut(a, a.documents),
     /** Who's applying with them (household sites), in order; residentId once accepted. */
     household: [...a.members]
       .sort((x, y) => x.sortOrder - y.sortOrder)
@@ -552,7 +562,7 @@ async function residentsFor(rows: Applicant[]) {
 
 /** One applicant as the screens get it. */
 export async function viewOf(id: string) {
-  const a = await prisma.applicant.findUniqueOrThrow({ where: { id }, include: { steps: true, contacts: true, members: true } });
+  const a = await prisma.applicant.findUniqueOrThrow({ where: { id }, include: WITH_ALL });
   const [site, residents, leads] = await Promise.all([prisma.site.findUnique({ where: { id: a.siteId }, select: { name: true } }), residentsFor([a]), leadsFor([a])]);
   return applicantOut(a, {
     siteName: site?.name,
@@ -572,7 +582,7 @@ export async function listApplicants(sites: SiteRow[], filters: { stage?: Stage 
   if (filters.program) where.program = filters.program;
   // Closed ones only ever grow: leave them out of the query when they aren't wanted.
   if (filters.status === "open" && !filters.stage) where.stage = { in: [...OPEN_STAGES, "accepted"] };
-  const rows = await prisma.applicant.findMany({ where, include: { steps: true, contacts: true, members: true }, orderBy: [{ stageDate: "asc" }, { createdAt: "asc" }], take: LIST_CAP + 1 });
+  const rows = await prisma.applicant.findMany({ where, include: WITH_ALL, orderBy: [{ stageDate: "asc" }, { createdAt: "asc" }], take: LIST_CAP + 1 });
   const truncated = rows.length > LIST_CAP;
   const [residents, leads] = await Promise.all([residentsFor(rows), leadsFor(rows)]);
   const names = new Map(sites.map((s) => [s.id, s.name]));
@@ -816,6 +826,24 @@ export async function acceptApplicant(
   ]);
 
 
+  // What they brought for the application goes on their record.
+  let movedDocs: string[] = [];
+  try {
+    movedDocs = await moveDocumentsToResident(ctx, a, resident.id);
+  } catch (err) {
+    console.warn(`[applicants] documents for ${a.id} not moved`, err);
+  }
+  if (movedDocs.length) {
+    await audit({
+      actor: ctx.actor,
+      action: "client.document_added",
+      tenantId: resident.id,
+      siteId: a.siteId,
+      summary: `Added ${movedDocs.length} ${movedDocs.length === 1 ? "document" : "documents"} to ${displayName(resident)}'s record from their application (${movedDocs.join(", ")})`,
+      changes: { documents: movedDocs },
+    });
+  }
+
   // Their household goes on the roster with them, linked to them as head of household.
   const members = await prisma.applicantMember.findMany({ where: { applicantId: a.id }, orderBy: { sortOrder: "asc" } });
   const added: string[] = [];
@@ -864,7 +892,181 @@ export async function acceptApplicant(
     // On the resident's History, which everyone at the site reads: the day, not the note.
     changes: { date, ...(planned ? { moveInPlanned: planned } : {}), ...(added.length ? { household: added } : {}) },
   });
-  return { applicant: await viewOf(a.id), resident, copied, household: { added: added.length, missed } };
+  return { applicant: await viewOf(a.id), resident, copied, household: { added: added.length, missed }, documents: movedDocs.length };
+}
+
+// ── Documents: the checklist of what's needed to move in ─────────────────
+
+/**
+ * What an application needs before move-in. kind: where the file lands on the
+ * resident's record (services/clientDocuments.ts DOCUMENT_KINDS) when they're accepted.
+ */
+export const APPLICANT_DOCUMENTS = [
+  { key: "id", label: "Photo ID", kind: "id", hint: "State ID, driver's license, passport or IDNYC." },
+  { key: "ssn", label: "Social Security card", kind: "id", hint: null },
+  { key: "income", label: "Proof of income", kind: "income", hint: "Benefits letter, pay stubs, or a letter saying there's none." },
+  { key: "approval", label: "HRA approval letter", kind: "benefits", hint: "The supportive housing approval (2010e)." },
+  { key: "eligibility", label: "Proof of disability or homelessness", kind: "medical", hint: "Whatever their program asks for." },
+] as const;
+export type DocumentItem = (typeof APPLICANT_DOCUMENTS)[number]["key"];
+const docItem = (raw: unknown) => APPLICANT_DOCUMENTS.find((d) => d.key === raw) ?? null;
+const DOCUMENT_MARKS = ["have", "not_needed"] as const;
+type DocumentMark = (typeof DOCUMENT_MARKS)[number];
+/** At most this many files on one application (removed ones not counted). */
+const MAX_APPLICANT_FILES = 40;
+
+
+function marksOf(raw: string | null): Partial<Record<DocumentItem, DocumentMark>> {
+  if (!raw) return {};
+  try {
+    const v = JSON.parse(raw) as Record<string, unknown>;
+    return Object.fromEntries(Object.entries(v ?? {}).filter(([k, m]) => docItem(k) && (DOCUMENT_MARKS as readonly unknown[]).includes(m))) as Partial<Record<DocumentItem, DocumentMark>>;
+  } catch {
+    return {};
+  }
+}
+
+/**
+ * The checklist: each item received (a file, or marked as seen), not needed, or
+ * missing. missing / needed is what a card says. Files are listed for people with
+ * client information; the routes leave them out for anyone else (fileCount stays).
+ */
+function checklistOut(a: Applicant, files: DocRow[]) {
+  const marks = marksOf(a.documentStatus);
+  const items = APPLICANT_DOCUMENTS.map((d) => {
+    const mine = files
+      .filter((f) => f.item === d.key)
+      .sort((x, y) => y.createdAt.getTime() - x.createdAt.getTime())
+      .map((f) => ({ id: f.id, name: f.name, mime: f.mime, size: f.size, createdAt: f.createdAt, createdByName: f.createdByName }));
+    const mark = marks[d.key] ?? null;
+    const status = mine.length || mark === "have" ? "received" : mark === "not_needed" ? "not_needed" : "missing";
+    return { key: d.key, label: d.label, hint: d.hint, status, mark, fileCount: mine.length, files: mine };
+  });
+  return { items, missing: items.filter((i) => i.status === "missing").length, needed: items.filter((i) => i.status !== "not_needed").length };
+}
+
+const notWhileAccepted = (a: Applicant) =>
+  badRequest(a.stage === "accepted" ? `${displayName(a)} is on the roster: their documents are on their record.` : `${displayName(a)}'s application is closed.`);
+
+/** Keep a file for one checklist item (clients.edit, checked by the route). */
+export async function addApplicantDocument(ctx: Ctx, a: Applicant & { site: SiteRow }, input: { item: unknown; name: string; data: unknown }) {
+  const item = docItem(input.item);
+  if (!item) throw badRequest(`Pick which document it is: ${APPLICANT_DOCUMENTS.map((d) => d.label).join(", ")}.`);
+  if (!isOpen(a.stage)) throw notWhileAccepted(a);
+  const file = checkFile(input.name, input.data);
+  if ((await prisma.applicantDocument.count({ where: { applicantId: a.id, removedAt: null } })) >= MAX_APPLICANT_FILES) {
+    throw badRequest(`An application holds up to ${MAX_APPLICANT_FILES} files. Remove one first.`);
+  }
+  const storageKey = blobConfigured() ? await putBlob(`applicants/${a.id}`, file.data, file.mime) : null;
+  try {
+    await prisma.applicantDocument.create({
+      data: {
+        applicantId: a.id, item: item.key, name: file.name, mime: file.mime, size: file.data.length,
+        data: storageKey ? null : file.data, storageKey, createdById: ctx.userId, createdByName: ctx.byName.slice(0, 255),
+      },
+    });
+  } catch (err) {
+    if (storageKey) await deleteBlobs([storageKey]);
+    throw err;
+  }
+  await audit({
+    actor: ctx.actor,
+    action: "applicant.document_added",
+    siteId: a.siteId,
+    summary: `Added ${item.label} (${file.name}) to applicant ${displayName(a)}'s application at ${a.site.name}`,
+    changes: { item: item.key, name: file.name, size: file.data.length },
+  });
+  return viewOf(a.id);
+}
+
+/** One of their documents that hasn't been removed, with what's needed to read it. */
+export async function applicantDocument(a: Applicant, docId: string) {
+  const doc = await prisma.applicantDocument.findFirst({ where: { id: docId, applicantId: a.id, removedAt: null }, select: { ...APPLICANT_DOC_SELECT, storageKey: true } });
+  if (!doc) throw new HttpError(404, "That document isn't on this application.");
+  return doc;
+}
+
+export async function applicantDocumentBytes(doc: { id: string; storageKey: string | null }): Promise<Buffer> {
+  if (doc.storageKey) return fileBytes({ id: doc.id, storageKey: doc.storageKey, data: null });
+  return fileBytes(await prisma.applicantDocument.findUniqueOrThrow({ where: { id: doc.id }, select: { id: true, data: true, storageKey: true } }));
+}
+
+export const applicantDocumentWords = (d: { item: string; name: string }) => `${docItem(d.item)?.label ?? "Document"}: ${d.name}`;
+
+/** Take one off the application. It's kept, marked removed, as on a resident's record. */
+export async function removeApplicantDocument(ctx: Ctx, a: Applicant & { site: SiteRow }, docId: string) {
+  if (!isOpen(a.stage)) throw notWhileAccepted(a);
+  const doc = await applicantDocument(a, docId);
+  await prisma.applicantDocument.update({ where: { id: doc.id }, data: { removedAt: new Date(), removedById: ctx.userId, removedByName: ctx.byName.slice(0, 255) } });
+  await audit({
+    actor: ctx.actor,
+    action: "applicant.document_removed",
+    siteId: a.siteId,
+    summary: `Removed ${applicantDocumentWords(doc)} from applicant ${displayName(a)}'s application at ${a.site.name}`,
+    changes: { documentId: doc.id },
+  });
+  return viewOf(a.id);
+}
+
+/**
+ * Mark a checklist item: "have" (seen, no copy kept here), "not_needed", or null
+ * to clear the mark. While they're open, accepted and not moved in included.
+ */
+export async function markApplicantDocument(ctx: Ctx, a: Applicant & { site: SiteRow }, input: { version: number; item: unknown; mark: unknown }) {
+  if (a.version !== input.version) throw conflict();
+  const item = docItem(input.item);
+  if (!item) throw badRequest("Pick a document on the checklist.");
+  const mark = input.mark === null || input.mark === "" ? null : (DOCUMENT_MARKS as readonly unknown[]).includes(input.mark) ? (input.mark as DocumentMark) : undefined;
+  if (mark === undefined) throw badRequest('Mark it "have" or "not_needed", or clear it.');
+  if (!(await stillOpen(a))) throw badRequest(`${displayName(a)} has moved in or left: the checklist is done.`);
+  const marks = marksOf(a.documentStatus);
+  if ((marks[item.key] ?? null) === mark) return viewOf(a.id);
+  if (mark) marks[item.key] = mark;
+  else delete marks[item.key];
+  const saved = await prisma.applicant.updateMany({
+    where: { id: a.id, version: input.version },
+    data: { documentStatus: JSON.stringify(marks), updatedById: ctx.userId, version: { increment: 1 } },
+  });
+  if (!saved.count) throw conflict();
+  await audit({
+    actor: ctx.actor,
+    action: "applicant.document_marked",
+    siteId: a.siteId,
+    summary: `${item.label} for applicant ${displayName(a)} at ${a.site.name}: ${mark === "have" ? "seen, no copy kept" : mark === "not_needed" ? "not needed" : "back to missing"}`,
+    changes: { item: item.key, mark },
+  });
+  return viewOf(a.id);
+}
+
+/**
+ * Accept: their documents move to the resident's record, under the kind each
+ * checklist item maps to (the bytes, or the blob, go with them), and the items
+ * they covered stay received on the application.
+ */
+async function moveDocumentsToResident(ctx: Ctx, a: Applicant, residentId: string): Promise<string[]> {
+  const docs = await prisma.applicantDocument.findMany({ where: { applicantId: a.id, removedAt: null }, orderBy: { createdAt: "asc" } });
+  const moved: string[] = [];
+  const covered = new Set<DocumentItem>();
+  for (const d of docs) {
+    const item = docItem(d.item);
+    await prisma.$transaction([
+      prisma.clientDocument.create({
+        data: {
+          tenantId: residentId, siteId: a.siteId, kind: item?.kind ?? "other", label: item?.label ?? null, name: d.name, mime: d.mime, size: d.size,
+          data: d.data, storageKey: d.storageKey, createdById: d.createdById, createdByName: d.createdByName,
+        },
+      }),
+      prisma.applicantDocument.delete({ where: { id: d.id } }),
+    ]);
+    moved.push(applicantDocumentWords(d));
+    if (item) covered.add(item.key);
+  }
+  if (covered.size) {
+    const marks = marksOf(a.documentStatus);
+    for (const k of covered) marks[k] = "have";
+    await prisma.applicant.update({ where: { id: a.id }, data: { documentStatus: JSON.stringify(marks) } });
+  }
+  return moved;
 }
 
 // ── Household: who's applying with them ──────────────────────────────────
