@@ -122,6 +122,7 @@ s3_appservice() {
     JWT_SECRET="@Microsoft.KeyVault(SecretUri=$KVS/JWT-SECRET/)" \
     MICROSOFT_CLIENT_SECRET="@Microsoft.KeyVault(SecretUri=$KVS/MICROSOFT-CLIENT-SECRET/)" \
     TOKEN_ENCRYPTION_KEY="@Microsoft.KeyVault(SecretUri=$KVS/TOKEN-ENCRYPTION-KEY/)" \
+    SSN_ENCRYPTION_KEY="@Microsoft.KeyVault(SecretUri=$KVS/SSN-ENCRYPTION-KEY/)" \
     DATABASE_URL="@Microsoft.KeyVault(SecretUri=$KVS/DATABASE-URL/)" -o none
   az webapp config appsettings set -n app-forms-web-$ENV -g $RG --settings \
     WEBSITES_PORT=5200 NODE_ENV=production APPLICATIONINSIGHTS_CONNECTION_STRING="$APPI_CONN" -o none
@@ -147,6 +148,8 @@ Section 4 is manual (two Key Vault openings and the SQL user). Paste these in or
   az keyvault update -n \$KV -g \$RG --public-network-access Enabled -o none; sleep 20
   az keyvault secret set --vault-name \$KV -n JWT-SECRET --value "\$(openssl rand -base64 48)" -o none
   az keyvault secret set --vault-name \$KV -n TOKEN-ENCRYPTION-KEY --value "\$(openssl rand -base64 32)" -o none
+  # Never regenerate this one once residents' SSNs are stored: they can't be read without it.
+  az keyvault secret set --vault-name \$KV -n SSN-ENCRYPTION-KEY --value "\$(openssl rand -base64 32)" -o none
   SECRET=\$(az ad app credential reset --id $CLIENT_ID --display-name $KV --years 1 --append --query password -o tsv)
   az keyvault secret set --vault-name \$KV -n MICROSOFT-CLIENT-SECRET --value "\$SECRET" -o none; unset SECRET
 
