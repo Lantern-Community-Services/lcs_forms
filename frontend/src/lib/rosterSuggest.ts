@@ -96,14 +96,8 @@ export function candidatesFor(d: CandidateData): Candidate[] {
       sites();
       programs();
       break;
-    case "ready":
-      add("waiting over 30 days");
-      add("waiting over 90 days");
-      add("added this month");
-      add("high acuity", true);
-      sites();
-      break;
     case "applicants":
+      add("waiting to move in");
       add("referred");
       add("eligibility review");
       add("eligible");

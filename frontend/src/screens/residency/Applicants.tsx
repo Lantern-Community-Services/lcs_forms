@@ -50,7 +50,7 @@ const columnLabel = (meta: ApplicantsMeta | undefined, key: string) =>
   key === "accepted" ? "Accepted, waiting to move in" : meta?.stages.find((s) => s.key === key)?.label ?? key;
 
 /** MoveInDialog reads only a resident's id and name. */
-const asResident = (r: { id: string; displayName: string }) => ({ id: r.id, displayName: r.displayName }) as Tenant;
+export const asResident = (r: { id: string; displayName: string }) => ({ id: r.id, displayName: r.displayName }) as Tenant;
 
 export function ApplicantsPage() {
   const { can, user } = useAuth();
@@ -608,8 +608,8 @@ const FORM_ID = "applicant-form";
 /**
  * Add an applicant, or change one's application: everything PlanStreet's intake
  * asked, a section at a time, laid out like a shelter's Add resident (the same
- * questions, components/roster/ShelterIntake.tsx). Only the site and first name
- * are needed to start; the rest fills in as the application goes, and all of it
+ * questions, components/roster/ShelterIntake.tsx). The site, full name and date
+ * of birth are needed to start; the rest fills in as the application goes, and all of it
  * goes to their client information when they're accepted. On a computer a list of
  * the sections sits beside the form, showing how much of each is answered.
  */
@@ -744,8 +744,8 @@ export function DetailsDialog({ a, sites, meta, onClose, onSaved }: { a?: Applic
           </nav>
           <div className="min-w-0 space-y-4">
             <p className="text-label text-muted">
-              Only the site and first name are needed to start; fill in the rest as the application goes. All of it goes to their client information when
-              they&apos;re accepted.
+              The site, their full name and date of birth are needed to start; fill in the rest as the application goes. All of it goes to their client
+              information when they&apos;re accepted.
               {!meta.canSeeClient && " Emergency contacts, demographics and veteran status are client information: people who can see client information fill those in."}
             </p>
             <IntakeQuestions
