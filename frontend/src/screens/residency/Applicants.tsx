@@ -15,10 +15,10 @@ import { MoveInDialog } from "@/components/residency/Dialogs";
 import { IntakeQuestions, intakeApplies, intakeOut, intakeProblems, type IntakeDraft } from "@/components/roster/ShelterIntake";
 import { SitePicker, useSiteSelection } from "@/lib/site";
 import { useAuth } from "@/lib/auth";
-import { fmtDay, todayLocal, useResidencyFor, useResidencyRefresh } from "@/lib/residency";
+import { fmtDay, shortRelation, todayLocal, useResidencyFor, useResidencyMeta, useResidencyRefresh } from "@/lib/residency";
 import {
   applicantsApi, useApplicantLeadChoices, useApplicantReport, useApplicants, useApplicantsMeta, useVacancyMatches,
-  type Applicant, type ApplicantDetails, type ApplicantReport, type ApplicantsMeta, type ApplicantStatus,
+  type Applicant, type ApplicantDetails, type ApplicantMember, type ApplicantReport, type ApplicantsMeta, type ApplicantStatus,
 } from "@/lib/applicants";
 import { useSearchParam } from "@/lib/useSearchParam";
 import { cn, errorMessage } from "@/lib/utils";
@@ -307,6 +307,7 @@ function CardLines({ a, multiSite }: { a: Applicant; multiSite: boolean }) {
           {fits.length > 2 ? ` +${fits.length - 2}` : ""}
         </span>
       )}
+      {a.household.length > 0 && <span className="block truncate text-micro text-muted">Household of {a.household.length + 1}</span>}
       {a.open && a.caseLead && <span className="block truncate text-micro text-muted">Lead: {a.caseLead.name}</span>}
       {a.open && a.contacts.length > 0 && (
         <span className="block truncate text-micro text-muted">
@@ -450,6 +451,7 @@ export function ApplicantDialog({
   const closed = !a.open && !accepted;
   const canAccept = (meta?.acceptFrom ?? []).includes(a.stage);
   const waiting = accepted && a.resident?.status === "active" && !a.resident.movedIn;
+  const householdSite = Boolean(sites.find((s) => s.id === a.siteId)?.households);
 
   if (mode === "edit") return <DetailsDialog a={a} sites={sites} meta={meta} onClose={() => setMode(null)} />;
   if (mode === "move" || mode === "close") return <StageDialog a={a} meta={meta} closing={mode === "close"} onClose={() => setMode(null)} />;
@@ -495,6 +497,7 @@ export function ApplicantDialog({
         )}
         {!manage && a.open && !accepted && <p className="text-micro text-muted">Only people who manage the roster move applicants along.</p>}
         {(a.open || a.contacts.length > 0) && <Tracking a={a} meta={meta} manage={manage} />}
+        {(a.household.length > 0 || (householdSite && a.open && !accepted)) && <Household a={a} edit={manage && householdSite && a.open && !accepted} />}
         <dl className="grid grid-cols-[140px_minmax(0,1fr)] gap-x-3 gap-y-1.5 text-label">
           <dt className="text-muted">Site</dt>
           <dd className="min-w-0 break-words text-ink">{a.siteName ?? "—"}</dd>
@@ -1105,7 +1108,8 @@ function AcceptDialog({ a, onClose, onMoveIn }: { a: Applicant; onClose: () => v
     try {
       const r = await applicantsApi.accept(a.id, { version: a.version, date, note: note.trim() || null, moveInPlanned: planned || null });
       await refresh();
-      toast(`${a.displayName} is on the roster.`);
+      toast(r.household.added ? `${a.displayName} and ${r.household.added} household ${r.household.added === 1 ? "member are" : "members are"} on the roster.` : `${a.displayName} is on the roster.`);
+      if (r.household.missed.length) toast(`Couldn't add ${r.household.missed.join(", ")}: add them on the roster by hand.`, "error");
       setResident(r.resident);
     } catch (e) {
       setError(errorMessage(e, "Could not accept them."));
@@ -1157,11 +1161,121 @@ function AcceptDialog({ a, onClose, onMoveIn }: { a: Applicant; onClose: () => v
           </Field>
         </div>
         {a.caseLead && <p className="text-label text-muted">{a.caseLead.name} carries over as their case lead.</p>}
+        {a.household.length > 0 && (
+          <p className="text-label text-muted">
+            Their household goes on the roster with them, as household members: {a.household.map((m) => `${m.displayName} (${shortRelation(m.relation)?.toLowerCase()})`).join(", ")}.
+          </p>
+        )}
         <Field label="Note">
           <Textarea value={note} onChange={(e) => setNote(e.target.value)} maxLength={2000} rows={2} />
         </Field>
         <ErrorLine error={error} />
       </div>
     </ResponsiveDialog>
+  );
+}
+
+// ── Household ────────────────────────────────────────────────────────────
+
+type MemberDraft = { firstName: string; lastName: string; dateOfBirth: string; relation: string };
+const toDraft = (m: ApplicantMember): MemberDraft => ({ firstName: m.firstName, lastName: m.lastName, dateOfBirth: m.dateOfBirth ?? "", relation: m.relation });
+
+/**
+ * Who's applying with them, at a household site. On Accept each goes on the
+ * roster linked to the applicant as head of household, and they move in together.
+ * Changed here until they're accepted; on the roster after.
+ */
+function Household({ a, edit }: { a: Applicant; edit: boolean }) {
+  const toast = useToast();
+  const refresh = useResidencyRefresh();
+  const { data: rmeta } = useResidencyMeta(edit);
+  const [rows, setRows] = useState<MemberDraft[] | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const relations = (rmeta?.relations ?? []).filter((r) => r !== rmeta?.head).map((r) => ({ value: r, label: shortRelation(r) ?? r }));
+  const set = (i: number, k: keyof MemberDraft, v: string) => setRows((rs) => rs!.map((r, j) => (j === i ? { ...r, [k]: v } : r)));
+
+  async function save() {
+    if (!rows) return;
+    const list = rows.filter((r) => r.firstName.trim() || r.lastName.trim() || r.dateOfBirth || r.relation);
+    const missing = list.findIndex((r) => !r.firstName.trim() || !r.relation);
+    if (missing >= 0) return setError(`Household member ${missing + 1}: enter a first name and how they're related to ${a.displayName}.`);
+    setBusy(true);
+    setError(null);
+    try {
+      await applicantsApi.household(a.id, {
+        version: a.version,
+        members: list.map((r) => ({ firstName: r.firstName.trim(), lastName: r.lastName.trim(), dateOfBirth: r.dateOfBirth || null, relation: r.relation })),
+      });
+      await refresh();
+      toast(list.length ? `Household saved: ${list.length + 1} people.` : `${a.displayName} is applying on their own.`);
+      setRows(null);
+    } catch (e) {
+      setError(errorMessage(e, "Could not save the household."));
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return (
+    <section className="grid gap-2 rounded-card border border-hairline p-3">
+      <div className="flex items-center justify-between gap-2">
+        <p className="text-label font-semibold text-ink">
+          Household
+          <span className="font-normal text-muted"> · {a.household.length ? `${a.household.length + 1} people` : "applying on their own"}</span>
+        </p>
+        {edit && !rows && (
+          <Button size="sm" variant="secondary" onClick={() => setRows(a.household.length ? a.household.map(toDraft) : [{ firstName: "", lastName: "", dateOfBirth: "", relation: "" }])}>
+            {a.household.length ? "Change" : "Add people"}
+          </Button>
+        )}
+      </div>
+      {rows ? (
+        <>
+          <p className="text-micro text-muted">{a.displayName} is head of household. Everyone here goes on the roster with them when they're accepted.</p>
+          {rows.map((r, i) => (
+            <div key={i} className="grid grid-cols-2 gap-2 rounded-input bg-subtle p-2">
+              <div className="col-span-2 flex items-center justify-between">
+                <span className="text-micro font-semibold text-muted">Household member {i + 1}</span>
+                <Button variant="ghost" size="sm" onClick={() => setRows((rs) => rs!.filter((_, j) => j !== i))} aria-label={`Remove household member ${i + 1}`} className="h-7 px-2">
+                  <Trash2 className="h-3.5 w-3.5" />
+                </Button>
+              </div>
+              <Input value={r.firstName} onChange={(e) => set(i, "firstName", e.target.value)} placeholder="First name" aria-label={`Household member ${i + 1} first name`} maxLength={80} className={big} />
+              <Input value={r.lastName} onChange={(e) => set(i, "lastName", e.target.value)} placeholder="Last name" aria-label={`Household member ${i + 1} last name`} maxLength={80} className={big} />
+              <Input type="date" value={r.dateOfBirth} max={todayLocal()} onChange={(e) => set(i, "dateOfBirth", e.target.value)} aria-label={`Household member ${i + 1} date of birth`} className={big} />
+              <Select value={r.relation} onChange={(e) => set(i, "relation", e.target.value)} placeholder="Relation" options={relations} aria-label={`Household member ${i + 1} relation`} className={big} />
+            </div>
+          ))}
+          <div className="flex flex-wrap items-center gap-2">
+            <Button size="sm" variant="secondary" onClick={() => setRows((rs) => [...rs!, { firstName: "", lastName: "", dateOfBirth: "", relation: "" }])} disabled={rows.length >= 12}>
+              <Plus className="h-3.5 w-3.5" /> Add someone
+            </Button>
+            <span className="flex-1" />
+            <Button size="sm" variant="secondary" onClick={() => { setRows(null); setError(null); }} disabled={busy}>Cancel</Button>
+            <Button size="sm" onClick={() => void save()} disabled={busy}>{busy ? "Saving…" : "Save household"}</Button>
+          </div>
+        </>
+      ) : (
+        a.household.length > 0 && (
+          <ul className="grid gap-1 text-label">
+            {a.household.map((m) => (
+              <li key={m.id} className="flex flex-wrap gap-x-2">
+                {m.residentId ? (
+                  <Link to={`/tenants/${m.residentId}`} className="font-semibold text-accent hover:underline">{m.displayName}</Link>
+                ) : (
+                  <span className="font-semibold text-ink">{m.displayName}</span>
+                )}
+                <span className="text-muted">
+                  {shortRelation(m.relation)}
+                  {m.age !== null ? ` · ${m.age}` : ""}
+                </span>
+              </li>
+            ))}
+          </ul>
+        )
+      )}
+      <ErrorLine error={error} />
+    </section>
   );
 }

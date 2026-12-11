@@ -1,11 +1,11 @@
-import type { Applicant, ApplicantContact, ApplicantStep, Prisma, Site } from "@prisma/client";
+import type { Applicant, ApplicantContact, ApplicantMember, ApplicantStep, Prisma, Site } from "@prisma/client";
 import { prisma } from "../prisma.js";
 import { badRequest, HttpError } from "../http.js";
 import { audit, diff, type Actor } from "./audit.js";
 import { clientField, ClientFieldError, fieldApplies, parseClientValue, programs, type ClientField, type ClientValue, type ClientValues } from "./clientFields.js";
 import { ageOn, caseLeadChoices, fieldWords, saveProfile } from "./clientProfile.js";
 import { displayName, type TenantDTO } from "./roster.js";
-import { moveDate, unitsAt } from "./residency.js";
+import { HEAD, HOUSEHOLD_RELATIONS, moveDate, unitsAt } from "./residency.js";
 import { addDays, day, todayNY, ymd } from "./checklist.js";
 
 /**
@@ -331,7 +331,7 @@ function nextClient(raw: unknown, before: ClientValues, canSeeClient: boolean): 
 
 type Ctx = { actor: Actor; userId: string | null; byName: string; canSeeClient?: boolean };
 type SiteRow = Pick<Site, "id" | "code" | "name">;
-type WithSteps = Applicant & { steps: ApplicantStep[]; contacts: ApplicantContact[] };
+type WithSteps = Applicant & { steps: ApplicantStep[]; contacts: ApplicantContact[]; members: ApplicantMember[] };
 
 const conflict = () => new HttpError(409, "Someone else changed this applicant while you were working on it. Reload and try again.");
 
@@ -484,6 +484,13 @@ export function applicantOut(a: WithSteps, extra: { siteName?: string; resident?
     contacts: [...a.contacts]
       .sort((x, y) => y.date.getTime() - x.date.getTime() || y.createdAt.getTime() - x.createdAt.getTime())
       .map((c) => ({ id: c.id, date: ymd(c.date), method: c.method, result: c.result, note: c.note, byName: c.byName, at: c.createdAt })),
+    /** Who's applying with them (household sites), in order; residentId once accepted. */
+    household: [...a.members]
+      .sort((x, y) => x.sortOrder - y.sortOrder)
+      .map((m) => {
+        const born = m.dateOfBirth ? ymd(m.dateOfBirth) : null;
+        return { id: m.id, firstName: m.firstName, lastName: m.lastName, displayName: displayName({ ...m, preferredName: null }), dateOfBirth: born, age: ageOn(born), relation: m.relation, residentId: m.tenantId };
+      }),
     tenantId: a.tenantId,
     resident: resident
       ? { id: resident.id, displayName: displayName(resident), status: resident.status, movedIn: resident.movedIn, moveInDate: resident.moveInDate ? ymd(resident.moveInDate) : null }
@@ -518,6 +525,8 @@ function stepLabel(s: ApplicantStep): string {
       return s.detail ? "Move-in planned" : "Planned move-in cleared";
     case "lead":
       return s.detail ? `Case lead: ${s.detail}` : "Case lead removed";
+    case "household":
+      return s.detail && s.detail !== "0" ? `Household: ${Number(s.detail) + 1} people` : "Applying on their own";
     default:
       return STAGE_LABELS[s.stage as Stage] ?? s.stage;
   }
@@ -543,7 +552,7 @@ async function residentsFor(rows: Applicant[]) {
 
 /** One applicant as the screens get it. */
 export async function viewOf(id: string) {
-  const a = await prisma.applicant.findUniqueOrThrow({ where: { id }, include: { steps: true, contacts: true } });
+  const a = await prisma.applicant.findUniqueOrThrow({ where: { id }, include: { steps: true, contacts: true, members: true } });
   const [site, residents, leads] = await Promise.all([prisma.site.findUnique({ where: { id: a.siteId }, select: { name: true } }), residentsFor([a]), leadsFor([a])]);
   return applicantOut(a, {
     siteName: site?.name,
@@ -563,7 +572,7 @@ export async function listApplicants(sites: SiteRow[], filters: { stage?: Stage 
   if (filters.program) where.program = filters.program;
   // Closed ones only ever grow: leave them out of the query when they aren't wanted.
   if (filters.status === "open" && !filters.stage) where.stage = { in: [...OPEN_STAGES, "accepted"] };
-  const rows = await prisma.applicant.findMany({ where, include: { steps: true, contacts: true }, orderBy: [{ stageDate: "asc" }, { createdAt: "asc" }], take: LIST_CAP + 1 });
+  const rows = await prisma.applicant.findMany({ where, include: { steps: true, contacts: true, members: true }, orderBy: [{ stageDate: "asc" }, { createdAt: "asc" }], take: LIST_CAP + 1 });
   const truncated = rows.length > LIST_CAP;
   const [residents, leads] = await Promise.all([residentsFor(rows), leadsFor(rows)]);
   const names = new Map(sites.map((s) => [s.id, s.name]));
@@ -806,6 +815,29 @@ export async function acceptApplicant(
     ...(planned ? [prisma.applicantStep.create({ data: { ...trackStep(ctx, { ...a, stage: "accepted" }, "plan", planned) } })] : []),
   ]);
 
+
+  // Their household goes on the roster with them, linked to them as head of household.
+  const members = await prisma.applicantMember.findMany({ where: { applicantId: a.id }, orderBy: { sortOrder: "asc" } });
+  const added: string[] = [];
+  const missed: string[] = [];
+  for (const m of members) {
+    const who = displayName({ ...m, preferredName: null });
+    try {
+      const r = await addResident({ site: a.siteId, firstName: m.firstName, lastName: m.lastName, preferredName: null });
+      await prisma.tenant.update({ where: { id: r.id }, data: { householdHeadId: resident.id, householdRelation: m.relation, version: { increment: 1 } } });
+      await prisma.applicantMember.update({ where: { id: m.id }, data: { tenantId: r.id } });
+      if (m.dateOfBirth) {
+        const tenant = await prisma.tenant.findUniqueOrThrow({ where: { id: r.id }, include: { site: { select: { id: true, code: true, name: true } } } });
+        await saveProfile({ tenant, before: null, version: 0, changes: { dateOfBirth: ymd(m.dateOfBirth) }, userId: ctx.userId });
+      }
+      added.push(`${who} (${relationWords(m.relation)})`);
+    } catch (err) {
+      // One member who can't be added doesn't undo the acceptance: they're named, to add by hand.
+      console.warn(`[applicants] household member ${m.id} not added`, err);
+      missed.push(who);
+    }
+  }
+
   let copied: string[] = [];
   if (Object.keys(copy).length) {
     const tenant = await prisma.tenant.findUniqueOrThrow({ where: { id: resident.id }, include: { site: { select: { id: true, code: true, name: true } } } });
@@ -828,11 +860,74 @@ export async function acceptApplicant(
     action: "applicant.accepted",
     tenantId: resident.id,
     siteId: a.siteId,
-    summary: `Accepted applicant ${name} at ${a.site.name}: on the roster, not moved in yet${planned ? `, moving in ${planned}` : ""}`,
+    summary: `Accepted applicant ${name} at ${a.site.name}: on the roster, not moved in yet${planned ? `, moving in ${planned}` : ""}${added.length ? `, with ${added.join(", ")}` : ""}`,
     // On the resident's History, which everyone at the site reads: the day, not the note.
-    changes: { date, ...(planned ? { moveInPlanned: planned } : {}) },
+    changes: { date, ...(planned ? { moveInPlanned: planned } : {}), ...(added.length ? { household: added } : {}) },
   });
-  return { applicant: await viewOf(a.id), resident, copied };
+  return { applicant: await viewOf(a.id), resident, copied, household: { added: added.length, missed } };
+}
+
+// ── Household: who's applying with them ──────────────────────────────────
+
+const MAX_MEMBERS = 12;
+const MEMBER_RELATIONS: readonly string[] = HOUSEHOLD_RELATIONS.filter((r) => r !== HEAD);
+/** "Head of household's child" → "child". */
+const relationWords = (r: string) => r.replace(/^Head of household's /, "").replace(/^Other: /, "").toLowerCase();
+
+/**
+ * Who's applying with them, at a household site: the whole list, replaced.
+ * Each needs a first name and how they're related to the applicant (who'll be
+ * head of household); a date of birth is optional. Once they're accepted the
+ * members are residents, changed on the roster.
+ */
+export async function setHousehold(ctx: Ctx, a: Applicant & { site: SiteRow & { households: boolean } }, input: { version: number; members: unknown }) {
+  if (a.version !== input.version) throw conflict();
+  const name = displayName(a);
+  if (!isOpen(a.stage)) throw badRequest(a.stage === "accepted" ? `${name} is on the roster: change their household there.` : `${name}'s application is closed.`);
+  if (!Array.isArray(input.members)) throw badRequest("List the household members.");
+  if (input.members.length && !a.site.households) {
+    throw badRequest(`Units at ${a.site.name} hold one person. Mark ${a.site.name} as a household site (Admin → Sites) to take household applications.`);
+  }
+  if (input.members.length > MAX_MEMBERS) throw badRequest(`List up to ${MAX_MEMBERS} people besides ${name}.`);
+  const rows = input.members.map((raw, i) => {
+    const m = (raw && typeof raw === "object" ? raw : {}) as Record<string, unknown>;
+    const firstName = text(m.firstName, 80);
+    if (!firstName) throw badRequest(`Household member ${i + 1}: enter a first name.`);
+    let dateOfBirth: Date | null = null;
+    if (m.dateOfBirth !== undefined && m.dateOfBirth !== null && m.dateOfBirth !== "") {
+      let v: string | null;
+      try {
+        v = parseClientValue(clientField("dateOfBirth")!, m.dateOfBirth) as string | null;
+      } catch (e) {
+        if (e instanceof ClientFieldError) throw badRequest(`${firstName}: ${e.message}`);
+        throw e;
+      }
+      if (v && v > todayNY()) throw badRequest(`${firstName}: date of birth can't be in the future.`);
+      dateOfBirth = v ? day(v) : null;
+    }
+    const relation = typeof m.relation === "string" ? m.relation : "";
+    if (!MEMBER_RELATIONS.includes(relation)) throw badRequest(`${firstName}: say how they're related to ${name}.`);
+    return { applicantId: a.id, firstName, lastName: text(m.lastName, 80) ?? "", dateOfBirth, relation, sortOrder: i };
+  });
+  const before = await prisma.applicantMember.findMany({ where: { applicantId: a.id }, orderBy: { sortOrder: "asc" } });
+  const words = (list: { firstName: string; lastName: string; relation: string }[]) => list.map((m) => `${displayName({ ...m, preferredName: null })} (${relationWords(m.relation)})`);
+  await prisma.$transaction(async (tx) => {
+    const saved = await tx.applicant.updateMany({ where: { id: a.id, version: input.version }, data: { updatedById: ctx.userId, version: { increment: 1 } } });
+    if (!saved.count) throw conflict();
+    await tx.applicantMember.deleteMany({ where: { applicantId: a.id } });
+    if (rows.length) await tx.applicantMember.createMany({ data: rows });
+    await tx.applicantStep.create({ data: trackStep(ctx, a, "household", String(rows.length)) });
+  });
+  await audit({
+    actor: ctx.actor,
+    action: "applicant.household",
+    siteId: a.siteId,
+    summary: rows.length
+      ? `Applicant ${name} at ${a.site.name} is applying with ${words(rows).join(", ")}`
+      : `Applicant ${name} at ${a.site.name} is applying on their own`,
+    changes: { household: [words(before), words(rows)] },
+  });
+  return viewOf(a.id);
 }
 
 // ── Vacancy matching ─────────────────────────────────────────────────────
@@ -933,7 +1028,7 @@ async function stillOpen(a: Applicant): Promise<boolean> {
 }
 
 /** One step on their history that isn't a stage move: the stage stays as it is. */
-const trackStep = (ctx: Ctx, a: Applicant, kind: "waiting" | "plan" | "lead", detail: string | null, note: string | null = null) => ({
+const trackStep = (ctx: Ctx, a: Applicant, kind: "waiting" | "plan" | "lead" | "household", detail: string | null, note: string | null = null) => ({
   applicantId: a.id,
   kind,
   detail,

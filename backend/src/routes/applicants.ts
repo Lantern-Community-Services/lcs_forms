@@ -24,6 +24,7 @@ import {
   removeContact,
   setCaseLead,
   setWaiting,
+  setHousehold,
   updateApplicant,
   vacancyMatches,
   type AddResident,
@@ -51,7 +52,7 @@ applicantsRouter.use(
 
 const SEE = requirePermission("roster.edit", "clients.view");
 const MANAGE = requirePermission("roster.edit");
-const SITE_SELECT = { id: true, code: true, name: true, siteType: true } as const;
+const SITE_SELECT = { id: true, code: true, name: true, siteType: true, households: true } as const;
 /** Client information (an application's demographics, veteran status, emergency contacts, data quality): clients.view, as on a resident's page. */
 const canSeeClient = (req: Request) => Boolean(req.user?.permissions.includes("clients.view"));
 const ctxOf = (req: Request) => ({ actor: actorOf(req), userId: req.user?.userId ?? null, byName: req.user?.name ?? "Someone", canSeeClient: canSeeClient(req) });
@@ -253,6 +254,18 @@ applicantsRouter.delete(
   asyncHandler(async (req, res) => {
     const a = await applicantFor(req, req.params.id);
     res.json(outFor(req, await removeContact(ctxOf(req), a, req.params.contactId)));
+  })
+);
+
+/** Who's applying with them, at a household site: the whole list. */
+applicantsRouter.put(
+  "/:id/household",
+  MANAGE,
+  asyncHandler(async (req, res) => {
+    const member = z.object({ firstName: z.string().max(80), lastName: optional(80), dateOfBirth: optional(10), relation: z.string().max(80) });
+    const body = z.object({ version: z.number().int(), members: z.array(member).max(12) }).parse(req.body);
+    const a = await applicantFor(req, req.params.id);
+    res.json(outFor(req, await setHousehold(ctxOf(req), a, body)));
   })
 );
 

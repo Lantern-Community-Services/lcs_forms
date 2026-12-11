@@ -88,6 +88,7 @@ export function MoveInDialog({
   const [date, setDate] = useState(todayLocal());
   const [people, setPeople] = useState<Mover[]>([]);
   const [program, setProgram] = useState("");
+  const [addedFor, setAddedFor] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -96,6 +97,7 @@ export function MoveInDialog({
     setUnitId(unit?.id ?? "");
     setDate(plannedDate && plannedDate <= todayLocal() ? plannedDate : todayLocal());
     setPeople([{ tenantId: tenant?.id ?? "", relation: "" }]);
+    setAddedFor(null);
     setProgram(unit?.program ?? "");
     setError(null);
   }, [open, unit, tenant, plannedDate]);
@@ -110,6 +112,15 @@ export function MoveInDialog({
   const waiting = (roster?.items ?? [])
     .filter((t) => !t.unitId)
     .sort((a, b) => Number(fits.has(b.id)) - Number(fits.has(a.id)) || a.displayName.localeCompare(b.displayName));
+  // A head of household's members (accepted with them, not in a unit) come with them, relations filled in.
+  const headId = households ? people[0]?.tenantId : "";
+  useEffect(() => {
+    if (!headId || headId === addedFor || !roster) return;
+    const members = roster.items.filter((t) => t.householdHeadId === headId && !t.unitId);
+    setAddedFor(headId);
+    if (!members.length) return;
+    setPeople((ps) => [ps[0], ...members.map((m) => ({ tenantId: m.id, relation: m.householdRelation ?? "" })), ...ps.slice(1).filter((p) => p.tenantId && !members.some((m) => m.id === p.tenantId))]);
+  }, [headId, roster]); // eslint-disable-line react-hooks/exhaustive-deps
   const suggest = (fit?.ready ?? []).filter((r) => !people.some((p) => p.tenantId === r.tenantId) && waiting.some((w) => w.id === r.tenantId));
   const programs = (meta?.programs ?? []).filter((p) => p.site === site.code);
   const needsRelation = (i: number) => households && (joining || i > 0);

@@ -281,6 +281,7 @@ model Applicant {
 
   steps            ApplicantStep[]
   contacts         ApplicantContact[]
+  members          ApplicantMember[]
 
   @@index([siteId, stage])
   @@index([tenantId])
@@ -314,6 +315,25 @@ model ApplicantStep {
 /// One try at reaching an applicant: the record behind "Rejected: No contact" (PlanStreet
 /// kept four fixed dates). Method and result are services/applicants.ts CONTACT_METHODS
 /// and CONTACT_RESULTS.
+/// Someone applying with them, at a household site: they go on the roster with the
+/// applicant when they're accepted, linked to them as head of household, and move in together.
+model ApplicantMember {
+  id          String    @id @default(cuid()) @db.NVarChar(64)
+  applicant   Applicant @relation(fields: [applicantId], references: [id], onDelete: Cascade)
+  applicantId String    @db.NVarChar(64)
+  firstName   String    @db.NVarChar(255)
+  lastName    String    @default("") @db.NVarChar(255)
+  dateOfBirth DateTime? @db.Date
+  /// services/residency.ts HOUSEHOLD_RELATIONS, other than the head's own.
+  relation    String    @db.NVarChar(80)
+  /// The resident made for them on Accept. Not a relation, like Applicant.tenantId.
+  tenantId    String?   @db.NVarChar(64)
+  sortOrder   Int       @default(0)
+  createdAt   DateTime  @default(now())
+
+  @@index([applicantId])
+}
+
 model ApplicantContact {
   id          String    @id @default(cuid()) @db.NVarChar(64)
   applicant   Applicant @relation(fields: [applicantId], references: [id], onDelete: Cascade)

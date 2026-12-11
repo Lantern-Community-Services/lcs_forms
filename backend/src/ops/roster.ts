@@ -545,7 +545,7 @@ export const rosterOps = [
   defineOp({
     name: "list_applicants",
     description:
-      "People referred for a unit at supportive sites (PlanStreet's Applicants): name, date of birth, contact, program, referral (source, who referred them, date), eligibility notes, what they're waiting on (waitingOn, waitingDays), their case lead, the planned move-in day, tries at reaching them (contacts), the intake's answers (client: program fit, and demographics, veteran status and emergency contacts for people with clients.view), stage and how long they've been at it, the viewing date, why it closed, the resident they became, and every stage change. status: open (the default: still in the pipeline, or accepted and not moved in yet), closed (ineligible, rejected, declined, withdrawn, or moved in) or all. Each has the version update_applicant and accept_applicant need. Case management only.",
+      "People referred for a unit at supportive sites (PlanStreet's Applicants): name, date of birth, contact, program, referral (source, who referred them, date), eligibility notes, what they're waiting on (waitingOn, waitingDays), their case lead, the planned move-in day, tries at reaching them (contacts), who's applying with them (household), the intake's answers (client: program fit, and demographics, veteran status and emergency contacts for people with clients.view), stage and how long they've been at it, the viewing date, why it closed, the resident they became, and every stage change. status: open (the default: still in the pipeline, or accepted and not moved in yet), closed (ineligible, rejected, declined, withdrawn, or moved in) or all. Each has the version update_applicant and accept_applicant need. Case management only.",
     scope: "clients:read",
     as: "creator",
     http: { method: "GET", path: "/applicants" },
@@ -628,6 +628,23 @@ export const rosterOps = [
       moveInPlanned: z.string().optional().describe("YYYY-MM-DD: the day they're due to move in"),
     },
     run: (ctx, { id: aid, ...body }) => ctx.route(applicantsRouter, { method: "POST", path: `/${id(aid)}/accept`, body }),
+  }),
+
+  defineOp({
+    name: "set_applicant_household",
+    description:
+      "Who's applying with an applicant, at a household site (Admin → Sites marks one): the whole list, replacing what's there; [] for applying on their own. Each needs firstName and relation (Head of household's child | Head of household's spouse or partner | Head of household's other relation member | Other: non-relation member); lastName and dateOfBirth (YYYY-MM-DD) are optional. On accept_applicant each goes on the roster linked to the applicant as head of household, and move_in can bring them in together. Only before they're accepted. Pass the version from list_applicants.",
+    scope: "roster:write",
+    as: "creator",
+    http: { method: "PUT", path: "/applicants/:id/household" },
+    shape: {
+      id: z.string().describe("The applicant's id"),
+      version: z.number().int().describe("From list_applicants"),
+      members: z
+        .array(z.object({ firstName: z.string().max(80), lastName: z.string().max(80).nullable().optional(), dateOfBirth: z.string().max(10).nullable().optional(), relation: z.string().max(80) }))
+        .max(12),
+    },
+    run: (ctx, a) => ctx.route(applicantsRouter, { method: "PUT", path: `/${encodeURIComponent(a.id)}/household`, body: { version: a.version, members: a.members } }),
   }),
 
   defineOp({

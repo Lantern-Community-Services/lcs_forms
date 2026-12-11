@@ -26,6 +26,19 @@ export interface ApplicantStep {
   at: string;
 }
 
+/** Someone applying with them at a household site; residentId once they're accepted. */
+export interface ApplicantMember {
+  id: string;
+  firstName: string;
+  lastName: string;
+  displayName: string;
+  dateOfBirth: string | null;
+  age: number | null;
+  relation: string;
+  residentId: string | null;
+}
+export type ApplicantMemberInput = { firstName: string; lastName: string; dateOfBirth: string | null; relation: string };
+
 export interface Applicant {
   id: string;
   siteId: string;
@@ -62,6 +75,8 @@ export interface Applicant {
   caseLead: { id: string; name: string; active: boolean } | null;
   /** Tries at reaching them, newest first. */
   contacts: ApplicantContact[];
+  /** Who's applying with them (household sites). */
+  household: ApplicantMember[];
   /** Still in the pipeline, or accepted and not moved in yet. */
   open: boolean;
   /** "Waiting to move in", "Moved in", "Removed from the roster", or the closed stage. */
@@ -191,7 +206,8 @@ export const applicantsApi = {
   move: (id: string, body: { version: number; stage: string; date?: string; viewingDate?: string | null; reason?: string | null; note?: string | null }) =>
     api.post<Applicant>(`/applicants/${id}/stage`, body),
   accept: (id: string, body: { version: number; date?: string; note?: string | null; moveInPlanned?: string | null }) =>
-    api.post<{ applicant: Applicant; resident: Tenant; copied: string[] }>(`/applicants/${id}/accept`, body),
+    api.post<{ applicant: Applicant; resident: Tenant; copied: string[]; household: { added: number; missed: string[] } }>(`/applicants/${id}/accept`, body),
+  household: (id: string, body: { version: number; members: ApplicantMemberInput[] }) => api.put<Applicant>(`/applicants/${id}/household`, body),
   waiting: (id: string, body: { version: number; waitingOn: string | null; note?: string | null }) => api.post<Applicant>(`/applicants/${id}/waiting`, body),
   planMoveIn: (id: string, body: { version: number; date: string | null }) => api.post<Applicant>(`/applicants/${id}/move-in-plan`, body),
   caseLead: (id: string, body: { version: number; caseLead: string | null }) => api.post<Applicant>(`/applicants/${id}/case-lead`, body),
