@@ -131,7 +131,7 @@ caseloadRouter.post(
     for (const id of ids) {
       const t = tenants.get(id);
       if (!t || !canAccessSite(req, t.siteId)) {
-        skipped.push({ tenantId: id, name: null, reason: "Resident not found." });
+        skipped.push({ tenantId: id, name: null, reason: "Client not found." });
         continue;
       }
       const name = displayName(t);

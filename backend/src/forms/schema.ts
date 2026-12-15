@@ -44,6 +44,8 @@ const baseField = z.object({
   placeholder: z.string().max(300).optional(),
   required: z.boolean().optional(),
   defaultValue: z.unknown().optional(),
+  /** "<resident field id>.<source>": filled in from the picked client (engine.ts CLIENT_FILL_SOURCES). */
+  fill: z.string().max(100).optional(),
   width: z.enum(["full", "half", "third"]).optional(),
   adminOnly: z.boolean().optional(),
   readOnly: z.boolean().optional(),

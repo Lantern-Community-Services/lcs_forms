@@ -9,6 +9,7 @@ import { findForm, readDoc } from "../forms/service.js";
 import { canUseBuiltForm } from "../services/staffGroups.js";
 import { canFollowUp, checklistFor, doneFieldsFor, loadFollowUp, requireFollowUp, setFollowUp, setFollowUpItem, wasDoneBefore } from "../services/followUp.js";
 import { fillMetaFields } from "../forms/fillMeta.js";
+import { clientFillValues } from "../forms/clientFill.js";
 import { signEntry, signOffView } from "../services/signOff.js";
 import { linkUsed, resolveShare, type ShareContext } from "../services/shareLinks.js";
 import { dropSubmittedDraft } from "../services/formDrafts.js";
@@ -77,6 +78,30 @@ fillRouter.get(
       isAdmin: isFormAdmin(req.user),
       ...(share ? { share: { sharedBy: share.link.userName, expiresAt: share.link.expiresAt } } : {}),
     });
+  })
+);
+
+/**
+ * Answers filled in from the client a Resident question picked (forms/clientFill.ts), for the
+ * questions whose fill names it: ?field=<the Resident question's id>&tenant=<their id>. Signed in,
+ * someone who may fill the form in and see the roster, and a client at one of their sites.
+ * Client information only with clients.view; nothing at all while case management is off.
+ */
+fillRouter.get(
+  "/:slug/client-fill",
+  asyncHandler(async (req, res) => {
+    if (!req.user) throw unauthorized("Sign in to fill this in.");
+    if (!req.user.permissions.includes("roster.view")) throw forbidden();
+    const { form, doc } = await liveForm(req);
+    const blocker = form.liveSchema ? fillBlocker(form, doc, req.user) : null;
+    if (blocker && !isFormAdmin(req.user)) throw new HttpError(blocker.status, blocker.message);
+    const seen = docForViewer(doc, req.user);
+    const rf = seen.fields.find((f) => f.id === req.query.field && f.type === "resident");
+    if (!rf) throw notFound("That question isn't on this form.");
+    const tenant = typeof req.query.tenant === "string" && req.query.tenant ? await prisma.tenant.findUnique({ where: { id: req.query.tenant } }) : null;
+    const sites = req.user.siteIds;
+    if (!tenant || (sites !== null && !sites.includes(tenant.siteId))) throw notFound("Client not found.");
+    res.json({ values: await clientFillValues(seen, rf.id, tenant, req.user) });
   })
 );
 

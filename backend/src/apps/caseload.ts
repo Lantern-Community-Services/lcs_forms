@@ -432,7 +432,7 @@ export async function caseloadAssignLead(user0: CurrentUser | null, args: { tena
   const user = await requireCaseManagement(user0, "Assigning case leads");
   if (!has(user, "roster.archive") && !has(user, "clients.edit")) throw new CaseloadError("Case leads are assigned by site managers and by people who edit client information.");
   const ids = [...new Set((Array.isArray(args?.tenantIds) ? args.tenantIds : []).map(String).filter(Boolean))].slice(0, 200);
-  if (!ids.length) throw new CaseloadError("Pick at least one resident.");
+  if (!ids.length) throw new CaseloadError("Pick at least one client.");
   const leadId = args.leadId === null || args.leadId === "" || args.leadId === undefined ? null : String(args.leadId);
   const lead = leadId ? await prisma.user.findUnique({ where: { id: leadId }, select: { id: true, name: true } }) : null;
   if (leadId && !lead) throw new CaseloadError("Pick a case lead.");
@@ -444,7 +444,7 @@ export async function caseloadAssignLead(user0: CurrentUser | null, args: { tena
   for (const id of ids) {
     const t = tenants.get(id);
     if (!t || (user.siteIds && !user.siteIds.includes(t.siteId))) {
-      skipped.push({ tenantId: id, name: null, reason: "Resident not found." });
+      skipped.push({ tenantId: id, name: null, reason: "Client not found." });
       continue;
     }
     const name = displayName(t);

@@ -9,9 +9,10 @@ import { CodeEditor } from "@/components/formkit/CodeEditor";
 import { ConditionalEditor } from "./ConditionalEditor";
 import { CHOICE_PRESETS, valueFromLabel } from "./docOps";
 import { cn } from "@/lib/utils";
+import { useCaseManagement } from "@/lib/auth";
 import {
-  ADDRESS_PARTS, CODE_BLOCK_API, EXPRESSION_FUNCTIONS, FIELD_ID_RE, FIELD_TYPES, NAME_PARTS, evaluate, expressionRefs, hasChoices,
-  isInputField, newField, parseExpression, typeInfo,
+  ADDRESS_PARTS, CLIENT_FILL_SOURCES, CODE_BLOCK_API, EXPRESSION_FUNCTIONS, FIELD_ID_RE, FIELD_TYPES, NAME_PARTS, evaluate, expressionRefs, hasChoices,
+  isInputField, newField, parseExpression, parseFill, typeInfo,
   type Choice, type Field, type FieldType,
 } from "@/lib/formEngine";
 
@@ -79,6 +80,24 @@ export function FieldProperties({
         {active === "advanced" && <Advanced field={field} set={set} onRename={onRename} siblings={siblings} />}
       </div>
     </div>
+  );
+}
+
+/**
+ * Fill in from the client a Resident question picks (Field.fill): only with case management on,
+ * only for question types a source fits, and only when the form has a Resident question.
+ */
+function ClientFill({ field: f, set, siblings }: { field: Field; set: (p: Partial<Field>) => void; siblings: Field[] }) {
+  const caseManagement = useCaseManagement();
+  const residents = siblings.filter((s) => s.type === "resident");
+  const sources = CLIENT_FILL_SOURCES.filter((s) => (s.types as readonly string[]).includes(f.type));
+  if (!caseManagement || (!f.fill && (!residents.length || !sources.length))) return null;
+  const options = residents.flatMap((r) => sources.map((s) => ({ value: `${r.id}.${s.key}`, label: residents.length > 1 ? `${r.label || r.id}: ${s.label}` : s.label })));
+  if (f.fill && !options.some((o) => o.value === f.fill)) options.push({ value: f.fill, label: parseFill(f.fill)?.source.label ?? f.fill });
+  return (
+    <Row label="Fill in from the client" hint="When a client is picked, this is filled in from their client information or roster record (if it's empty). Staff can still change it.">
+      <Select value={f.fill ?? ""} onChange={(e) => set({ fill: e.target.value || undefined })} options={[{ value: "", label: "Don't fill in" }, ...options]} />
+    </Row>
   );
 }
 
@@ -221,6 +240,7 @@ function General({ field: f, set, siblings, nested }: { field: Field; set: (p: P
       )}
       {f.type === "page" && <Row label="Next button label" hint="On the page before this one."><Input value={f.nextLabel ?? ""} onChange={(e) => set({ nextLabel: e.target.value })} placeholder="Next" /></Row>}
 
+      {!nested && <ClientFill field={f} set={set} siblings={siblings} />}
       {input && !["file", "signature", "repeater", "calculation", "code", "resident", "likert", "name", "address"].includes(f.type) && <DefaultValue field={f} set={set} />}
       {nested && NOT_IN_REPEATER.includes(f.type) && <p className="text-micro text-status-redText">This type can't go inside a repeater.</p>}
     </>

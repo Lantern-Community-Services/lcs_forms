@@ -78,6 +78,11 @@ export interface Field {
   required?: boolean;
   /** Starting value. Strings may use merge tags: {user:name}, {date:today}. */
   defaultValue?: unknown;
+  /**
+   * Filled in from the client a Resident question picked: "<resident field id>.<source>",
+   * e.g. "client.phone" (CLIENT_FILL_SOURCES). Case management only; the person can still change it.
+   */
+  fill?: string;
   width?: "full" | "half" | "third";
   /** Not shown to the person filling in (kept for "administrative" fields, set by entry editors). */
   adminOnly?: boolean;
@@ -511,7 +516,7 @@ export const FIELD_TYPES: FieldTypeInfo[] = [
   { type: "repeater", label: "Repeater", group: "Advanced", input: true, value: "Values[] (one per row)", description: "A group of sub-fields (fields) the person can add rows of. minRows, maxRows." },
   { type: "calculation", label: "Calculation", group: "Advanced", input: true, value: "number | string", description: "Worked out from other fields with `expression`. Read-only; recomputed on the server." },
   { type: "site", label: "Site", group: "Lantern", input: true, value: "string (site code)", description: "Pick a Lantern site, limited to the person's own sites." },
-  { type: "resident", label: "Resident", group: "Lantern", input: true, value: "{ id, name, unit, program? }", description: "Pick a resident from a site's roster (siteField). Logs roster activity. highAcuityOnly lists only High Acuity residents. program: the funded program they live under (their stay's, else their unit's; case management), for rules such as client.program contains HASA." },
+  { type: "resident", label: "Resident", group: "Lantern", input: true, value: "{ id, name, unit, program? }", description: "Pick a resident from a site's roster (siteField). Logs roster activity. highAcuityOnly lists only High Acuity residents. program: the funded program they live under (their stay's, else their unit's; case management), for rules such as client.program contains HASA. Other questions can be filled in from the picked client: their fill is \"<this field's id>.<source>\" (CLIENT_FILL_SOURCES; case management only)." },
   { type: "section", label: "Section", group: "Layout", input: false, value: "—", description: "A heading that groups the fields after it. Its conditional hides the whole section." },
   { type: "html", label: "Content", group: "Layout", input: false, value: "—", description: "Text, links, images (HTML in `content`). Merge tags work." },
   { type: "page", label: "Page break", group: "Layout", input: false, value: "—", description: "Starts a new page. Its conditional skips the whole page." },
@@ -559,6 +564,34 @@ export function isEmptyValue(v: unknown): boolean {
   if (Array.isArray(v)) return v.length === 0;
   if (typeof v === "object") return Object.values(v as Record<string, unknown>).every(isEmptyValue);
   return false;
+}
+
+/**
+ * What a question can be filled in from (Field.fill), once a Resident question picks the client:
+ * their client information (needs clients.view) or their roster record. `types` are the question
+ * types each fits. A choice question gets the choice whose label (or value) matches; a repeater
+ * gets one row per contact, each sub-field filled from the contact's part of the same id
+ * (name, relationship, phone, email).
+ */
+export const CLIENT_FILL_SOURCES = [
+  { key: "phone", label: "Mobile number", from: "profile", types: ["phone", "text"] },
+  { key: "email", label: "Email", from: "profile", types: ["email", "text"] },
+  { key: "emergencyContacts", label: "Emergency contacts", from: "profile", types: ["repeater"] },
+  { key: "hasEmergencyContact", label: "Has an emergency contact (Yes)", from: "profile", types: ["radio", "select"] },
+  { key: "raceEthnicity", label: "Race and ethnicity", from: "profile", types: ["multiselect", "checkbox"] },
+  { key: "moveInDate", label: "Move-in date", from: "roster", types: ["date"] },
+  { key: "householdRelation", label: "Relationship to head of household", from: "roster", types: ["radio", "select"] },
+  { key: "program", label: "Program", from: "roster", types: ["radio", "select", "text"] },
+] as const;
+
+export type ClientFillSource = (typeof CLIENT_FILL_SOURCES)[number];
+
+/** A Field.fill split up: the Resident question's id and the source. */
+export function parseFill(fill: string | undefined): { residentField: string; source: ClientFillSource } | null {
+  const dot = fill?.indexOf(".") ?? -1;
+  if (!fill || dot < 1) return null;
+  const source = CLIENT_FILL_SOURCES.find((s) => s.key === fill.slice(dot + 1));
+  return source ? { residentField: fill.slice(0, dot), source } : null;
 }
 
 /** A valid field id: starts with a letter, then letters, digits, underscores. */
@@ -1440,6 +1473,16 @@ export function lintForm(doc: Pick<FormDoc, "fields" | "settings"> & { tutorial?
       const sf = doc.fields.find((x) => x.id === f.siteField);
       if (!sf || sf.type !== "site") problems.push({ path: `${p}.siteField`, message: `siteField must be the id of a Site field.` });
     }
+    if (f.fill !== undefined) {
+      const fill = parseFill(f.fill);
+      const rf = fill && doc.fields.find((x) => x.id === fill.residentField);
+      if (!fill) problems.push({ path: `${p}.fill`, message: `fill is "<resident field id>.<source>"; the sources are ${CLIENT_FILL_SOURCES.map((s) => s.key).join(", ")}.` });
+      else if (!rf || rf.type !== "resident") problems.push({ path: `${p}.fill`, message: `"${fill.residentField}" isn't a Resident question on this form.` });
+      else if (!(fill.source.types as readonly string[]).includes(f.type)) problems.push({ path: `${p}.fill`, message: `${fill.source.label} can fill a ${fill.source.types.join(" or ")} question, not a ${f.type}.` });
+    }
+    (f.fields ?? []).forEach((sf, j) => {
+      if (sf.fill !== undefined) problems.push({ path: `${p}.fields[${j}].fill`, message: "A question inside a repeater can't be filled from the client; fill the whole repeater." });
+    });
     if (f.type === "repeater") {
       if (!(f.fields ?? []).length) problems.push({ path: `${p}.fields`, message: "A repeater needs at least one sub-field." });
       const subIds = new Set<string>();

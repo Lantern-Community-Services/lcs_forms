@@ -12,7 +12,7 @@ import { currentUserById, type CurrentUser } from "../auth/middleware.js";
 import type { ResolvedGrant } from "../oauth/provider.js";
 import { formJsonSchema } from "../routes/builder.js";
 import {
-  ADDRESS_PARTS, CODE_BLOCK_API, EXPRESSION_FUNCTIONS, FIELD_TYPES, NAME_PARTS, newField,
+  ADDRESS_PARTS, CLIENT_FILL_SOURCES, CODE_BLOCK_API, EXPRESSION_FUNCTIONS, FIELD_TYPES, NAME_PARTS, newField,
   type Field, type FieldType, type FormDoc,
 } from "./engine.js";
 import { parseFormDoc } from "./schema.js";
@@ -87,6 +87,7 @@ Repeater: "fields": [sub-fields] (no page/file/signature/code/resident/repeater 
 Likert: "choices" = the scale, "statements" = the rows.
 Resident: "siteField": "<id of a site field>" (else the form's site). Logs roster activity unless logActivity:false. "highAcuityOnly": true lists only residents flagged High Acuity on the roster.
   Its answer carries "program": the funded program the person lives under, from case management (their stay's program, else their unit's — Roster → Residents → Vacant → Edit units), e.g. "Amber Hall - HASA/CoC Single Adults"; missing when none is set. Rules read it as { "field": "client.program", "op": "contains", "value": "HASA" }, merge tags as {client.program}.
+  Filled in from the client (case management only): any other top-level question can take "fill": "<resident field id>.<source>", e.g. "fill": "client.phone". When a client is picked, it's filled in from their client information or roster record (only for people who can see client information; empty questions only — what the person typed is kept; another client picked swaps what was filled in). Sources (and the question types each fits): ${CLIENT_FILL_SOURCES.map((s) => `${s.key} (${s.label}: ${s.types.join("/")})`).join(", ")}. A choice question gets the choice whose label or value matches the client's answer (Program also matches without a trailing count, e.g. "(85)"); emergencyContacts fills a repeater one row per contact, sub-fields named name, relationship, phone, email; hasEmergencyContact picks "Yes" when they have one.
 Sign-off (signature, signed after filing by someone else — a supervisor, a licensed reviewer): "signOff": { "by": [people], "fields": ["license_number"], "whatToDo": "…" }.
   The question is left out when the form is filled in; once the entry is filed, the people in "by" are asked to sign it on the entry (in the app and by email), and reminded every 3 days (3 times) until they do. Whoever filed it is told when every sign-off is in.
   "by" takes a notification route's kinds of people, at the entry's site: { "kind": "role", "role": "site_manager" } (siteOnly false: everyone with the role), { "kind": "title", "title": "Program Director", "siteOnly": true }, { "kind": "group", "group": "<staff group id>" }, { "kind": "person", "email": "…" }, { "kind": "field", "field": "<a question holding an email>" }.

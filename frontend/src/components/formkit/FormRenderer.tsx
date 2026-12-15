@@ -14,9 +14,10 @@ import { ApiError, api } from "@/lib/api";
 import { isLocalFile, saveLocalFile } from "@/lib/fillQueue";
 import { isOnline } from "@/lib/offline";
 import { cn, errorMessage } from "@/lib/utils";
+import { useCaseManagement } from "@/lib/auth";
 import {
-  ADDRESS_PARTS, DEFAULT_ADDRESS_PARTS, DEFAULT_NAME_PARTS, NAME_PARTS, applyCalculations, formatValue, initialValues, isInputField,
-  pagesOf, renderTemplate, resolveDate, signOffFieldIds, validateValues, visibleFieldIds,
+  ADDRESS_PARTS, DEFAULT_ADDRESS_PARTS, DEFAULT_NAME_PARTS, NAME_PARTS, applyCalculations, formatValue, initialValues, isEmptyValue, isInputField,
+  pagesOf, parseFill, renderTemplate, resolveDate, signOffFieldIds, validateValues, visibleFieldIds,
   type Errors, type Field, type FormDoc, type PageInfo, type Values,
 } from "@/lib/formEngine";
 
@@ -195,6 +196,68 @@ export function FormRenderer({
       return next;
     });
   };
+
+  // Questions filled in from the client a Resident question picked (their fill, e.g. "client.phone";
+  // case management only). The server sends only what this person may see (routes/fill.ts client-fill).
+  // Only empty questions are filled, never over an answer; picking someone else takes back what was
+  // filled in for the last client and still stands as it was.
+  const caseManagement = useCaseManagement();
+  const shared = useContext(FillShareContext);
+  const fillsFrom = useMemo(() => {
+    const by = new Map<string, string[]>();
+    for (const f of doc.fields) {
+      const fill = parseFill(f.fill);
+      if (fill && doc.fields.some((r) => r.id === fill.residentField && r.type === "resident")) by.set(fill.residentField, [...(by.get(fill.residentField) ?? []), f.id]);
+    }
+    return by;
+  }, [doc]);
+  const canFill = mode === "fill" && Boolean(slug) && Boolean(user) && !shared && caseManagement && fillsFrom.size > 0;
+  /** Question id → what was filled in there (JSON), and Resident question id → the client it was for. */
+  const filledIn = useRef<Record<string, string>>({});
+  const filledFor = useRef<Record<string, string | null>>({});
+  const pickedOf = (rid: string) => (values[rid] as { id?: string } | undefined)?.id ?? null;
+  const picks = [...fillsFrom.keys()].map((rid) => `${rid}:${pickedOf(rid) ?? ""}`).join("|");
+  useEffect(() => {
+    if (!canFill) return;
+    for (const [rid, targets] of fillsFrom) {
+      const picked = pickedOf(rid);
+      const before = filledFor.current[rid];
+      if (before === picked) continue;
+      filledFor.current[rid] = picked;
+      // The last client's answers, where nobody has changed them since.
+      const back = Object.fromEntries(targets.filter((t) => t in filledIn.current).map((t) => [t, filledIn.current[t]]));
+      for (const t of Object.keys(back)) delete filledIn.current[t];
+      if (Object.keys(back).length) {
+        const start = initialValues(doc, { user });
+        setValues((prev) => {
+          const next = { ...prev };
+          for (const [t, was] of Object.entries(back)) if (JSON.stringify(prev[t]) === was) next[t] = emptyAnswer(doc, t, start);
+          return next;
+        });
+      }
+      if (!picked) continue;
+      api
+        .get<{ values: Values }>(`/f/${encodeURIComponent(slug!)}/client-fill?field=${encodeURIComponent(rid)}&tenant=${encodeURIComponent(picked)}`)
+        .then(({ values: got }) => {
+          if (filledFor.current[rid] !== picked) return;
+          const ids = Object.keys(got).filter((id) => targets.includes(id));
+          setValues((prev) => {
+            const take = ids.filter((id) => blankAnswer(prev[id]));
+            if (!take.length) return prev;
+            const next = { ...prev };
+            for (const id of take) {
+              next[id] = got[id];
+              filledIn.current[id] = JSON.stringify(got[id]);
+            }
+            return next;
+          });
+          setErrors((prev) => (ids.some((id) => prev[id]) ? Object.fromEntries(Object.entries(prev).filter(([k]) => !ids.includes(k.split(".")[0]))) : prev));
+        })
+        .catch(() => {
+          // Offline, or not theirs to see: the questions stay for them to fill in.
+        });
+    }
+  }, [picks, canFill]); // eslint-disable-line react-hooks/exhaustive-deps
 
   function check(only?: Set<string>) {
     const errs = validateValues(doc, computed, { only, includeAdminOnly: adminView, codeErrors });
@@ -403,6 +466,18 @@ export function FormRenderer({
       )}
     </form>
   );
+}
+
+/** Nothing answered yet: empty, or a repeater whose rows are all empty (it starts with one). */
+function blankAnswer(v: unknown) {
+  return isEmptyValue(v) || (Array.isArray(v) && v.every(isEmptyValue));
+}
+
+/** A question back as it started: its default, or a repeater's empty rows. */
+function emptyAnswer(doc: FormDoc, id: string, start: Values) {
+  const f = doc.fields.find((x) => x.id === id);
+  if (f?.type === "repeater") return Array.from({ length: Math.max(1, f.minRows ?? 0) }, () => ({}));
+  return start[id];
 }
 
 function hash(s: string) {
