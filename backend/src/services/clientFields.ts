@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { EMAIL_HINT, normalizeEmail, normalizePhone, PHONE_HINT } from "./formats.js";
 
 /**
  * Client information: what PlanStreet keeps on a case (its Case Detail page and
@@ -27,6 +28,8 @@ export type ClientFieldType =
   | "email"
   /** Nine digits; shown as its last four unless the viewer has clients.ssn. */
   | "ssn"
+  /** One tick box: ticked stores options[0] (the HMIS data quality's "Full name reported"), unticked nothing. */
+  | "check"
   /** A staff member (User id) who works at the resident's site. */
   | "staff"
   /** One of programs(): building – funder – population. */
@@ -159,9 +162,12 @@ export const CLIENT_SECTIONS: readonly ClientSection[] = [
       { key: "ssn", label: "Social Security Number", type: "ssn", column: "ssn", hint: "Shown as its last four digits. Only Admins can see the whole number, and each look is logged." },
       { key: "middleName", label: "Middle name", type: "text" },
       { key: "nameSuffix", label: "Suffix", type: "select", options: ["Jr.", "Sr.", "II", "III", "IV"] },
-      { key: "nameDataQuality", label: "Name data quality", type: "select", options: ["Full name reported", "Partial, street name, or code name reported", ...HUD_UNKNOWN], hint: "HMIS: is the name above their full legal name?" },
-      { key: "ssnDataQuality", label: "SSN data quality", type: "select", options: ["Full SSN reported", "Approximate or partial SSN reported", ...HUD_UNKNOWN] },
-      { key: "dobDataQuality", label: "Date of birth data quality", type: "select", options: ["Full DOB reported", "Approximate or partial DOB reported", ...HUD_UNKNOWN] },
+      // HMIS data quality: a box to tick when what's above is complete (Collin, 2026-12-11: "the full
+      // boxes as the only options"). Answers kept from before (PlanStreet's "Client doesn't know"…) stay
+      // until someone changes the box; the HMIS export maps both.
+      { key: "nameDataQuality", label: "Name data quality", type: "check", options: ["Full name reported"], hint: "HMIS: tick if the name above is their full legal name." },
+      { key: "ssnDataQuality", label: "SSN data quality", type: "check", options: ["Full SSN reported"], hint: "HMIS: tick if the SSN above is their whole number." },
+      { key: "dobDataQuality", label: "Date of birth data quality", type: "check", options: ["Full DOB reported"], hint: "HMIS: tick if the date of birth above is exact." },
     ],
   },
   {
@@ -211,7 +217,8 @@ export const CLIENT_SECTIONS: readonly ClientSection[] = [
     key: "veteran",
     title: "Veteran status",
     fields: [
-      { key: "veteranStatus", label: "Served in the US Armed Forces?", type: "select", options: ["No", "Yes", ...HUD_UNKNOWN] },
+      // Yes or No only (Collin, 2026-12-11); a blank exports to HMIS as "Data not collected".
+      { key: "veteranStatus", label: "Served in the US Armed Forces?", type: "select", options: YES_NO },
       { key: "militaryEntryYear", label: "Year entered service", type: "year", showIf: { key: "veteranStatus", in: ["Yes"] } },
       { key: "militarySeparationYear", label: "Year separated", type: "year", showIf: { key: "veteranStatus", in: ["Yes"] } },
       {
@@ -261,6 +268,7 @@ export const CLIENT_SECTIONS: readonly ClientSection[] = [
     fields: [
       { key: "referralDate", label: "Referral date", type: "date" },
       { key: "referralSource", label: "Referral source", type: "select", options: ["HASA", "DSS/HRA", "Property Management", "ACS", "HPD"] },
+      { key: "referralAgency", label: "Referred by", type: "text", hint: "The agency, worker or contact." },
       { key: "referralProgram", label: "Referred to program", type: "program", allSites: true, wide: true },
       { key: "repeatReferral", label: "Repeat referral?", type: "select", options: YES_NO },
       { key: "eligible", label: "Eligible?", type: "select", options: YES_NO },
@@ -313,8 +321,28 @@ const DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
 const contactRow = z.object({
   name: z.string({ required_error: "each contact needs a name" }).trim().min(1, "each contact needs a name").max(120),
   relationship: z.string().trim().max(80).optional(),
-  phone: z.string().trim().max(40).optional(),
-  email: z.union([z.literal(""), z.string().trim().email("An emergency contact's email doesn't look right").max(200)]).optional(),
+  phone: z
+    .string()
+    .trim()
+    .max(40)
+    .optional()
+    .transform((v, ctx) => {
+      if (!v) return v;
+      const n = normalizePhone(v);
+      if (!n) ctx.addIssue({ code: "custom", message: `A contact's phone: ${PHONE_HINT}` });
+      return n ?? v;
+    }),
+  email: z
+    .string()
+    .trim()
+    .max(254)
+    .optional()
+    .transform((v, ctx) => {
+      if (!v) return v;
+      const n = normalizeEmail(v);
+      if (!n) ctx.addIssue({ code: "custom", message: `A contact's email: ${EMAIL_HINT}` });
+      return n ?? v;
+    }),
 });
 
 export class ClientFieldError extends Error {}
@@ -344,6 +372,12 @@ export function parseClientValue(field: ClientField, raw: unknown): ClientValue 
       if (typeof raw !== "string" || !field.options?.includes(raw)) throw bad(`"${String(raw)}" isn't one of the choices.`);
       return raw;
     }
+    case "check": {
+      const on = field.options?.[0] ?? "Yes";
+      if (raw === true || raw === on || raw === "Yes") return on;
+      if (raw === false || raw === "No") return null;
+      throw bad(`tick it ("${on}") or leave it empty.`);
+    }
     case "multi": {
       if (!Array.isArray(raw)) throw bad("expected a list.");
       const picked = [...new Set(raw.map(String))];
@@ -357,14 +391,14 @@ export function parseClientValue(field: ClientField, raw: unknown): ClientValue 
       return n;
     }
     case "phone": {
-      const v = String(raw).trim();
-      if (v.length > 40 || !/^[\d\s()+.\-x]+$/i.test(v) || (v.match(/\d/g)?.length ?? 0) < 7) throw bad("that doesn't look like a phone number.");
+      const v = typeof raw === "string" ? normalizePhone(raw) : null;
+      if (!v) throw bad(PHONE_HINT);
       return v;
     }
     case "email": {
-      const r = z.string().trim().email().max(200).safeParse(raw);
-      if (!r.success) throw bad("that doesn't look like an email address.");
-      return r.data;
+      const v = typeof raw === "string" ? normalizeEmail(raw) : null;
+      if (!v) throw bad(EMAIL_HINT);
+      return v;
     }
     case "ssn": {
       const digits = String(raw).replace(/\D/g, "");

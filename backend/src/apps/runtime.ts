@@ -908,11 +908,11 @@ const VIEW_AS_BLOCKED = new Set([
 /** Answers the server code's ctx.* calls, on behalf of `user` (null = an API key / MCP). */
 function hostFor(app: LoadedApp, user: CurrentUser | null) {
   const canSite = (siteId: string) => !user || user.siteIds === null || user.siteIds.includes(siteId);
-  const siteOut = (s: Site) => ({ id: s.id, code: s.code, name: s.name, siteType: s.siteType });
+  const siteOut = (s: Site) => ({ id: s.id, code: s.code, name: s.name, siteType: s.siteType, address: s.address ?? null });
   const residentOut = (t: Tenant) => ({
     id: t.id, siteId: t.siteId, name: displayName(t), firstName: t.firstName, lastName: t.lastName, preferredName: t.preferredName, unit: t.unit, status: t.status,
     moveInDate: t.moveInDate?.toISOString().slice(0, 10) ?? null, lastActivityAt: t.lastActivityAt?.toISOString() ?? null,
-    highAcuity: t.highAcuity,
+    highAcuity: t.highAcuity, caresId: t.caresId ?? null, bed: t.bed ?? null,
   });
 
   async function otherForm(slug: string) {
@@ -1008,10 +1008,11 @@ function hostFor(app: LoadedApp, user: CurrentUser | null) {
         // A resident's client information, for a person who may see it (services/clientFields.ts):
         // the setting on, clients.view, and the resident at one of their sites. Never the whole SSN.
         if (!user || !user.permissions.includes("clients.view") || !(await clientInfoEnabled())) return null;
-        const t = await prisma.tenant.findUnique({ where: { id: String(args.id) }, include: { site: { select: { id: true, code: true, name: true } }, profile: true } });
+        const t = await prisma.tenant.findUnique({ where: { id: String(args.id) }, include: { site: { select: { id: true, code: true, name: true, siteType: true } }, profile: true } });
         if (!t || !canSite(t.siteId)) return null;
         const { profile, ...tenant } = t;
-        return profileView(tenant, profile);
+        // A shelter resident's SSN is sensitive client information: not even its last four without clients.sensitive.
+        return profileView(tenant, profile, { hideSsn: tenant.site.siteType === "shelter" && !user.permissions.includes("clients.sensitive") });
       }
       // Case management (apps/caseload.ts): what Caseload, the Checklist, Applicants and a resident's Timeline show, read only.
       case "caseload.residents":
