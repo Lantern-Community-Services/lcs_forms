@@ -83,6 +83,21 @@ export const PERMISSIONS = [
   "clients.edit",
   /** See a resident's whole Social Security Number (each look is audited). Admins only. */
   "clients.ssn",
+  /**
+   * A shelter resident's intake on their page (services/shelterIntake.ts): date of
+   * birth, contact, demographics, veteran status, emergency contact and daily-living
+   * needs. Every role but Arete Staff, at the person's sites. Not behind the case
+   * management setting: shelters use it on every site.
+   */
+  "roster.intake",
+  /**
+   * Sensitive client information: a shelter resident's SSN (last four; the whole
+   * number on request, each look audited), citizenship, homelessness history, income
+   * and health. Admins and Site Managers have it; anyone else with roster.intake gets
+   * it from the per-person switch (User.sensitiveInfoAccess), which only an Admin
+   * turns on. Never Arete Staff. See permissionsFor().
+   */
+  "clients.sensitive",
 ] as const;
 
 export type PermissionKey = (typeof PERMISSIONS)[number];
@@ -141,14 +156,14 @@ export const ROLES: RoleDef[] = [
     key: "main_office",
     name: "Main Office Staff",
     description: "Submits and reads forms, and looks up residents, at the sites they're approved for.",
-    permissions: ["roster.view", "entries.view", "calendar.view"],
+    permissions: ["roster.view", "roster.intake", "entries.view", "calendar.view"],
     allSites: false,
   },
   {
     key: "site_manager",
     name: "Site Manager",
-    description: "Everything Site Staff can do, plus managing the roster and the people at their sites (Site settings).",
-    permissions: ["roster.view", "entries.view", "calendar.view", ...ROSTER_MANAGEMENT, "users.manageSite"],
+    description: "Everything Site Staff can do, plus managing the roster and the people at their sites (Site settings), and seeing residents' sensitive client information.",
+    permissions: ["roster.view", "roster.intake", "clients.sensitive", "entries.view", "calendar.view", ...ROSTER_MANAGEMENT, "users.manageSite"],
     allSites: false,
   },
   {
@@ -156,7 +171,7 @@ export const ROLES: RoleDef[] = [
     key: "site_staff",
     name: "Site Staff",
     description: "Submits and reads forms, and looks up residents, at their sites. A Site Manager can let them manage the roster.",
-    permissions: ["roster.view", "entries.view", "calendar.view"],
+    permissions: ["roster.view", "roster.intake", "entries.view", "calendar.view"],
     allSites: false,
   },
   {
@@ -220,13 +235,15 @@ export function roleFor(key: string): RoleDef {
  */
 export function permissionsFor(
   role: RoleDef,
-  person: { calendarEditor?: boolean | null; rosterEditor?: boolean | null; clientInfoAccess?: boolean | null; globalAdmin?: boolean | null; viewAsEnabled?: boolean | null }
+  person: { calendarEditor?: boolean | null; rosterEditor?: boolean | null; clientInfoAccess?: boolean | null; sensitiveInfoAccess?: boolean | null; globalAdmin?: boolean | null; viewAsEnabled?: boolean | null }
 ): PermissionKey[] {
   const extra: PermissionKey[] = [];
   // Editing needs a role that reads the calendar at all (not Arete Staff).
   if (person.calendarEditor && role.permissions.includes("calendar.view") && !role.permissions.includes("calendar.edit")) extra.push("calendar.edit");
   if (person.rosterEditor) for (const p of ROSTER_MANAGEMENT) if (!role.permissions.includes(p)) extra.push(p);
   if (person.clientInfoAccess) for (const p of CLIENT_INFO) if (!role.permissions.includes(p)) extra.push(p);
+  // Sensitive client information: only on top of the intake (so never Arete Staff).
+  if (person.sensitiveInfoAccess && role.permissions.includes("roster.intake") && !role.permissions.includes("clients.sensitive")) extra.push("clients.sensitive");
   if (person.globalAdmin && role.key === "admin") extra.push("admins.manage", "people.records", "email.templates");
   if ((person.globalAdmin || person.viewAsEnabled) && role.key === "admin") extra.push("users.viewAs");
   return extra.length ? [...role.permissions, ...extra] : role.permissions;

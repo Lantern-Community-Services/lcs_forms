@@ -181,8 +181,13 @@ export const adminOps = [
       calendarEditor: z.boolean().optional(),
       rosterEditor: z.boolean().optional().describe("Can manage the roster (add, edit, keep, remove, restore residents) whatever their role"),
       clientInfoAccess: z.boolean().optional().describe("Can see and edit residents' client information (DOB, demographics, program, referral, household) at their sites. Admin keys only"),
+      sensitiveInfoAccess: z
+        .boolean()
+        .optional()
+        .describe("Can see shelter residents' sensitive client information (SSN, citizenship, homelessness, income, health) at their sites. Admins and Site Managers always can; never Arete Staff. Admin keys only"),
     },
-    confirm: (a) => a.roleKey !== undefined || a.status !== undefined || a.siteIds !== undefined || a.calendarEditor !== undefined || a.rosterEditor !== undefined || a.clientInfoAccess !== undefined,
+    confirm: (a) =>
+      a.roleKey !== undefined || a.status !== undefined || a.siteIds !== undefined || a.calendarEditor !== undefined || a.rosterEditor !== undefined || a.clientInfoAccess !== undefined || a.sensitiveInfoAccess !== undefined,
     run: (ctx, { id, ...body }) => ctx.route(usersRouter, { method: "PATCH", path: `/${enc(id)}`, body }),
   }),
 
