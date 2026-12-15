@@ -93,11 +93,6 @@ model Tenant {
   notes         String?   @db.NVarChar(Max)
   /// Identifier in an upstream system (Yardi, property-management export…).
   externalId    String?   @db.NVarChar(255)
-  /// Shelter residents: their DHS CARES number, the client's ID on every DHS form.
-  /// Digits only. No two active residents share one (routes/tenants.ts checks).
-  caresId       String?   @db.NVarChar(20)
-  /// Shelter residents: their bed, beside the unit (room or dorm) they're in.
-  bed           String?   @db.NVarChar(40)
   /// Elevated needs: more frequent check-ins, closer case management. Shown
   /// as a flag on the roster.
   highAcuity    Boolean   @default(false)
@@ -161,7 +156,6 @@ model Tenant {
   @@index([householdHeadId])
   @@index([updatedAt])
   @@index([lastName, firstName])
-  @@index([caresId])
 }
 
 /// A signal that a tenant is still around: a form submission that named them,
@@ -204,12 +198,6 @@ model TenantProfile {
   caseLeadId        String?   @db.NVarChar(64)
   /// Every other field, as JSON { key: value }.
   data              String    @default("{}") @db.NVarChar(Max)
-  /// Shelter intake (services/shelterIntake.ts), the answers anyone at the site may see, as JSON.
-  /// The date of birth and SSN are the columns above.
-  intake            String?   @db.NVarChar(Max)
-  /// Shelter intake, the sensitive answers (citizenship, homelessness, income, health), as JSON.
-  /// Only for clients.sensitive, and never stored on a device (public/sw.js).
-  intakeSensitive   String?   @db.NVarChar(Max)
   /// Optimistic concurrency, as on Tenant: every save presents the version it read.
   version           Int       @default(1)
   updatedById       String?   @db.NVarChar(64)
@@ -245,10 +233,6 @@ model Applicant {
   referralAgency   String?         @db.NVarChar(255)
   referralDate     DateTime?       @db.Date
   eligibilityNotes String?         @db.NVarChar(4000)
-  /// The rest of PlanStreet's intake (services/applicants.ts APPLICANT_FORM): program fit,
-  /// demographics, veteran status, emergency contacts and HMIS data quality, as JSON keyed
-  /// like client information (services/clientFields.ts), so Accept copies it over as it is.
-  client           String?         @db.NVarChar(Max)
   /// services/applicants.ts STAGES: referred | eligibility_review | eligible |
   /// viewing_scheduled | accepted | ineligible | rejected | declined | withdrawn.
   stage            String          @default("referred") @db.NVarChar(30)
@@ -258,21 +242,6 @@ model Applicant {
   viewingDate      DateTime?       @db.Date
   /// Why it closed (ineligible, rejected, declined, withdrawn).
   outcomeReason    String?         @db.NVarChar(255)
-  /// What an open applicant is held up by (services/applicants.ts WAITING_ON): contact |
-  /// documents | funder; null when nothing. PlanStreet's "Trying to contact", "Pending
-  /// documentation" and "Pending funder approval", kept apart from the stage.
-  waitingOn        String?         @db.NVarChar(20)
-  /// The day the current wait started.
-  waitingSince     DateTime?       @db.Date
-  /// Accepted, not moved in yet: the day they're due to move in (PlanStreet's "Move-in scheduled").
-  moveInPlanned    DateTime?       @db.Date
-  /// User id of the staff member working the applicant. Not a relation, like
-  /// TenantProfile.caseLeadId: on Accept it becomes the resident's case lead.
-  caseLeadId       String?         @db.NVarChar(64)
-  /// The document checklist's marks (services/applicants.ts APPLICANT_DOCUMENTS), as JSON
-  /// { item: "have" | "not_needed" }: "have" when it's been seen without a copy kept here.
-  /// An item with a file is received whatever its mark.
-  documentStatus   String?         @db.NVarChar(Max)
   /// The resident made when they were accepted. Not a relation, like AuditEvent's
   /// actor: residents aren't deleted, and the applicant stays as the record of how they came.
   tenantId         String?         @db.NVarChar(64)
@@ -284,13 +253,9 @@ model Applicant {
   updatedAt        DateTime        @updatedAt
 
   steps            ApplicantStep[]
-  contacts         ApplicantContact[]
-  members          ApplicantMember[]
-  documents        ApplicantDocument[]
 
   @@index([siteId, stage])
   @@index([tenantId])
-  @@index([caseLeadId])
 }
 
 /// An applicant's history: each stage they were moved to, on what day, why, and by whom.
@@ -298,11 +263,6 @@ model ApplicantStep {
   id          String    @id @default(cuid()) @db.NVarChar(64)
   applicant   Applicant @relation(fields: [applicantId], references: [id], onDelete: Cascade)
   applicantId String    @db.NVarChar(64)
-  /// stage: a move (stage). waiting: what they're waiting on changed (detail: the
-  /// WAITING_ON key, or null when it stopped). plan: the planned move-in day (detail:
-  /// YYYY-MM-DD, or null when cleared). lead: the case lead (detail: their name, or null).
-  kind        String    @default("stage") @db.NVarChar(20)
-  detail      String?   @db.NVarChar(255)
   stage       String    @db.NVarChar(30)
   date        DateTime  @db.Date
   /// Viewing scheduled: the viewing's day.
@@ -315,67 +275,6 @@ model ApplicantStep {
   createdAt   DateTime  @default(now())
 
   @@index([applicantId])
-}
-
-/// One try at reaching an applicant: the record behind "Rejected: No contact" (PlanStreet
-/// kept four fixed dates). Method and result are services/applicants.ts CONTACT_METHODS
-/// and CONTACT_RESULTS.
-/// Someone applying with them, at a household site: they go on the roster with the
-/// applicant when they're accepted, linked to them as head of household, and move in together.
-model ApplicantMember {
-  id          String    @id @default(cuid()) @db.NVarChar(64)
-  applicant   Applicant @relation(fields: [applicantId], references: [id], onDelete: Cascade)
-  applicantId String    @db.NVarChar(64)
-  firstName   String    @db.NVarChar(255)
-  lastName    String    @default("") @db.NVarChar(255)
-  dateOfBirth DateTime? @db.Date
-  /// services/residency.ts HOUSEHOLD_RELATIONS, other than the head's own.
-  relation    String    @db.NVarChar(80)
-  /// The resident made for them on Accept. Not a relation, like Applicant.tenantId.
-  tenantId    String?   @db.NVarChar(64)
-  sortOrder   Int       @default(0)
-  createdAt   DateTime  @default(now())
-
-  @@index([applicantId])
-}
-
-/// A document collected for an application (the checklist's items), kept like a resident's
-/// ClientDocument; on Accept it moves to the new resident's record (the row goes, the bytes
-/// or blob go with it). Removing one only marks it removed, as on a resident's record.
-model ApplicantDocument {
-  id            String    @id @default(cuid()) @db.NVarChar(64)
-  applicant     Applicant @relation(fields: [applicantId], references: [id], onDelete: Cascade)
-  applicantId   String    @db.NVarChar(64)
-  /// services/applicants.ts APPLICANT_DOCUMENTS key: id | ssn | income | approval | eligibility.
-  item          String    @db.NVarChar(40)
-  name          String    @db.NVarChar(255)
-  mime          String    @db.NVarChar(255)
-  size          Int
-  data          Bytes?
-  storageKey    String?   @db.NVarChar(512)
-  createdById   String?   @db.NVarChar(64)
-  createdByName String    @db.NVarChar(255)
-  createdAt     DateTime  @default(now())
-  removedAt     DateTime?
-  removedById   String?   @db.NVarChar(64)
-  removedByName String?   @db.NVarChar(255)
-
-  @@index([applicantId, removedAt])
-}
-
-model ApplicantContact {
-  id          String    @id @default(cuid()) @db.NVarChar(64)
-  applicant   Applicant @relation(fields: [applicantId], references: [id], onDelete: Cascade)
-  applicantId String    @db.NVarChar(64)
-  date        DateTime  @db.Date
-  method      String    @db.NVarChar(40)
-  result      String    @db.NVarChar(40)
-  note        String?   @db.NVarChar(2000)
-  byId        String?   @db.NVarChar(64)
-  byName      String    @db.NVarChar(255)
-  createdAt   DateTime  @default(now())
-
-  @@index([applicantId, date])
 }
 
 /// A unit at a site (case management: services/residency.ts). Who lives there is
@@ -1194,11 +1093,6 @@ model User {
   /// program, referral, household) at their sites, whatever their role. Only an
   /// Admin turns it on; Admins always can. See permissions.ts CLIENT_INFO.
   clientInfoAccess          Boolean                @default(false)
-  /// "Can see sensitive client information": shelter residents' SSN (last four; the whole
-  /// number on request, logged), citizenship, homelessness history, income and health, at
-  /// their sites. Only an Admin turns it on; Admins and Site Managers always can, Arete
-  /// Staff never. See permissions.ts clients.sensitive.
-  sensitiveInfoAccess       Boolean                @default(false)
   /// Where the person works, chosen on their first sign-in: a JSON list of
   /// site ids and/or "main_office". Shown on their request; not access.
   locations                 String?                @db.NVarChar(Max)
@@ -1647,9 +1541,7 @@ model Notification {
   /// The form it came from, for per-form preferences. Not a relation: the
   /// notification outlives a deleted form.
   formId      String?   @db.NVarChar(64)
-  /// In the bell and the list. False when they only wanted it by email, and
-  /// once they delete or clear it: the row stays (without body or emailDetail)
-  /// so its email's link still opens the page.
+  /// In the bell and the list. False when they only wanted it by email.
   inApp       Boolean   @default(true)
   /// Needs attention now (an incident, an approval that can't wait): always
   /// in the app, emailed at once rather than in a daily summary, and shown

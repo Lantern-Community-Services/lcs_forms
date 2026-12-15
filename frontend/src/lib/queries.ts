@@ -1,5 +1,5 @@
 import { useInfiniteQuery, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { api, API_BASE, ApiError, csrfHeaders } from "./api";
+import { api } from "./api";
 import { useAuth } from "./auth";
 import { loadTenants } from "./rosterStore";
 import { rememberSites } from "./siteNames";
@@ -10,10 +10,6 @@ import type {
   ManagedUser, RoleSummary, Settings, Site, Tenant, TenantDetail, WebhookRow,
   ClientFieldsMeta,
   ClientProfileResponse,
-  IntakeFieldsMeta,
-  IntakeSection,
-  ShelterIntakeResponse,
-  ShelterIntakeSensitive,
 } from "./types";
 
 /**
@@ -130,67 +126,6 @@ export function useCaseLeadChoices(id: string, enabled: boolean) {
     staleTime: 5 * 60_000,
   });
 }
-
-/** A shelter resident's intake: the standard sections (enabled false anywhere else). */
-export function useShelterIntake(id: string | undefined, enabled: boolean) {
-  return useQuery({
-    queryKey: ["roster", "intake", id ?? ""],
-    queryFn: () => api.get<ShelterIntakeResponse>(`/tenants/${id}/intake`),
-    enabled: Boolean(id) && enabled && !isSample(id ?? ""),
-  });
-}
-
-/** The sensitive sections. Kept in memory only while the page shows them: never stored on the device. */
-export function useShelterIntakeSensitive(id: string | undefined, enabled: boolean) {
-  return useQuery({
-    queryKey: ["roster", "intake", id ?? "", "sensitive"],
-    queryFn: () => api.get<ShelterIntakeSensitive>(`/tenants/${id}/intake/sensitive`),
-    enabled: Boolean(id) && enabled && !isSample(id ?? ""),
-    gcTime: 0,
-  });
-}
-
-export function useIntakeFields(enabled = true) {
-  // "2": the profile layout of Dec 2026 (roster fields, widths), so no device keeps drawing the old one.
-  return useQuery({ queryKey: ["meta", "intake-fields", 2], queryFn: () => api.get<IntakeFieldsMeta>("/tenants/meta/intake-fields"), enabled, staleTime: Infinity });
-}
-
-/** Add resident at a supportive site with case management on: the client profile questions, the site's programs and staff. */
-export type ResidentFormMeta =
-  | { enabled: false }
-  | { enabled: true; canEditClient: boolean; form: IntakeSection[]; programs: string[]; staff: { id: string; name: string; title: string | null }[] };
-
-export function useResidentForm(site: string | undefined, enabled: boolean) {
-  return useQuery({
-    queryKey: ["roster", "resident-form", site],
-    queryFn: () => api.get<ResidentFormMeta>(`/tenants/meta/resident-form?site=${encodeURIComponent(site!)}`),
-    enabled: enabled && Boolean(site),
-    staleTime: 5 * 60_000,
-  });
-}
-
-export const intakeApi = {
-  update: (id: string, body: { version: number; changes: Record<string, unknown> }) => api.patch<ShelterIntakeResponse>(`/tenants/${id}/intake`, body),
-  revealSsn: (id: string) => api.post<{ ssn: string }>(`/tenants/${id}/intake/ssn`),
-  /** The intake printed as the shelters' paper form: the PDF and its file name. Each one is in the audit log. */
-  dhsPdf: async (id: string) => {
-    const res = await fetch(`${API_BASE}/tenants/${id}/intake/dhs-pdf`, {
-      method: "POST",
-      credentials: "include",
-      headers: { ...csrfHeaders(), "Content-Type": "application/json" },
-      body: "{}",
-    });
-    if (!res.ok) {
-      let payload: { error?: string } | undefined;
-      try {
-        payload = await res.json();
-      } catch {}
-      throw new ApiError(res.status, payload?.error ?? res.statusText);
-    }
-    const match = /filename="?([^";]+)"?/.exec(res.headers.get("content-disposition") ?? "");
-    return { blob: await res.blob(), name: match?.[1] ?? "Intake.pdf" };
-  },
-};
 
 export const clientApi = {
   update: (id: string, body: { version: number; changes: Record<string, unknown> }) => api.patch<ClientProfileResponse>(`/tenants/${id}/profile`, body),

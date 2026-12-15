@@ -1,23 +1,19 @@
 import { useMemo, useState } from "react";
 import { useQueryClient } from "@tanstack/react-query";
-import { ChevronDown, Eye, EyeOff, IdCard, Lock, Pencil, Plus, Trash2 } from "lucide-react";
+import { ChevronDown, Eye, EyeOff, IdCard, Pencil, Plus, Trash2 } from "lucide-react";
 import { Card } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Chip } from "@/components/ui/chip";
 import { Input, Textarea } from "@/components/ui/input";
-import { BirthDateInput } from "@/components/ui/birth-date-input";
 import { Field } from "@/components/ui/label";
 import { Select } from "@/components/ui/select";
 import { Spinner } from "@/components/ui/misc";
 import { useToast } from "@/components/ui/toast";
 import { ApiError } from "@/lib/api";
 import { useAuth } from "@/lib/auth";
-import { clientApi, rosterApi, useCaseLeadChoices, useClientFields, useClientProfile } from "@/lib/queries";
-import { emailProblem, pastDateProblem, phoneProblem, tidyEmail, typeEmail, typePhone } from "@/lib/formats";
+import { clientApi, useCaseLeadChoices, useClientFields, useClientProfile } from "@/lib/queries";
 import { cn, errorMessage, formatDateTime } from "@/lib/utils";
 import type { ClientField, ClientFieldsMeta, ClientProfile, ClientSection, ClientValue, ContactRow, TenantDetail } from "@/lib/types";
-import { CheckTile } from "./CheckTile";
-import { HighAcuityToggle } from "./HighAcuity";
 
 /**
  * Client information on a resident's page: what PlanStreet keeps on a case
@@ -26,63 +22,24 @@ import { HighAcuityToggle } from "./HighAcuity";
  * on its own and is edited on its own, so a long record never turns into one
  * giant form and two people editing different sections rarely collide.
  */
-export function ClientInfoCard({ tenant, embedded, omit, withRoster, fallback }: {
-  tenant: TenantDetail;
-  /** Sections only, inside another card (a shelter resident's profile), under a "Case management" line. */
-  embedded?: boolean;
-  /** Fields the other card already asks: left out here, and a section with none left is dropped. */
-  omit?: string[];
-  /**
-   * A supportive resident's Client profile, in place of Details: the roster's own
-   * fields (names, Yardi ID, High Acuity, staff notes) sit in the sections they
-   * belong to, as in a shelter resident's profile (ShelterIntake.tsx).
-   */
-  withRoster?: boolean;
-  /** withRoster: shown instead if client information turns out to be off for them (Details). */
-  fallback?: React.ReactNode;
-}) {
+export function ClientInfoCard({ tenant }: { tenant: TenantDetail }) {
   const { can } = useAuth();
   const allowed = can("clients.view");
   const { data, isLoading } = useClientProfile(tenant.id, allowed);
   const on = Boolean(data?.enabled);
-  const { data: fullMeta } = useClientFields(allowed && on);
-  const [open, setOpen] = useState<Set<string>>(() => new Set(embedded ? [] : ["identity", "program"]));
+  const { data: meta } = useClientFields(allowed && on);
+  const [open, setOpen] = useState<Set<string>>(() => new Set(["identity", "program"]));
   const [editing, setEditing] = useState<string | null>(null);
-  const meta = useMemo(() => {
-    if (!fullMeta) return fullMeta;
-    let sections = fullMeta.sections;
-    if (omit?.length) {
-      sections = sections
-        .map((s) => ({ ...s, fields: s.fields.filter((f) => !omit.includes(f.key)) }))
-        .filter((s) => s.fields.length > 0);
-    }
-    if (withRoster) sections = withRosterFields(sections);
-    return sections === fullMeta.sections ? fullMeta : { ...fullMeta, sections };
-  }, [fullMeta, omit, withRoster]);
-  // What's on file: the client information, and (withRoster) the roster's own fields from the resident.
-  const values = useMemo<Values>(
-    () => (data?.enabled ? { ...data.profile.values, ...(withRoster ? rosterValues(tenant) : {}) } : {}),
-    [data, withRoster, tenant]
-  );
 
-  if (!allowed || (!isLoading && !on)) return withRoster ? <>{fallback}</> : null;
+  if (!allowed || (!isLoading && !on)) return null;
   if (!data || !data.enabled || !meta) {
-    if (embedded) {
-      return (
-        <p className="flex items-center gap-2 px-3 py-3 text-label text-muted">
-          <Spinner className="h-4 w-4" /> Loading case management…
-        </p>
-      );
-    }
     return (
       <Card className="mb-4 flex items-center gap-2 p-5 text-label text-muted">
-        <Spinner className="h-4 w-4" /> {withRoster ? "Loading the client profile…" : "Loading client information…"}
+        <Spinner className="h-4 w-4" /> Loading client information…
       </Card>
     );
   }
   const { profile, canEdit, canSeeSsn } = data;
-  // The roster's own fields change with roster.edit, as on Details; the rest with clients.edit.
-  const canEditRoster = Boolean(withRoster) && can("roster.edit") && tenant.status === "active";
 
   const toggle = (key: string) =>
     setOpen((s) => {
@@ -92,126 +49,35 @@ export function ClientInfoCard({ tenant, embedded, omit, withRoster, fallback }:
       return n;
     });
 
-  const blocks = meta.sections.map((section) => (
-    <SectionBlock
-      key={section.key}
-      section={section}
-      meta={meta}
-      tenant={tenant}
-      profile={profile}
-      values={values}
-      canEdit={canEdit}
-      canEditRoster={canEditRoster}
-      canSeeSsn={canSeeSsn}
-      open={open.has(section.key) || editing === section.key}
-      onToggle={() => toggle(section.key)}
-      editing={editing === section.key}
-      onEdit={(on) => setEditing(on ? section.key : null)}
-    />
-  ));
-
-  if (embedded) {
-    return (
-      <>
-        <p className="kicker flex items-center gap-1.5 bg-subtle px-3 py-2"><IdCard className="h-3.5 w-3.5" /> Case management</p>
-        {blocks}
-      </>
-    );
-  }
-
-  const stamp = (
-    <>
-      {profile.age !== null && <span className="font-semibold text-ink">Age {profile.age}</span>}
-      {profile.age !== null && profile.updatedAt && " · "}
-      {profile.updatedAt ? `Updated ${formatDateTime(profile.updatedAt)}${profile.updatedBy ? ` by ${profile.updatedBy}` : ""}` : "Nothing recorded yet"}
-    </>
-  );
-
-  if (withRoster) {
-    return (
-      <Card className="page-list-item-enter mb-4 p-5" style={{ animationDelay: "35ms" }}>
-        <div className="mb-3 min-w-0">
-          <h2 className="font-heading text-lead font-extrabold text-ink">Client profile</h2>
-          <p className="text-micro text-muted">{stamp}</p>
-        </div>
-        <div className="divide-y divide-hairline rounded-card border border-hairline">{blocks}</div>
-      </Card>
-    );
-  }
-
   return (
     <Card className="page-list-item-enter mb-4 p-5" style={{ animationDelay: "50ms" }}>
       <div className="mb-3 flex flex-wrap items-baseline justify-between gap-2">
         <p className="kicker flex items-center gap-1.5"><IdCard className="h-3.5 w-3.5" /> Client information</p>
-        <p className="text-micro text-muted">{stamp}</p>
+        <p className="text-micro text-muted">
+          {profile.age !== null && <span className="font-semibold text-ink">Age {profile.age}</span>}
+          {profile.age !== null && profile.updatedAt && " · "}
+          {profile.updatedAt ? `Updated ${formatDateTime(profile.updatedAt)}${profile.updatedBy ? ` by ${profile.updatedBy}` : ""}` : "Nothing recorded yet"}
+        </p>
       </div>
-      <div className="divide-y divide-hairline rounded-card border border-hairline">{blocks}</div>
+      <div className="divide-y divide-hairline rounded-card border border-hairline">
+        {meta.sections.map((section) => (
+          <SectionBlock
+            key={section.key}
+            section={section}
+            meta={meta}
+            tenant={tenant}
+            profile={profile}
+            canEdit={canEdit}
+            canSeeSsn={canSeeSsn}
+            open={open.has(section.key) || editing === section.key}
+            onToggle={() => toggle(section.key)}
+            editing={editing === section.key}
+            onEdit={(on) => setEditing(on ? section.key : null)}
+          />
+        ))}
+      </div>
     </Card>
   );
-}
-
-// ── The roster's own fields (withRoster) ─────────────────────────────────
-
-const ROSTER: Record<string, ClientField> = {
-  firstName: { key: "firstName", label: "First name", type: "text", roster: true },
-  lastName: { key: "lastName", label: "Last name", type: "text", roster: true },
-  preferredName: { key: "preferredName", label: "Goes by", type: "text", roster: true, hint: "Shown first everywhere, form dropdowns included." },
-  externalId: { key: "externalId", label: "Yardi ID", type: "text", roster: true, hint: "The property-management ID, if there is one." },
-  highAcuity: { key: "highAcuity", label: "High Acuity", type: "flag", roster: true },
-  notes: { key: "notes", label: "Staff notes", type: "textarea", roster: true, wide: true, hint: "Staff only: never sent outside Lantern Forms." },
-};
-
-/** Identity's names and IDs in the order a person reads them; the rest of the section after. */
-const IDENTITY_ORDER = ["firstName", "middleName", "lastName", "nameSuffix", "preferredName", "dateOfBirth", "ssn", "externalId"];
-
-/**
- * The client information sections with the roster's own fields put in:
- * names, Goes by and Yardi ID under Identity, High Acuity under Program
- * (after the case lead), and Staff notes a section of its own at the end.
- */
-function withRosterFields(sections: ClientSection[]): ClientSection[] {
-  const placed = new Set<string>();
-  const out = sections.map((s) => {
-    if (s.key === "identity") {
-      const own = new Map(s.fields.map((f) => [f.key, f]));
-      const first = IDENTITY_ORDER.map((k) => ROSTER[k] ?? own.get(k)).filter((f): f is ClientField => Boolean(f));
-      first.forEach((f) => f.roster && placed.add(f.key));
-      return { ...s, fields: [...first, ...s.fields.filter((f) => !first.includes(f))] };
-    }
-    if (s.key === "program") {
-      const at = s.fields.findIndex((f) => f.key === "caseLead") + 1 || s.fields.length;
-      placed.add("highAcuity");
-      return { ...s, fields: [...s.fields.slice(0, at), ROSTER.highAcuity, ...s.fields.slice(at)] };
-    }
-    return s;
-  });
-  // Should Identity or Program ever be missing, their roster fields still show, first.
-  const left = ["firstName", "lastName", "preferredName", "externalId", "highAcuity"].filter((k) => !placed.has(k)).map((k) => ROSTER[k]);
-  return [
-    ...(left.length ? [{ key: "details", title: "Details", fields: left }] : []),
-    ...out,
-    { key: "staffNotes", title: "Staff notes", fields: [ROSTER.notes] },
-  ];
-}
-
-/** The roster's own fields as answers. High Acuity is "Yes" or nothing. */
-function rosterValues(t: TenantDetail): Values {
-  return {
-    firstName: t.firstName,
-    lastName: t.lastName || undefined,
-    preferredName: t.preferredName ?? undefined,
-    externalId: t.externalId ?? undefined,
-    highAcuity: t.highAcuity ? "Yes" : undefined,
-    notes: t.notes ?? undefined,
-  };
-}
-
-/** What PATCH /api/tenants takes for one of them. */
-function rosterOut(f: ClientField, v: ClientValue | undefined): string | boolean | null {
-  if (f.type === "flag") return v === "Yes";
-  if (typeof v !== "string") return null;
-  if (f.type === "textarea") return v.trim() || null;
-  return v.replace(/\s+/g, " ").trim() || null;
 }
 
 // ── One section ──────────────────────────────────────────────────────────
@@ -222,33 +88,21 @@ const applies = (f: ClientField, v: Values) => !f.showIf || (typeof v[f.showIf.k
 const isEmpty = (v: ClientValue | undefined) => v === undefined || v === null || v === "" || (Array.isArray(v) && v.length === 0);
 const same = (a: ClientValue | undefined, b: ClientValue | undefined) => JSON.stringify(isEmpty(a) ? null : a) === JSON.stringify(isEmpty(b) ? null : b);
 
-type BlockProps = {
+function SectionBlock(props: {
   section: ClientSection;
   meta: ClientFieldsMeta;
   tenant: TenantDetail;
   profile: ClientProfile;
-  /** What's on file for these fields (the roster's own ones included, withRoster). */
-  values: Values;
-  /** Client information (clients.edit). */
   canEdit: boolean;
-  /** The roster's own fields (roster.edit, withRoster). */
-  canEditRoster: boolean;
   canSeeSsn: boolean;
   open: boolean;
   onToggle: () => void;
   editing: boolean;
   onEdit: (on: boolean) => void;
-};
-
-const mayChange = (f: ClientField, p: Pick<BlockProps, "canEdit" | "canEditRoster">) => (f.roster ? p.canEditRoster : p.canEdit);
-
-function SectionBlock(props: BlockProps) {
-  const { section, profile, values, editing } = props;
-  // A yes/no flag (High Acuity) is always answered, so it isn't counted.
-  const shown = section.fields.filter((f) => applies(f, values) && f.type !== "flag");
-  const counted = profile.ssnHidden ? shown.filter((f) => f.type !== "ssn") : shown;
-  const answered = counted.filter((f) => (f.type === "ssn" ? Boolean(profile.ssn) : !isEmpty(values[f.key]))).length;
-  const canEditHere = section.fields.some((f) => mayChange(f, props));
+}) {
+  const { section, profile, editing } = props;
+  const shown = section.fields.filter((f) => applies(f, profile.values));
+  const answered = shown.filter((f) => (f.type === "ssn" ? Boolean(profile.ssn) : !isEmpty(profile.values[f.key]))).length;
 
   return (
     <section>
@@ -257,10 +111,10 @@ function SectionBlock(props: BlockProps) {
           <ChevronDown className={cn("h-4 w-4 shrink-0 text-muted transition-transform", !props.open && "-rotate-90")} />
           <span className="font-heading text-body font-bold text-ink">{section.title}</span>
           <span className="text-micro text-muted">
-            {answered} of {counted.length}
+            {answered} of {shown.length}
           </span>
         </button>
-        {canEditHere && !editing && (
+        {props.canEdit && !editing && (
           <Button size="sm" variant="ghost" onClick={() => props.onEdit(true)} aria-label={`Edit ${section.title}`}>
             <Pencil className="h-3.5 w-3.5" /> Edit
           </Button>
@@ -278,16 +132,15 @@ function SectionBlock(props: BlockProps) {
 
 // ── Reading ──────────────────────────────────────────────────────────────
 
-function SectionView({ section, tenant, profile, values, canSeeSsn }: BlockProps) {
-  const fields = section.fields.filter((f) => applies(f, values));
+function SectionView({ section, tenant, profile, canSeeSsn }: { section: ClientSection; tenant: TenantDetail; profile: ClientProfile; canSeeSsn: boolean }) {
+  const fields = section.fields.filter((f) => applies(f, profile.values));
   return (
     <dl className="grid grid-cols-1 gap-x-4 gap-y-3 text-label sm:grid-cols-2">
         {fields.map((f) => (
           <div key={f.key} className={cn("min-w-0", f.wide && "sm:col-span-2")}>
-            {/* A section that is its one field (Staff notes) doesn't name it twice. */}
-            <dt className={cn("text-micro font-semibold text-muted", fields.length === 1 && f.label === section.title && "sr-only")}>{f.label}</dt>
-            <dd className={cn("break-words text-ink", !(fields.length === 1 && f.label === section.title) && "mt-0.5", f.type === "textarea" && "whitespace-pre-wrap")}>
-              <FieldValue field={f} tenant={tenant} profile={profile} values={values} canSeeSsn={canSeeSsn} />
+            <dt className="text-micro font-semibold text-muted">{f.label}</dt>
+            <dd className="mt-0.5 break-words text-ink">
+              <FieldValue field={f} tenant={tenant} profile={profile} canSeeSsn={canSeeSsn} />
             </dd>
           </div>
         ))}
@@ -297,21 +150,10 @@ function SectionView({ section, tenant, profile, values, canSeeSsn }: BlockProps
 
 const Blank = () => <span className="text-muted">—</span>;
 
-/** A shelter resident's SSN is sensitive: only Admins, Site Managers and people an Admin allows see or change it. */
-const SensitiveHidden = () => (
-  <span className="inline-flex items-center gap-1.5 text-muted">
-    <Lock className="h-3.5 w-3.5 shrink-0" aria-hidden />
-    Sensitive. Only Admins, Site Managers and people an Admin allows can see it.
-  </span>
-);
-
-function FieldValue({ field, tenant, profile, values, canSeeSsn }: { field: ClientField; tenant: TenantDetail; profile: ClientProfile; values: Values; canSeeSsn: boolean }) {
-  const v = values[field.key];
+function FieldValue({ field, tenant, profile, canSeeSsn }: { field: ClientField; tenant: TenantDetail; profile: ClientProfile; canSeeSsn: boolean }) {
+  const v = profile.values[field.key];
   switch (field.type) {
-    case "flag":
-      return <>{v === "Yes" ? "Yes" : "No"}</>;
     case "ssn":
-      if (profile.ssnHidden) return <SensitiveHidden />;
       return profile.ssn ? <SsnValue tenantId={tenant.id} masked={profile.ssn.masked} canSeeSsn={canSeeSsn} /> : <Blank />;
     case "staff":
       return profile.caseLead ? (
@@ -386,11 +228,10 @@ function fmtYmd(v: string): string {
 
 // ── Editing ──────────────────────────────────────────────────────────────
 
-function SectionEditor(props: BlockProps) {
-  const { section, meta, tenant, profile, values, canEdit, canEditRoster, canSeeSsn, onEdit } = props;
+function SectionEditor({ section, meta, tenant, profile, onEdit }: { section: ClientSection; meta: ClientFieldsMeta; tenant: TenantDetail; profile: ClientProfile; onEdit: (on: boolean) => void }) {
   const toast = useToast();
   const qc = useQueryClient();
-  const [draft, setDraft] = useState<Values>(() => ({ ...values }));
+  const [draft, setDraft] = useState<Values>(() => ({ ...profile.values }));
   /** A new SSN typed in; "" leaves the one on file alone. */
   const [ssn, setSsn] = useState("");
   const [clearSsn, setClearSsn] = useState(false);
@@ -399,64 +240,36 @@ function SectionEditor(props: BlockProps) {
   const fields = section.fields.filter((f) => applies(f, draft));
   const set = (key: string, value: ClientValue | undefined) => setDraft((d) => ({ ...d, [key]: value }));
 
-  // Only this section's fields, only those this person may change, and only those that changed:
-  // client information here, the roster's own fields (withRoster) in `roster`.
+  // Only this section's fields, and only those that changed.
   const changes = useMemo(() => {
     const out: Record<string, unknown> = {};
     for (const f of section.fields) {
-      if (f.type === "ssn" || f.roster || !canEdit) continue;
+      if (f.type === "ssn") continue;
       let next = applies(f, draft) ? draft[f.key] : undefined;
       if (f.type === "contacts" && Array.isArray(next)) next = cleanContacts(next as ContactRow[]);
-      if (!same(next, values[f.key])) out[f.key] = isEmpty(next) ? null : next;
+      if (!same(next, profile.values[f.key])) out[f.key] = isEmpty(next) ? null : next;
     }
-    if (canEdit && ssn.trim()) out.ssn = ssn.trim();
-    else if (canEdit && clearSsn) out.ssn = null;
+    if (ssn.trim()) out.ssn = ssn.trim();
+    else if (clearSsn) out.ssn = null;
     return out;
-  }, [draft, ssn, clearSsn, section, values, canEdit]);
-  const roster = useMemo(() => {
-    const out: Record<string, unknown> = {};
-    if (!canEditRoster) return out;
-    for (const f of section.fields) {
-      if (!f.roster) continue;
-      const next = rosterOut(f, draft[f.key]);
-      if (next !== rosterOut(f, values[f.key])) out[f.key] = next;
-    }
-    return out;
-  }, [draft, section, values, canEditRoster]);
-  const dirty = Object.keys(changes).length > 0 || Object.keys(roster).length > 0;
+  }, [draft, ssn, clearSsn, section, profile]);
+  const dirty = Object.keys(changes).length > 0;
 
   async function save() {
-    if ("firstName" in roster && !roster.firstName) return toast("First name is required.", "error");
-    const problem = changeProblem(section, changes);
-    if (problem) return toast(problem, "error");
     setSaving(true);
-    let rosterSaved = false;
     try {
-      // The roster's own fields with the resident (checked against the version this page has), the rest with the client information.
-      if (Object.keys(roster).length) {
-        await rosterApi.update(tenant.id, { version: tenant.version, ...roster });
-        rosterSaved = true;
-      }
-      if (Object.keys(changes).length) {
-        const res = await clientApi.update(tenant.id, { version: profile.version, changes });
-        qc.setQueryData(["roster", "client", tenant.id], res);
-      }
-      // The resident (names on the roster, their History) picks up the change.
-      void qc.invalidateQueries({ queryKey: rosterSaved ? ["roster"] : ["roster", "tenant", tenant.id] });
+      const res = await clientApi.update(tenant.id, { version: profile.version, changes });
+      qc.setQueryData(["roster", "client", tenant.id], res);
+      // The resident's History picks up the change.
+      void qc.invalidateQueries({ queryKey: ["roster", "tenant", tenant.id] });
       toast("Saved.");
       onEdit(false);
     } catch (e) {
-      if (rosterSaved) void qc.invalidateQueries({ queryKey: ["roster"] });
       if (e instanceof ApiError && e.status === 409) {
-        toast(
-          rosterSaved || !Object.keys(roster).length
-            ? "Someone else saved this client information while you were editing. Their version is loaded; make your change again."
-            : "Someone else changed this resident while you were editing. Their version is loaded; make your change again.",
-          "error"
-        );
-        void qc.invalidateQueries({ queryKey: ["roster"] });
+        toast("Someone else saved this client information while you were editing. Their version is loaded; make your change again.", "error");
+        void qc.invalidateQueries({ queryKey: ["roster", "client", tenant.id] });
         onEdit(false);
-      } else toast(errorMessage(e, rosterSaved ? "The names saved, but not the rest. Try again." : "Could not save."), "error");
+      } else toast(errorMessage(e, "Could not save."), "error");
     } finally {
       setSaving(false);
     }
@@ -465,26 +278,15 @@ function SectionEditor(props: BlockProps) {
   return (
     <div>
       <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-        {fields.map((f) =>
-          f.type === "flag" && mayChange(f, props) ? (
-            <HighAcuityToggle key={f.key} className="sm:col-span-2" checked={draft[f.key] === "Yes"} onChange={(on) => set(f.key, on ? "Yes" : undefined)} />
-          ) : (
-          <Field key={f.key} label={f.label} hint={mayChange(f, props) ? f.hint : undefined} className={cn((f.wide || f.type === "contacts" || f.type === "multi") && "sm:col-span-2")}>
-            {!mayChange(f, props) ? (
-              // Shown, not changed: their roster fields without roster.edit, or the reverse.
-              <p className="flex min-h-[44px] items-center break-words text-body text-ink md:min-h-9">
-                <FieldValue field={f} tenant={tenant} profile={profile} values={values} canSeeSsn={canSeeSsn} />
-              </p>
-            ) : f.type === "ssn" && profile.ssnHidden ? (
-              <SensitiveHidden />
-            ) : f.type === "ssn" ? (
+        {fields.map((f) => (
+          <Field key={f.key} label={f.label} hint={f.hint} className={cn((f.wide || f.type === "contacts" || f.type === "multi") && "sm:col-span-2")}>
+            {f.type === "ssn" ? (
               <SsnInput current={profile.ssn?.masked ?? null} value={ssn} onChange={setSsn} cleared={clearSsn} onClear={setClearSsn} />
             ) : (
               <FieldInput field={f} value={draft[f.key]} onChange={(v) => set(f.key, v)} meta={meta} tenant={tenant} />
             )}
           </Field>
-          )
-        )}
+        ))}
       </div>
       <div className="mt-4 flex justify-end gap-2">
         <Button variant="secondary" onClick={() => onEdit(false)} disabled={saving} className="min-h-[44px] md:h-9 md:min-h-0">Cancel</Button>
@@ -497,24 +299,6 @@ function SectionEditor(props: BlockProps) {
 }
 
 const inputCls = "min-h-[44px] md:min-h-9";
-
-/** The first phone number or email address among the changes that isn't one (lib/formats.ts), as a sentence. */
-function changeProblem(section: ClientSection, changes: Record<string, unknown>): string | null {
-  for (const f of section.fields) {
-    const v = changes[f.key];
-    if (v === null || v === undefined) continue;
-    const p =
-      f.type === "phone" ? phoneProblem(String(v)) : f.type === "email" ? emailProblem(String(v)) : f.column === "dateOfBirth" && v !== "" ? pastDateProblem(String(v)) : null;
-    if (p) return `${f.label}: ${p}`;
-    if (f.type === "contacts" && Array.isArray(v)) {
-      for (const c of v as ContactRow[]) {
-        const cp = (c.phone && phoneProblem(c.phone)) || (c.email && emailProblem(c.email));
-        if (cp) return `${c.name || "A contact"}: ${cp}`;
-      }
-    }
-  }
-  return null;
-}
 
 /** Blank rows dropped and blank parts left out, the way the server stores them. */
 function cleanContacts(rows: ContactRow[]): ContactRow[] {
@@ -529,31 +313,13 @@ function FieldInput({ field, value, onChange, meta, tenant }: { field: ClientFie
     case "textarea":
       return <Textarea value={str} onChange={(e) => onChange(e.target.value)} />;
     case "date":
-      if (field.column === "dateOfBirth") return <BirthDateInput value={str || undefined} onChange={(v) => onChange(v ?? "")} label={field.label} />;
       return <Input type="date" value={str} onChange={(e) => onChange(e.target.value)} className={inputCls} />;
     case "year":
       return <Input type="number" inputMode="numeric" min={1900} max={new Date().getFullYear()} value={str} onChange={(e) => onChange(e.target.value ? Number(e.target.value) : undefined)} className={inputCls} />;
     case "phone":
-      return <Input type="tel" inputMode="tel" autoComplete="off" value={str} onChange={(e) => onChange(typePhone(e.target.value) || undefined)} placeholder="(212) 555-0100" className={cn(inputCls, "tabular")} />;
+      return <Input type="tel" autoComplete="off" value={str} onChange={(e) => onChange(e.target.value)} className={inputCls} />;
     case "email":
-      return (
-        <Input
-          type="email"
-          inputMode="email"
-          autoComplete="off"
-          autoCapitalize="none"
-          spellCheck={false}
-          value={str}
-          onChange={(e) => onChange(typeEmail(e.target.value) || undefined)}
-          onBlur={() => str && onChange(tidyEmail(str))}
-          placeholder="name@example.com"
-          className={inputCls}
-        />
-      );
-    case "check": {
-      const on = field.options?.[0] ?? "Yes";
-      return <CheckTile label={on} checked={value === on} onChange={(c) => onChange(c ? on : undefined)} />;
-    }
+      return <Input type="email" autoComplete="off" value={str} onChange={(e) => onChange(e.target.value)} className={inputCls} />;
     case "select":
       return (
         <Select value={str} onChange={(e) => onChange(e.target.value || undefined)} placeholder="—" className={inputCls}
@@ -644,8 +410,8 @@ function ContactsInput({ value, onChange }: { value: ContactRow[]; onChange: (ro
         <div key={i} className="grid grid-cols-1 gap-2 rounded-input border border-hairline p-2 sm:grid-cols-[1fr_1fr_1fr_1fr_auto]">
           <Input placeholder="Name" value={row.name} onChange={(e) => update(i, { name: e.target.value })} className={inputCls} aria-label="Contact name" />
           <Input placeholder="Relationship" value={row.relationship ?? ""} onChange={(e) => update(i, { relationship: e.target.value })} className={inputCls} aria-label="Relationship" />
-          <Input placeholder="Phone" type="tel" inputMode="tel" value={row.phone ?? ""} onChange={(e) => update(i, { phone: typePhone(e.target.value) })} className={cn(inputCls, "tabular")} aria-label="Phone" />
-          <Input placeholder="Email" type="email" inputMode="email" autoCapitalize="none" spellCheck={false} value={row.email ?? ""} onChange={(e) => update(i, { email: typeEmail(e.target.value) })} onBlur={() => row.email && update(i, { email: tidyEmail(row.email) })} className={inputCls} aria-label="Email" />
+          <Input placeholder="Phone" type="tel" value={row.phone ?? ""} onChange={(e) => update(i, { phone: e.target.value })} className={inputCls} aria-label="Phone" />
+          <Input placeholder="Email" type="email" value={row.email ?? ""} onChange={(e) => update(i, { email: e.target.value })} className={inputCls} aria-label="Email" />
           <Button variant="ghost" size="icon" onClick={() => onChange(value.filter((_, j) => j !== i))} aria-label="Remove this contact" className="justify-self-end">
             <Trash2 className="h-4 w-4" />
           </Button>

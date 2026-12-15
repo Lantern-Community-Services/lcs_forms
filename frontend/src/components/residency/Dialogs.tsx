@@ -9,10 +9,9 @@ import { Checkbox } from "@/components/ui/checkbox";
 import { useToast } from "@/components/ui/toast";
 import { useSites, useTenants } from "@/lib/queries";
 import {
-  fmtDay, residencyApi, shortRelation, todayLocal, useResidencyMeta, useResidencyRefresh, useUnits,
+  residencyApi, shortRelation, todayLocal, useResidencyMeta, useResidencyRefresh, useUnits,
   type Occupant, type UnitRow,
 } from "@/lib/residency";
-import { useVacancyMatches } from "@/lib/applicants";
 import { cn, errorMessage } from "@/lib/utils";
 import type { Site, Tenant } from "@/lib/types";
 
@@ -67,61 +66,41 @@ type Mover = { tenantId: string; relation: string };
  * set), or from the roster.
  */
 export function MoveInDialog({
-  open, onOpenChange, site, unit, tenant, date: plannedDate,
+  open, onOpenChange, site, unit, tenant,
 }: {
   open: boolean;
   onOpenChange: (o: boolean) => void;
   site: Pick<Site, "id" | "code" | "name"> & { households?: boolean };
   unit?: UnitRow | null;
   tenant?: Tenant | null;
-  /** The day to start from (an applicant's planned move-in), if not today. Never a future day: move-ins are recorded once they happen. */
-  date?: string | null;
 }) {
   const toast = useToast();
   const refresh = useResidencyRefresh();
   const { data: meta } = useResidencyMeta(open);
   const { data: unitsData } = useUnits(site.code, open);
   const { data: roster } = useTenants(site.code, "active", open);
-  const { data: matchData } = useVacancyMatches(site.code, open && !tenant);
   const households = Boolean(site.households);
   const [unitId, setUnitId] = useState("");
   const [date, setDate] = useState(todayLocal());
   const [people, setPeople] = useState<Mover[]>([]);
   const [program, setProgram] = useState("");
-  const [addedFor, setAddedFor] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
     if (!open) return;
     setUnitId(unit?.id ?? "");
-    setDate(plannedDate && plannedDate <= todayLocal() ? plannedDate : todayLocal());
+    setDate(todayLocal());
     setPeople([{ tenantId: tenant?.id ?? "", relation: "" }]);
-    setAddedFor(null);
     setProgram(unit?.program ?? "");
     setError(null);
-  }, [open, unit, tenant, plannedDate]);
+  }, [open, unit, tenant]);
 
   const units = (unitsData?.units ?? []).filter((u) => u.siteId === site.id && u.active && (u.vacant || households));
   const chosenUnit = units.find((u) => u.id === unitId) ?? unit ?? null;
   const joining = Boolean(chosenUnit && !chosenUnit.vacant);
-  // Who fits the chosen unit (the unit type their client information asks for), listed first.
-  const fit = tenant ? undefined : matchData?.units.find((m) => m.unitId === unitId);
-  const fits = new Set(fit?.ready.map((r) => r.tenantId) ?? []);
   // People on the roster who don't live in a unit: waiting to move in, or here from before units.
-  const waiting = (roster?.items ?? [])
-    .filter((t) => !t.unitId)
-    .sort((a, b) => Number(fits.has(b.id)) - Number(fits.has(a.id)) || a.displayName.localeCompare(b.displayName));
-  // A head of household's members (accepted with them, not in a unit) come with them, relations filled in.
-  const headId = households ? people[0]?.tenantId : "";
-  useEffect(() => {
-    if (!headId || headId === addedFor || !roster) return;
-    const members = roster.items.filter((t) => t.householdHeadId === headId && !t.unitId);
-    setAddedFor(headId);
-    if (!members.length) return;
-    setPeople((ps) => [ps[0], ...members.map((m) => ({ tenantId: m.id, relation: m.householdRelation ?? "" })), ...ps.slice(1).filter((p) => p.tenantId && !members.some((m) => m.id === p.tenantId))]);
-  }, [headId, roster]); // eslint-disable-line react-hooks/exhaustive-deps
-  const suggest = (fit?.ready ?? []).filter((r) => !people.some((p) => p.tenantId === r.tenantId) && waiting.some((w) => w.id === r.tenantId));
+  const waiting = (roster?.items ?? []).filter((t) => !t.unitId).sort((a, b) => a.displayName.localeCompare(b.displayName));
   const programs = (meta?.programs ?? []).filter((p) => p.site === site.code);
   const needsRelation = (i: number) => households && (joining || i > 0);
 
@@ -176,39 +155,6 @@ export function MoveInDialog({
           </Field>
         </div>
         {joining && head && <p className="text-label text-muted">Joining {head.displayName}'s household. Say how each person is related to them.</p>}
-        {fit && (suggest.length > 0 || fit.applicants.length > 0) && (
-          <div className="rounded-input bg-navsel/50 px-3 py-2">
-            {suggest.length > 0 && (
-              <>
-                <p className="text-micro font-semibold text-ink">Waiting for a {fit.unitType?.toLowerCase() ?? "unit like this"}:</p>
-                <div className="mt-1.5 flex flex-wrap gap-1.5">
-                  {suggest.map((r) => (
-                    <Button
-                      key={r.tenantId}
-                      size="sm"
-                      variant="secondary"
-                      onClick={() =>
-                        setPeople((ps) => {
-                          const at = ps.findIndex((p) => !p.tenantId);
-                          return at >= 0 ? ps.map((p, j) => (j === at ? { ...p, tenantId: r.tenantId } : p)) : households ? [...ps, { tenantId: r.tenantId, relation: "" }] : [{ tenantId: r.tenantId, relation: "" }];
-                        })
-                      }
-                    >
-                      {r.name}
-                      {r.moveInPlanned && <span className="font-normal text-muted"> · planned {fmtDay(r.moveInPlanned)}</span>}
-                    </Button>
-                  ))}
-                </div>
-              </>
-            )}
-            {fit.applicants.length > 0 && (
-              <p className={cn("text-micro text-muted", suggest.length > 0 && "mt-1.5")}>
-                {fit.applicants.length} open {fit.applicants.length === 1 ? "applicant needs" : "applicants need"} one too: {fit.applicants.slice(0, 3).map((a) => `${a.name} (${a.stageLabel.toLowerCase()})`).join(", ")}
-                {fit.applicants.length > 3 ? ` and ${fit.applicants.length - 3} more` : ""}. Accept them first to move them in.
-              </p>
-            )}
-          </div>
-        )}
         <div className="grid gap-2">
           {people.map((p, i) => (
             <div key={i} className="grid grid-cols-1 gap-2 sm:grid-cols-[1fr_1fr_auto]">
@@ -221,7 +167,7 @@ export function MoveInDialog({
                 aria-label="Person"
                 options={[
                   ...(tenant && i === 0 && !waiting.some((w) => w.id === tenant.id) ? [{ value: tenant.id, label: tenant.displayName }] : []),
-                  ...waiting.filter((w) => w.id === p.tenantId || !people.some((x) => x.tenantId === w.id)).map((w) => ({ value: w.id, label: `${w.displayName}${fits.has(w.id) ? " · fits this unit" : w.movedIn === false ? " · not moved in" : ""}` })),
+                  ...waiting.filter((w) => w.id === p.tenantId || !people.some((x) => x.tenantId === w.id)).map((w) => ({ value: w.id, label: `${w.displayName}${w.movedIn === false ? " · not moved in" : ""}` })),
                 ]}
               />
               {needsRelation(i) ? (
