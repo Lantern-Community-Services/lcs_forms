@@ -121,6 +121,14 @@ html.dark [data-ui~="chrome"] { --c-muted: 200 204 212; }
   box-shadow: var(--sh-raised);
 }
 
+/* Bold for a selected row whose label may wrap (the sidebar's forms). A real
+   weight change widens every letter, so "Employee Onboarding" fit on one line
+   until you picked it, then broke onto two. A hairline stroke thickens the
+   letters but keeps their widths, so picking a row never moves a word. */
+.sel-bold { -webkit-text-stroke: 0.45px currentColor; }
+/* Light-on-dark already reads heavier: the same stroke there looks bold, not semibold. */
+html.dark .sel-bold { -webkit-text-stroke-width: 0.25px; }
+
 /* A browser without backdrop blur, or someone who asked for less transparency,
    gets the same surfaces nearly solid. */
 @supports not ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) {
