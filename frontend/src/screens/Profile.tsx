@@ -124,8 +124,8 @@ export function ProfilePage() {
           { value: "/roster", label: "Roster · Residents" },
           ...(can("roster.archive") ? [{ value: "/roster/review", label: "Roster · Review" }] : []),
           { value: "/roster/attendance", label: "Roster · Attendance" },
-          { value: "/roster/activity", label: "Roster · Activity" },
-          { value: "/roster/overview", label: "Roster · Overview" },
+          { value: "/roster/overview", label: "Roster · Reports" },
+          { value: "/roster/activity", label: "Roster · Reports · Activity" },
         ]
       : []),
   ];

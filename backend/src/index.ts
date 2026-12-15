@@ -5,6 +5,7 @@ import { retireLegacyCatalog } from "./services/formCatalog.js";
 import { migrateLegacyRoles } from "./services/permissions.js";
 import { migrateSettingKeys } from "./services/settings.js";
 import { backfillFormerNames } from "./services/nameHistory.js";
+import { encryptStoredSsns, ssnEncryptionAvailable } from "./services/ssnCrypto.js";
 import { backfillEntryTenants } from "./services/clientTimeline.js";
 import { startGeoip } from "./services/geoip.js";
 import { syncSuperAdmins } from "./services/superAdmins.js";
@@ -78,6 +79,16 @@ migrateSettingKeys()
 
 // IP → place for the audit log and sign-ins, on this server (downloads DB-IP's free file once a month).
 startGeoip();
+
+// Social Security Numbers are kept encrypted (services/ssnCrypto.ts): the ones saved
+// before that are encrypted once the key is there. Without the key none can be saved.
+if (ssnEncryptionAvailable()) {
+  encryptStoredSsns()
+    .then((n) => n && console.log(`  Roster: encrypted ${n} Social Security Numbers saved before encryption.`))
+    .catch((err) => console.error("[roster] could not encrypt stored Social Security Numbers:", err));
+} else {
+  console.warn("  Roster: SSN_ENCRYPTION_KEY isn't set, so Social Security Numbers can't be saved.");
+}
 
 backfillFormerNames()
   .then((n) => n && console.log(`  Roster: kept the earlier names of ${n} renamed residents for search.`))
