@@ -159,11 +159,6 @@ Admins pass every role check.
 - A record as its paper form: app.export / app.print with documents: [{ title, org, intro, footer, blocks }] (PDF; sheets
   may be []). Blocks: section bars, rows of labelled boxes (fields, with signature images), check-box rows (choices, every
   option drawn, the chosen ones ticked) and notes. Use it when staff expect the PDF to look like the form they know.
-  For a copy of an agency's own form (a DHS incident report, a DHS-31 notice), set style: "official" (black on white,
-  Helvetica, touching bordered cells, logo + formNumber header, centred bold title) and use the layout blocks: text
-  (runs of bold/italic/underlined text, an optional check box), pairs ("Label: value" lines), table (bordered, section
-  rows, minRows of blank lines), signatures (lines with captions, an optional titled box), lines (ruled "Comments"),
-  rule, space and pageBreak. Keep the agency's wording, order and blank "for agency use" parts as printed.
 - Who recorded it: ctx.people(ids) in server code gives each person's name and avatarColor, so a "by staff member"
   chart can color each bar like their avatar (<Avatar color> and the chart row's color; null = #2c3453).
 - Email: ctx.email.send({ to, subject, link? }) from server code (afterCreate, actions). LINK-ONLY: the email is the
