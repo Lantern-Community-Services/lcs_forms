@@ -27,6 +27,7 @@ const context = (tenantId: string) => `ssn:${tenantId}`;
 const PLAIN = /^\d{9}$/;
 
 type SsnRow = { tenantId: string; ssn: string | null; ssnLast4?: string | null };
+const NO_KEY = "Social Security Numbers can't be saved yet: their encryption key isn't set up on this server. Leave the number blank for now and tell IT.";
 
 export const ssnEncryptionAvailable = () => box.available();
 
@@ -34,7 +35,7 @@ export const ssnEncryptionAvailable = () => box.available();
 export function ssnColumns(tenantId: string, digits: string | null): { ssn: string | null; ssnLast4: string | null } {
   if (digits === null) return { ssn: null, ssnLast4: null };
   if (!box.available()) {
-    throw new HttpError(503, "Social Security Numbers can't be saved yet: their encryption key isn't set up on this server. Leave the number blank for now and tell IT.");
+    throw new HttpError(503, NO_KEY);
   }
   return { ssn: box.seal(digits, context(tenantId)), ssnLast4: digits.slice(-4) };
 }
@@ -91,4 +92,37 @@ export async function encryptStoredSsns(): Promise<number> {
     n += done.count;
   }
   return n;
+}
+
+// ── Applicants (services/applicants.ts) ─────────────────────────────────
+
+/*
+ * The number someone gives on their application, kept the same way: encrypted,
+ * bound to the applicant's row, its last four beside it. Accept moves it to the
+ * resident's profile (re-encrypted for them) and clears it from the application.
+ */
+const applicantContext = (applicantId: string) => `applicant-ssn:${applicantId}`;
+type ApplicantSsnRow = { id: string; ssn: string | null; ssnLast4?: string | null };
+
+/** The error for saving an SSN on a server without the key. */
+export const ssnKeyMissing = () => new HttpError(503, NO_KEY);
+
+/** What to store for an applicant's SSN: nine digits in, ciphertext and last four out. null clears both. */
+export function applicantSsnColumns(applicantId: string, digits: string | null): { ssn: string | null; ssnLast4: string | null } {
+  if (digits === null) return { ssn: null, ssnLast4: null };
+  if (!box.available()) throw ssnKeyMissing();
+  return { ssn: box.seal(digits, applicantContext(applicantId)), ssnLast4: digits.slice(-4) };
+}
+
+/** What screens show for an applicant's SSN: { last4, masked }, or null when none is on file. */
+export function applicantSsnView(row: Pick<ApplicantSsnRow, "ssn" | "ssnLast4"> | null): { last4: string; masked: string } | null {
+  if (!row?.ssn) return null;
+  const last4 = row.ssnLast4 ?? "????";
+  return { last4, masked: maskSsn(last4)! };
+}
+
+/** An applicant's whole SSN, or null when none is on file or it can't be decrypted. Only for someone who asked to see it, or Accept. */
+export function openApplicantSsn(row: ApplicantSsnRow | null): string | null {
+  if (!row?.ssn) return null;
+  return box.unseal(row.ssn, applicantContext(row.id));
 }

@@ -1,7 +1,9 @@
 import express, { Router, type Request } from "express";
 import { z } from "zod";
 import { prisma } from "../prisma.js";
-import { asyncHandler, badRequest, contentDisposition, forbidden, notFound } from "../http.js";
+import { asyncHandler, badRequest, contentDisposition, forbidden, HttpError, notFound } from "../http.js";
+import { formatSsn } from "../services/clientFields.js";
+import { openApplicantSsn } from "../services/ssnCrypto.js";
 import { canAccessSite, requireAuth, requirePermission } from "../auth/middleware.js";
 import { actorOf, audit, fromRequest } from "../services/audit.js";
 import { sitesInScope } from "../services/siteScope.js";
@@ -69,7 +71,7 @@ const ctxOf = (req: Request) => ({ actor: actorOf(req), userId: req.user?.userId
  */
 const outFor = (req: Request, a: ApplicantView): ApplicantView => {
   const see = canSeeClient(req);
-  return { ...a, client: clientFor(a.client, see), documents: see ? a.documents : { ...a.documents, items: a.documents.items.map((i) => ({ ...i, files: [] })) } };
+  return { ...a, client: clientFor(a.client, see), ssn: see ? a.ssn : null, documents: see ? a.documents : { ...a.documents, items: a.documents.items.map((i) => ({ ...i, files: [] })) } };
 };
 
 /** Documents are client information: seeing and opening them needs clients.view, adding and removing clients.edit. */
@@ -111,6 +113,8 @@ const details = {
   eligibilityNotes: optional(4000),
   /** Intake answers by client information key (services/applicants.ts FORM); only the keys sent change. */
   client: z.record(z.unknown()).nullable().optional(),
+  /** Their SSN: left out keeps the one on file, null clears it (clients.view; encrypted, services/ssnCrypto.ts). */
+  ssn: optional(20),
 };
 
 // ── Lists ────────────────────────────────────────────────────────────────
@@ -118,7 +122,7 @@ const details = {
 applicantsRouter.get(
   "/meta",
   SEE,
-  asyncHandler(async (req, res) => res.json(applicantMeta(canSeeClient(req))))
+  asyncHandler(async (req, res) => res.json(applicantMeta(canSeeClient(req), req.user!.permissions.includes("clients.ssn"))))
 );
 
 /** ?site= (codes), ?status=open|closed|all (open by default), ?stage=, ?program=. */
@@ -187,6 +191,30 @@ applicantsRouter.patch(
     const { version, site, ...input } = body;
     const toSite = site ? await siteFor(req, site) : undefined;
     res.json(outFor(req, await updateApplicant(ctxOf(req), a, version, input, toSite)));
+  })
+);
+
+/**
+ * Their whole SSN, decrypted for this request only: clients.ssn (Admins), as on a
+ * resident's page, and each look written to the audit log.
+ */
+applicantsRouter.post(
+  "/:id/ssn",
+  SEE,
+  asyncHandler(async (req, res) => {
+    if (!req.user!.permissions.includes("clients.ssn")) throw forbidden("Only Admins can see the whole Social Security Number.");
+    const a = await applicantFor(req, req.params.id);
+    if (!a.ssn) throw notFound("No Social Security Number on file.");
+    const ssn = openApplicantSsn(a);
+    if (!ssn) throw new HttpError(503, "The Social Security Number on file couldn't be decrypted. Tell IT: the SSN encryption key may be missing or changed.");
+    await audit({
+      actor: actorOf(req),
+      action: "applicant.ssn_viewed",
+      siteId: a.siteId,
+      summary: `Viewed the full Social Security Number of applicant ${[a.preferredName || a.firstName, a.lastName].filter(Boolean).join(" ")}`,
+    });
+    res.setHeader("Cache-Control", "no-store");
+    res.json({ ssn: formatSsn(ssn) });
   })
 );
 

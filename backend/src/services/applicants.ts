@@ -4,8 +4,9 @@ import { blobConfigured, deleteBlobs, fileBytes, putBlob } from "./fileStore.js"
 import { prisma } from "../prisma.js";
 import { badRequest, HttpError } from "../http.js";
 import { audit, diff, type Actor } from "./audit.js";
-import { clientField, ClientFieldError, fieldApplies, parseClientValue, programs, type ClientField, type ClientValue, type ClientValues } from "./clientFields.js";
+import { clientField, ClientFieldError, fieldApplies, maskSsn, parseClientValue, programs, type ClientField, type ClientValue, type ClientValues } from "./clientFields.js";
 import { ageOn, caseLeadChoices, fieldWords, saveProfile } from "./clientProfile.js";
+import { applicantSsnColumns, applicantSsnView, openApplicantSsn, ssnEncryptionAvailable, ssnKeyMissing } from "./ssnCrypto.js";
 import { displayName, type TenantDTO } from "./roster.js";
 import { HEAD, HOUSEHOLD_RELATIONS, moveDate, unitsAt } from "./residency.js";
 import { addDays, day, todayNY, ymd } from "./checklist.js";
@@ -74,10 +75,12 @@ const isOpen = (s: string): s is OpenStage => (OPEN_STAGES as readonly string[])
 const isClosed = (s: string): s is ClosedStage => (CLOSED_STAGES as readonly string[]).includes(s);
 export const isStage = (s: unknown): s is Stage => typeof s === "string" && (STAGES as readonly string[]).includes(s);
 
-export function applicantMeta(canSeeClient = false) {
+export function applicantMeta(canSeeClient = false, canSeeSsn = false) {
   return {
     form: applicantForm(canSeeClient),
     canSeeClient,
+    /** Whether "Show" on an SSN shows this person the whole number (clients.ssn). */
+    canSeeSsn: canSeeClient && canSeeSsn,
     stages: STAGES.map((key) => ({ key, label: STAGE_LABELS[key], hint: STAGE_HINTS[key], group: isOpen(key) ? "open" : key === "accepted" ? "accepted" : "closed" })),
     closeReasons: CLOSE_REASONS,
     waitingOn: Object.entries(WAITING_ON).map(([key, w]) => ({ key, label: w.label, hint: w.hint })),
@@ -105,9 +108,11 @@ export function applicantMeta(canSeeClient = false) {
  * everyone who sees applicants: it's what matches someone to a unit. The rest
  * (demographics, veteran status, emergency contacts, HMIS data quality) is
  * client information: only people with clients.view see or change it, as on a
- * resident's page. The SSN isn't asked here; it waits until they're accepted.
+ * resident's page. So is the SSN: encrypted like a resident's (services/ssnCrypto.ts),
+ * shown as its last four, the whole number only for clients.ssn (each look
+ * audited), and moved to their profile when they're accepted.
  */
-type FormFieldType = "text" | "textarea" | "date" | "select" | "multi" | "yesno" | "check" | "phone" | "email" | "contacts";
+type FormFieldType = "text" | "textarea" | "date" | "select" | "multi" | "yesno" | "check" | "phone" | "email" | "contacts" | "ssn";
 export interface ApplicantFormField {
   key: string;
   label: string;
@@ -258,12 +263,25 @@ const FORM: readonly ApplicantFormSection[] = [
     ],
   },
   {
+    key: "ssn",
+    title: "Social Security Number",
+    description: "Client information: only people who can see client information see this.",
+    restricted: true,
+    sensitive: false,
+    fields: [
+      own("ssn", "Social Security Number", "ssn", {
+        span: 6,
+        hint: "Kept encrypted and shown as its last four digits. Only Admins can see the whole number, and each look is logged.",
+      }),
+    ],
+  },
+  {
     key: "dataQuality",
     title: "HMIS data quality",
     description: "Tick each one that's complete. Client information: only people who can see client information see this.",
     restricted: true,
     sensitive: false,
-    fields: [asked("nameDataQuality", { span: 6 }), asked("dobDataQuality", { span: 6 })],
+    fields: [asked("nameDataQuality", { span: 4 }), asked("ssnDataQuality", { span: 4 }), asked("dobDataQuality", { span: 4 })],
   },
 ];
 
@@ -272,9 +290,12 @@ export function applicantForm(canSeeClient: boolean): ApplicantFormSection[] {
   return FORM.filter((s) => canSeeClient || !s.restricted);
 }
 
-/** The client information sections (emergency contacts, demographics, veteran status, data quality): Add resident asks them too. */
+/**
+ * The client information sections (emergency contacts, demographics, veteran status, data quality):
+ * Add resident asks them too. Not the SSN, an application's own column: a resident's goes on their profile.
+ */
 export function clientInfoSections(): readonly ApplicantFormSection[] {
-  return FORM.filter((s) => s.restricted);
+  return FORM.filter((s) => s.restricted && s.fields.some((f) => !f.own));
 }
 
 /** The client information keys an application holds, and the ones only clients.view sees. */
@@ -362,6 +383,8 @@ export interface ApplicantDetails {
   eligibilityNotes?: unknown;
   /** Intake answers by client information key (APPLICANT_FORM): only the keys sent change. */
   client?: unknown;
+  /** Their SSN (nine digits, dashes or not): left out keeps the one on file, null clears it. Client information. */
+  ssn?: unknown;
 }
 
 const DETAIL_KEYS = [
@@ -373,8 +396,29 @@ const DETAIL_KEYS = [
 const FIELD_WORDS: Record<string, string> = {
   firstName: "first name", middleName: "middle name", lastName: "last name", preferredName: "preferred name", dateOfBirth: "date of birth",
   phone: "phone", email: "email", program: "program", referralSource: "referral source", referralAgency: "referred by",
-  referralDate: "referral date", eligibilityNotes: "eligibility notes", siteId: "site",
+  referralDate: "referral date", eligibilityNotes: "eligibility notes", siteId: "site", ssn: "Social Security Number",
 };
+
+/**
+ * The SSN sent: undefined when it wasn't (or is the one on file), else nine digits or
+ * null to clear it. Client information, so only with clients.view; and saving one
+ * needs the encryption key, checked before anything is written.
+ */
+function nextSsn(raw: unknown, a: Pick<Applicant, "id" | "ssn"> | null, canSeeClient: boolean): string | null | undefined {
+  if (raw === undefined) return undefined;
+  if (!canSeeClient) throw new HttpError(403, "Only people who can see client information can add or change a Social Security Number.");
+  let digits: string | null;
+  try {
+    digits = parseClientValue(clientField("ssn")!, raw) as string | null;
+  } catch (e) {
+    if (e instanceof ClientFieldError) throw badRequest(e.message);
+    throw e;
+  }
+  if (digits === null) return a?.ssn ? null : undefined;
+  if (a?.ssn && openApplicantSsn(a) === digits) return undefined;
+  if (!ssnEncryptionAvailable()) throw ssnKeyMissing();
+  return digits;
+}
 
 const text = (raw: unknown, max: number) => (typeof raw === "string" && raw.trim() ? raw.trim().slice(0, max) : null);
 
@@ -475,6 +519,8 @@ export function applicantOut(a: WithSteps, extra: { siteName?: string; resident?
     referralAgency: a.referralAgency,
     referralDate: a.referralDate ? ymd(a.referralDate) : null,
     eligibilityNotes: a.eligibilityNotes,
+    /** The SSN as { last4, masked }, never whole: client information, so the routes leave it out without clients.view. */
+    ssn: applicantSsnView(a),
     /** Every intake answer: the routes leave out client information for people without clients.view (clientFor). */
     client: clientOf(a),
     stage: a.stage,
@@ -613,18 +659,24 @@ export async function createApplicant(ctx: Ctx, site: SiteRow, input: ApplicantD
   const data = cleanDetails(input, site, false) as Prisma.ApplicantUncheckedCreateInput;
   const answers = nextClient(input.client, {}, Boolean(ctx.canSeeClient));
   if (answers) data.client = answers.json;
+  const ssn = nextSsn(input.ssn, null, Boolean(ctx.canSeeClient));
   // The referral's day is the day they were referred; without one, today.
   const on = data.referralDate instanceof Date ? data.referralDate : day(todayNY());
-  const a = await prisma.applicant.create({
-    data: {
-      ...data,
-      siteId: site.id,
-      stage: "referred",
-      stageDate: on,
-      createdById: ctx.userId,
-      updatedById: ctx.userId,
-      steps: { create: { stage: "referred", date: on, byId: ctx.userId, byName: ctx.byName } },
-    },
+  // The SSN is bound to the row it's on, so it's sealed once the row has its id.
+  const a = await prisma.$transaction(async (tx) => {
+    const made = await tx.applicant.create({
+      data: {
+        ...data,
+        siteId: site.id,
+        stage: "referred",
+        stageDate: on,
+        createdById: ctx.userId,
+        updatedById: ctx.userId,
+        steps: { create: { stage: "referred", date: on, byId: ctx.userId, byName: ctx.byName } },
+      },
+    });
+    if (ssn) await tx.applicant.update({ where: { id: made.id }, data: applicantSsnColumns(made.id, ssn) });
+    return made;
   });
   await audit({
     actor: ctx.actor,
@@ -653,6 +705,12 @@ export async function updateApplicant(ctx: Ctx, a: Applicant & { site: SiteRow }
   if (answers?.changed.length) {
     data.client = answers.json;
     changes.intakeAnswers = answers.changed;
+  }
+  // The SSN: encrypted, and named on the log by its last four at most.
+  const ssn = nextSsn(input.ssn, a, Boolean(ctx.canSeeClient));
+  if (ssn !== undefined) {
+    Object.assign(data, applicantSsnColumns(a.id, ssn));
+    changes.ssn = { from: maskSsn(a.ssnLast4), to: maskSsn(ssn) };
   }
   if (!Object.keys(changes).length) return viewOf(a.id);
   const saved = await prisma.applicant.updateMany({ where: { id: a.id, version }, data: { ...data, updatedById: ctx.userId, version: { increment: 1 } } });
@@ -800,6 +858,10 @@ export async function acceptApplicant(
   // Their case lead carries over while they still work at the site (the profile would refuse anyone else).
   const lead = a.caseLeadId ? (await caseLeadChoices(a.siteId)).find((u) => u.id === a.caseLeadId) ?? null : null;
   const copy = clientInfoFrom(a, lead?.id ?? null);
+  // Their SSN goes to their profile, encrypted again for the resident (services/ssnCrypto.ts).
+  // One that can't be decrypted stays on the application, to type in on their page.
+  const ssn = openApplicantSsn(a);
+  if (ssn) copy.ssn = ssn;
 
   // Claimed first, so two people accepting at once don't put them on the roster twice.
   const claimed = await prisma.applicant.updateMany({
@@ -881,6 +943,8 @@ export async function acceptApplicant(
     const saved = await saveProfile({ tenant, before, version: before?.version ?? 0, changes: copy, userId: ctx.userId });
     if (saved) {
       copied = saved.changed;
+      // On their profile now: not kept twice.
+      if (copied.includes("ssn")) await prisma.applicant.update({ where: { id: a.id }, data: { ssn: null, ssnLast4: null } });
       await audit({
         actor: ctx.actor,
         action: "tenant.profile_updated",

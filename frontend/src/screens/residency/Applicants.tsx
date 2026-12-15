@@ -13,6 +13,7 @@ import { ResponsiveDialog } from "@/components/ui/responsive-dialog";
 import { useToast } from "@/components/ui/toast";
 import { MoveInDialog } from "@/components/residency/Dialogs";
 import { IntakeQuestions, intakeApplies, intakeOut, intakeProblems, type IntakeDraft } from "@/components/roster/ShelterIntake";
+import { SsnValue } from "@/components/roster/ClientInfo";
 import { SitePicker, useSiteSelection } from "@/lib/site";
 import { useAuth } from "@/lib/auth";
 import { fmtDay, shortRelation, todayLocal, useResidencyFor, useResidencyMeta, useResidencyRefresh } from "@/lib/residency";
@@ -508,7 +509,7 @@ export function ApplicantDialog({
           <dt className="text-muted">Site</dt>
           <dd className="min-w-0 break-words text-ink">{a.siteName ?? "—"}</dd>
         </dl>
-        <ApplicationView sections={meta?.form ?? []} answers={answers} age={a.age} />
+        <ApplicationView sections={meta?.form ?? []} answers={answers} age={a.age} ssn={a.ssn ? <SsnValue masked={a.ssn.masked} canSeeSsn={Boolean(meta?.canSeeSsn)} reveal={() => applicantsApi.revealSsn(a.id)} /> : null} />
         <div>
           <p className="kicker mb-1.5">History</p>
           <ol className="grid gap-2 border-l border-hairline pl-3">
@@ -566,10 +567,10 @@ function answersOf(a?: Applicant): IntakeDraft {
 
 const blankAnswer = (v: IntakeValue | undefined) => v === undefined || v === "" || (Array.isArray(v) && v.length === 0);
 
-/** An application read back: each section with an answer, its answered questions under it. */
-function ApplicationView({ sections, answers, age }: { sections: IntakeSection[]; answers: IntakeDraft; age: number | null }) {
+/** An application read back: each section with an answer, its answered questions under it. `ssn`: the number on file, masked, as it's shown. */
+function ApplicationView({ sections, answers, age, ssn }: { sections: IntakeSection[]; answers: IntakeDraft; age: number | null; ssn: React.ReactNode }) {
   const shown = sections
-    .map((s) => ({ s, fields: s.fields.filter((f) => intakeApplies(f, answers) && !blankAnswer(answers[f.key])) }))
+    .map((s) => ({ s, fields: s.fields.filter((f) => (f.type === "ssn" ? Boolean(ssn) : intakeApplies(f, answers) && !blankAnswer(answers[f.key]))) }))
     .filter((x) => x.fields.length > 0);
   if (!shown.length) return null;
   return (
@@ -581,7 +582,7 @@ function ApplicationView({ sections, answers, age }: { sections: IntakeSection[]
             {fields.map((f) => (
               <div key={f.key} className="contents">
                 <dt className="text-muted">{f.label}</dt>
-                <dd className="min-w-0 whitespace-pre-line break-words text-ink">{answerText(f, answers[f.key], age)}</dd>
+                <dd className="min-w-0 whitespace-pre-line break-words text-ink">{f.type === "ssn" ? ssn : answerText(f, answers[f.key], age)}</dd>
               </div>
             ))}
           </dl>
@@ -635,7 +636,7 @@ export function DetailsDialog({ a, sites, meta, onClose, onSaved }: { a?: Applic
   );
   const progress = sections.map((s) => {
     const asked = s.fields.filter((f) => intakeApplies(f, answers));
-    return { section: s, asked: asked.length, answered: asked.filter((f) => !blankAnswer(answers[f.key])).length };
+    return { section: s, asked: asked.length, answered: asked.filter((f) => (f.type === "ssn" && a?.ssn) || !blankAnswer(answers[f.key])).length };
   });
 
   function showErrors(found: Record<string, string>) {
@@ -650,7 +651,7 @@ export function DetailsDialog({ a, sites, meta, onClose, onSaved }: { a?: Applic
 
   async function save() {
     if (!site) return setError("Pick a site.");
-    const found = intakeProblems(sections, answers);
+    const found = intakeProblems(sections, answers, { ssnOnFile: Boolean(a?.ssn) });
     if (Object.keys(found).length) return showErrors(found);
     // The application's own fields at the top; the intake's answers under client (a blank clears one).
     const body: Record<string, unknown> = {};
@@ -658,7 +659,10 @@ export function DetailsDialog({ a, sites, meta, onClose, onSaved }: { a?: Applic
     for (const s of sections) {
       for (const f of s.fields) {
         const v = intakeApplies(f, answers) ? intakeOut(f, answers[f.key]) : null;
-        if (f.own) body[f.key] = v ?? (f.key === "lastName" ? "" : null);
+        // The SSN is sent only when one is typed: left empty keeps the number on file.
+        if (f.type === "ssn") {
+          if (v) body.ssn = v;
+        } else if (f.own) body[f.key] = v ?? (f.key === "lastName" ? "" : null);
         else client[f.key] = v;
       }
     }
@@ -746,7 +750,7 @@ export function DetailsDialog({ a, sites, meta, onClose, onSaved }: { a?: Applic
             <p className="text-label text-muted">
               The site, their full name and date of birth are needed to start; fill in the rest as the application goes. All of it goes to their client
               information when they&apos;re accepted.
-              {!meta.canSeeClient && " Emergency contacts, demographics and veteran status are client information: people who can see client information fill those in."}
+              {!meta.canSeeClient && " Emergency contacts, demographics, veteran status and the Social Security Number are client information: people who can see client information fill those in."}
             </p>
             <IntakeQuestions
               sections={sections}
@@ -756,6 +760,7 @@ export function DetailsDialog({ a, sites, meta, onClose, onSaved }: { a?: Applic
                 setErrors((e) => (e[k] ? Object.fromEntries(Object.entries(e).filter(([x]) => x !== k)) : e));
               }}
               errors={errors}
+              ssnOnFile={a?.ssn?.masked ?? null}
               idPrefix={FORM_ID}
               extra={siteChoice ? { person: siteChoice } : undefined}
             />
