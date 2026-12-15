@@ -137,7 +137,8 @@ function FormRow({ form, Icon, subtitle, collapsed, lit, count, indented }: {
 }) {
   const internal = isInternalForm(form.url);
   const waiting = (count ?? 0) > 0;
-  const className = cn(itemClass(lit, collapsed), wrapRow(collapsed), !lit && "font-medium", !Icon && "text-label");
+  // Medium weight lit or not: the lit row's bold is sel-bold on the title, which keeps the letters' widths so a name never re-wraps when picked.
+  const className = cn(itemClass(lit, collapsed), wrapRow(collapsed), "font-medium", !Icon && "text-label");
   const body = (
     <>
       {Icon && (
@@ -148,7 +149,7 @@ function FormRow({ form, Icon, subtitle, collapsed, lit, count, indented }: {
       )}
       <span className={cn("flex items-start gap-2 py-[11px] pr-2 text-left leading-[18px]", Icon ? cn("shrink-0", indented ? PIN_TAIL_W : TAIL_W) : "min-w-0 flex-1 pl-2.5", fade(collapsed))}>
         <span className="min-w-0 flex-1">
-          {form.title}
+          <span className={cn(lit && "sel-bold")}>{form.title}</span>
           {subtitle && <span className="mt-0.5 block text-micro font-medium text-muted">{subtitle}</span>}
         </span>
         {waiting && <CountBadge count={count!} max={999} label={`${count} to review`} className="shrink-0" />}
