@@ -1,6 +1,8 @@
 import PDFDocument from "pdfkit";
 import type { Tenant, TenantProfile } from "@prisma/client";
 import { ageOn } from "./clientProfile.js";
+import { formatSsn, maskSsn } from "./clientFields.js";
+import { ssnLast4 } from "./ssnCrypto.js";
 import { LANTERN_LOGO_PNG } from "./lanternLogo.js";
 import { GENDER_NOT_LISTED, NOT_STATED, SEX_NOT_LISTED, sensitiveValues, standardValues, type Contact, type IntakeValues, type Medication } from "./shelterIntake.js";
 
@@ -25,6 +27,8 @@ export interface IntakePdfInput {
   profile: TenantProfile | null;
   /** clients.sensitive: print the sensitive answers and the whole SSN. */
   sensitive: boolean;
+  /** The whole SSN, decrypted by the caller (services/ssnCrypto.ts openSsn), only when `sensitive`. */
+  ssn?: string | null;
   printedBy: string;
   at: Date;
 }
@@ -62,7 +66,9 @@ export async function intakeDhsPdf(input: IntakePdfInput): Promise<Buffer> {
   const { tenant: t, profile: p, sensitive } = input;
   const std: IntakeValues = standardValues(p);
   const sens: IntakeValues = sensitive ? sensitiveValues(p) : {};
-  const ssn = sensitive ? (p?.ssn ? `${p.ssn.slice(0, 3)}-${p.ssn.slice(3, 5)}-${p.ssn.slice(5)}` : str(sens.ssn)) : null;
+  // The whole number when it could be decrypted, else its last four (still on file), else the "No SSN given" answer.
+  const last4 = ssnLast4(p);
+  const ssn = sensitive ? (input.ssn ? formatSsn(input.ssn) : last4 ? maskSsn(last4)! : str(sens.ssn)) : null;
   const name = [t.firstName, t.lastName].filter(Boolean).join(" ");
 
   const doc = new PDFDocument({

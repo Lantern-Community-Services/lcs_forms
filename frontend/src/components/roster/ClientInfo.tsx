@@ -312,7 +312,7 @@ function FieldValue({ field, tenant, profile, values, canSeeSsn }: { field: Clie
       return <>{v === "Yes" ? "Yes" : "No"}</>;
     case "ssn":
       if (profile.ssnHidden) return <SensitiveHidden />;
-      return profile.ssn ? <SsnValue tenantId={tenant.id} masked={profile.ssn.masked} canSeeSsn={canSeeSsn} /> : <Blank />;
+      return profile.ssn ? <SsnValue masked={profile.ssn.masked} canSeeSsn={canSeeSsn} reveal={() => clientApi.revealSsn(tenant.id)} /> : <Blank />;
     case "staff":
       return profile.caseLead ? (
         <>
@@ -342,14 +342,15 @@ function FieldValue({ field, tenant, profile, values, canSeeSsn }: { field: Clie
   }
 }
 
-function SsnValue({ tenantId, masked, canSeeSsn }: { tenantId: string; masked: string; canSeeSsn: boolean }) {
+/** An SSN's last four, and for someone allowed (clients.ssn) a Show that asks for the whole number: logged, hidden again after half a minute. */
+export function SsnValue({ masked, canSeeSsn, reveal: ask }: { masked: string; canSeeSsn: boolean; reveal: () => Promise<{ ssn: string }> }) {
   const toast = useToast();
   const [full, setFull] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   async function reveal() {
     setBusy(true);
     try {
-      const { ssn } = await clientApi.revealSsn(tenantId);
+      const { ssn } = await ask();
       setFull(ssn);
       // Back to the last four after half a minute.
       window.setTimeout(() => setFull(null), 30_000);
