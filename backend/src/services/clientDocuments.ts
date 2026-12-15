@@ -114,20 +114,31 @@ export interface NewDocument {
   by: { id: string | null; name: string };
 }
 
-/** Check a file and keep it: its bytes where files are kept, then its row. */
-export async function addDocument(input: NewDocument): Promise<DocumentView> {
-  const kind = typeof input.kind === "string" && DOCUMENT_KINDS.some((k) => k.key === input.kind) ? (input.kind as DocumentKind) : null;
-  if (!kind) throw badRequest(`Pick what kind of document it is: ${DOCUMENT_KINDS.map((k) => k.label).join(", ")}.`);
-  const label = typeof input.label === "string" && input.label.trim() ? input.label.trim().slice(0, 200) : null;
-  const name = cleanName(input.name);
+/**
+ * A file as it may be kept: a clean name, the type its ending says (and its first
+ * bytes agree with), and a copy of the bytes. Resident documents and the ones
+ * collected for an application (services/applicants.ts) both come through here.
+ */
+export function checkFile(rawName: string, raw: unknown): { name: string; mime: string; data: Buffer } {
+  const name = cleanName(rawName);
   // A copy of the checked bytes: what's measured and kept is certainly a Buffer, whatever the request sent.
-  const data = Buffer.isBuffer(input.data) ? Buffer.from(input.data) : Buffer.alloc(0);
+  const data = Buffer.isBuffer(raw) ? Buffer.from(raw) : Buffer.alloc(0);
   if (data.length === 0) throw badRequest("That file is empty.");
   if (data.length > MAX_DOCUMENT_BYTES) throw new HttpError(413, `Documents can be at most ${MAX_DOCUMENT_BYTES / 1024 / 1024} MB.`);
   const ext = /\.([a-z0-9]+)$/i.exec(name)?.[1]?.toLowerCase() ?? "";
   const type = FILE_TYPES[ext];
   if (!type) throw badRequest("Add a PDF, a photo (JPG, PNG, HEIC) or a Word file.");
   if (!type.looksRight(data)) throw badRequest(`That file doesn't look like a .${ext} file. Save it again as a PDF or photo and try again.`);
+  return { name, mime: type.mime, data };
+}
+
+/** Check a file and keep it: its bytes where files are kept, then its row. */
+export async function addDocument(input: NewDocument): Promise<DocumentView> {
+  const kind = typeof input.kind === "string" && DOCUMENT_KINDS.some((k) => k.key === input.kind) ? (input.kind as DocumentKind) : null;
+  if (!kind) throw badRequest(`Pick what kind of document it is: ${DOCUMENT_KINDS.map((k) => k.label).join(", ")}.`);
+  const label = typeof input.label === "string" && input.label.trim() ? input.label.trim().slice(0, 200) : null;
+  const { name, mime, data } = checkFile(input.name, input.data);
+  const type = { mime };
 
   const storageKey = blobConfigured() ? await putBlob(`clients/${input.tenant.id}`, data, type.mime) : null;
   try {

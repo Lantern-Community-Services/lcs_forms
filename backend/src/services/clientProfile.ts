@@ -14,6 +14,7 @@ import {
 } from "./clientFields.js";
 import { displayName } from "./roster.js";
 import { DOCUMENT_AUDIT_ACTIONS } from "./clientDocuments.js";
+import { ssnColumns, ssnDiffers, ssnLast4, ssnView } from "./ssnCrypto.js";
 
 /**
  * Reading and saving a resident's client information (TenantProfile). The
@@ -59,8 +60,12 @@ export function ageOn(dob: string | undefined | null, now = new Date()): number 
 }
 
 
-/** What the resident page and the MCP tools get. */
-export async function profileView(tenant: TenantWithSite, p: TenantProfile | null) {
+/**
+ * What the resident page and the MCP tools get. hideSsn: at a shelter the SSN is
+ * sensitive client information (services/shelterIntake.ts), so someone without
+ * clients.sensitive doesn't get even its last four here.
+ */
+export async function profileView(tenant: TenantWithSite, p: TenantProfile | null, opts: { hideSsn?: boolean } = {}) {
   const values = valuesOf(p);
   const [lead, editor] = await Promise.all([
     p?.caseLeadId ? prisma.user.findUnique({ where: { id: p.caseLeadId }, select: { id: true, name: true, title: true, status: true } }) : null,
@@ -71,7 +76,9 @@ export async function profileView(tenant: TenantWithSite, p: TenantProfile | nul
     /** 0 = nothing saved yet; a save presents it like a Tenant's version. */
     version: p?.version ?? 0,
     values,
-    ssn: p?.ssn ? { last4: p.ssn.slice(-4), masked: maskSsn(p.ssn) } : null,
+    ssn: opts.hideSsn ? null : ssnView(p),
+    /** This person may neither see nor change the SSN (a shelter resident, no clients.sensitive). */
+    ssnHidden: Boolean(opts.hideSsn),
     age: ageOn(values.dateOfBirth as string | undefined),
     caseLead: lead ? { id: lead.id, name: lead.name, title: lead.title, active: lead.status === "active" } : p?.caseLeadId ? { id: p.caseLeadId, name: "Removed account", title: null, active: false } : null,
     updatedAt: p?.updatedAt ?? null,
@@ -123,9 +130,18 @@ export async function saveProfile(opts: {
   version: number;
   changes: Record<string, unknown>;
   userId: string | null;
+  /**
+   * A shelter resident (services/shelterIntake.ts): their SSN is sensitive client
+   * information. Only someone with clients.sensitive may change it, and the audit
+   * diff leaves it out even masked, since anyone with clients.view reads History.
+   */
+  sensitiveSsn?: { canChange: boolean };
 }): Promise<{ row: TenantProfile; changed: string[]; diff: Record<string, { from: unknown; to: unknown }> } | null> {
   const { tenant, before } = opts;
   if ((before?.version ?? 0) !== opts.version) throw conflict();
+  if (opts.sensitiveSsn && !opts.sensitiveSsn.canChange && "ssn" in opts.changes) {
+    throw new HttpError(403, "At a shelter, only Admins, Site Managers and people allowed to see sensitive client information can change the Social Security Number.");
+  }
 
   const prev = valuesOf(before);
   const next: ClientValues = { ...prev };
@@ -168,9 +184,12 @@ export async function saveProfile(opts: {
     if (f.type === "ssn") continue;
     if (!sameValue(prev[f.key], next[f.key])) diff[f.key] = { from: prev[f.key] ?? null, to: next[f.key] ?? null };
   }
-  if (ssn !== undefined && ssn !== (before?.ssn ?? null)) diff.ssn = { from: maskSsn(before?.ssn), to: maskSsn(ssn) };
+  const ssnChanged = ssn !== undefined && ssnDiffers(before, ssn);
+  if (ssnChanged) diff.ssn = { from: maskSsn(ssnLast4(before)), to: maskSsn(ssn) };
   const changed = Object.keys(diff);
   if (changed.length === 0) return null;
+  // Still named in the summary (changed), never shown, not even its last four.
+  if (opts.sensitiveSsn) delete diff.ssn;
 
   // Columns out, the rest into data.
   const data: ClientValues = {};
@@ -179,7 +198,8 @@ export async function saveProfile(opts: {
     dateOfBirth: next.dateOfBirth ? new Date(`${next.dateOfBirth}T00:00:00Z`) : null,
     program: (next.program as string | undefined) ?? null,
     caseLeadId: (next.caseLead as string | undefined) ?? null,
-    ...(ssn !== undefined ? { ssn } : {}),
+    // Encrypted, with its last four beside it (services/ssnCrypto.ts); only written when it changed.
+    ...(ssnChanged ? ssnColumns(tenant.id, ssn ?? null) : {}),
     data: JSON.stringify(data),
     updatedById: opts.userId,
   };
