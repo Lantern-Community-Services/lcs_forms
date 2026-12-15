@@ -46,7 +46,6 @@ export const SCHEDULE: readonly ScheduleItem[] = [
   { key: "face_sheet", label: "Face Sheet", forms: ["face-sheet"], afterMoveIn: 3 },
   { key: "hmis_project_start", label: "HMIS Project Start Assessment", forms: ["hmis-assessment"], afterMoveIn: 30, when: { field: HMIS_STAGE, values: ["1"] } },
   { key: "psychosocial", label: "Psychosocial", forms: ["psychosocial"], afterMoveIn: 30, when: PSYCHOSOCIAL_DONE },
-  { key: "housing_assessment", label: "Housing Assessment", forms: ["housing-assessment"], every: "month" },
   { key: "hmis_annual", label: "HMIS Annual Assessment", forms: ["hmis-assessment"], every: "year", when: { field: HMIS_STAGE, values: ["5"] } },
   { key: "psychosocial_annual", label: "Annual Psychosocial", forms: ["psychosocial"], every: "year", when: PSYCHOSOCIAL_DONE },
   { key: "face_sheet_annual", label: "Annual Face Sheet", forms: ["face-sheet"], every: "year" },
@@ -111,10 +110,10 @@ type Tx = Prisma.TransactionClient;
 
 /**
  * The checklist for a stay that just began. `fresh`: a real move-in (or
- * transfer) — the 3- and 30-day paperwork plus the first monthly and yearly
- * ones. Not fresh: someone who already lived here when units were set up —
- * only the recurring ones, from the next one due, so nobody starts with years
- * of overdue paperwork.
+ * transfer) — the 3- and 30-day paperwork plus the first recurring ones. Not
+ * fresh: someone who already lived here when units were set up — only the
+ * recurring ones, from the next one due, so nobody starts with years of
+ * overdue paperwork.
  */
 export async function tasksForStay(
   tx: Tx,
@@ -131,6 +130,17 @@ export async function tasksForStay(
   }
   if (rows.length) await tx.tenantTask.createMany({ data: rows });
   return rows.length;
+}
+
+/**
+ * Items taken off the schedule (the monthly Housing Assessment, 2026-12-15) are no
+ * longer owed: their open ones are cancelled, at startup. The done and not-needed
+ * ones stay in each resident's checklist as history.
+ */
+export async function cancelUnscheduled() {
+  const { count } = await prisma.tenantTask.updateMany({ where: { status: "open", key: { notIn: SCHEDULE.map((s) => s.key) } }, data: { status: "cancelled" } });
+  if (count) console.log(`[checklist] cancelled ${count} open item(s) no longer on the schedule`);
+  return count;
 }
 
 /** Everything still open is no longer owed (they moved out or were removed). */
@@ -376,6 +386,7 @@ let timer: NodeJS.Timeout | null = null;
 
 export function startChecklistReminders() {
   if (timer) return;
+  void cancelUnscheduled().catch((err) => console.error("[checklist] cancelling unscheduled items failed:", err));
   const tick = () => void runDailyReminders().catch((err) => console.error("[checklist] reminders failed:", err));
   timer = setInterval(tick, 20 * 60_000);
   timer.unref();

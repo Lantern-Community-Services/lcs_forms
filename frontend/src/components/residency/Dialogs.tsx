@@ -253,7 +253,7 @@ export function MoveInDialog({
             <Select value={program} onChange={(e) => setProgram(e.target.value)} placeholder="—" className={big} options={programs.map((p) => ({ value: p.value, label: p.value }))} />
           </Field>
         )}
-        <p className="text-micro text-muted">Moving in starts their checklist: Initial Assessment and Face Sheet in 3 days, HMIS Project Start and Psychosocial in 30, a Housing Assessment every month.</p>
+        <p className="text-micro text-muted">Moving in starts their checklist: Initial Assessment and Face Sheet in 3 days, HMIS Project Start and Psychosocial in 30, then the annual ones every year.</p>
         <ErrorLine error={error} />
       </div>
     </ResponsiveDialog>

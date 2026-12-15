@@ -467,8 +467,8 @@ model TenantAbsence {
 }
 
 /// The move-in checklist (services/checklist.ts): paperwork due by a date — the
-/// Initial Assessment within 3 days of moving in, a Housing Assessment every
-/// month, and so on. Open until done (or skipped); a recurring one makes the next.
+/// Initial Assessment within 3 days of moving in, an Annual Face Sheet every
+/// year, and so on. Open until done (or skipped); a recurring one makes the next.
 model TenantTask {
   id         String    @id @default(cuid()) @db.NVarChar(64)
   tenant     Tenant    @relation(fields: [tenantId], references: [id], onDelete: Cascade)
@@ -479,7 +479,7 @@ model TenantTask {
   key        String    @db.NVarChar(60)
   label      String    @db.NVarChar(160)
   dueOn      DateTime  @db.Date
-  /// open | done | skipped | cancelled (they moved out before it was due)
+  /// open | done | skipped | cancelled (they moved out before it was due, or it came off the schedule)
   status     String    @default("open") @db.NVarChar(20)
   doneOn     DateTime? @db.Date
   doneByName String?   @db.NVarChar(255)

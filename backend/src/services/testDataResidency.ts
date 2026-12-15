@@ -1,5 +1,4 @@
 import crypto from "node:crypto";
-import type { Prisma } from "@prisma/client";
 import { CASE_TX, prisma } from "../prisma.js";
 import type { Actor } from "./audit.js";
 import { addDays, addExitTask, todayNY } from "./checklist.js";
@@ -15,9 +14,9 @@ import { makeUpPrograms } from "./testDataSites.js";
  * made-up roster is in: units at every supportive site set up from the roster,
  * a few vacant (the people who moved out left them, with their stays), a recent
  * move-in with its first-month checklist, someone away, people waiting to move
- * in, families at two household sites, last month's housing assessments done,
- * client information for most residents, and a few applicants at each site (the
- * recent move-in and one of the people waiting among them, as accepted ones).
+ * in, families at two household sites, client information for most residents,
+ * and a few applicants at each site (the recent move-in and one of the people
+ * waiting among them, as accepted ones).
  * Nothing when case management is off.
  */
 
@@ -165,19 +164,6 @@ export async function addCaseManagementData(ctx: Ctx): Promise<CaseManagementSum
       await markAway(ctx, awayOne, { lastSeen: addDays(today, long ? -(31 + crypto.randomInt(20)) : -(3 + crypto.randomInt(14))), reason: long ? "No Contact" : pick(AWAY_REASONS.filter((r) => r !== "Other")) });
       summary.away++;
     }
-
-    // Last month's housing assessments: most done, a few not.
-    const lastMonth = await prisma.tenant.findMany({ where: { siteId: site.id, status: "active", movedIn: true, unitId: { not: null } }, select: { id: true, stays: { where: { moveOutDate: null }, select: { id: true }, take: 1 } } });
-    const done: Prisma.TenantTaskCreateManyInput[] = [];
-    for (const t of lastMonth) {
-      const due = addDays(today, -(20 + crypto.randomInt(10)));
-      const doneOn = chance(0.85) ? addDays(due, crypto.randomInt(9) - 4) : null;
-      done.push({
-        tenantId: t.id, siteId: site.id, stayId: t.stays[0]?.id ?? null, key: "housing_assessment", label: "Housing Assessment", dueOn: new Date(`${due}T00:00:00Z`),
-        status: doneOn ? "done" : "skipped", doneOn: doneOn ? new Date(`${doneOn}T00:00:00Z`) : null, doneByName: doneOn ? "Made-up staff" : null, note: doneOn ? null : "Made-up: resident unavailable",
-      });
-    }
-    if (done.length) await prisma.tenantTask.createMany({ data: done });
 
     // Client information for most people here, waiting list included.
     const people = await prisma.tenant.findMany({ where: { siteId: site.id, status: "active", profile: null } });
