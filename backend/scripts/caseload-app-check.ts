@@ -173,6 +173,12 @@ try {
   check(mine.sites.length === 1 && mine.sites[0].id === siteA.id, "only Casey's own supportive site");
   const arden = mine.residents.find((x) => x.id === r1.id)!;
   check(arden.tasks.length === 2 && arden.tasks[0].key === "face_sheet_annual" && mine.taskForms.face_sheet_annual?.includes("face-sheet"), "Arden's open tasks, soonest first, with the form that does each (the done one left out)");
+  check(
+    Object.keys(arden.settled).sort().join(",") === "face_sheet,psychosocial_annual" &&
+      arden.settled.face_sheet.status === "done" && arden.settled.face_sheet.on === addDays(today, -398) &&
+      arden.settled.psychosocial_annual.on === addDays(today, -40),
+    `Arden's settled items: the face sheet done at her old site (its day) and the psychosocial with no day (its due day), not the cancelled one: ${JSON.stringify(arden.settled)}`
+  );
   check(arden.site === siteA.code, "a resident's site is its code");
   check(arden.away?.reason === "Hospital" && arden.living && arden.movedOutOn === null, "Arden is living there and away");
   check(arden.lastContact?.byName === cmA.name, "Arden's last contact is Casey's note");
@@ -270,6 +276,10 @@ try {
   const { checklist: ardenList, ...ardenAlone } = ardenFull;
   const ardenNow = (await caseloadResidents(await as(cmA), {})).residents.find((x) => x.id === r1.id);
   check(JSON.stringify(ardenAlone) === JSON.stringify(ardenNow), "tenant() gives Arden exactly as residents() does");
+  check(
+    ardenNow?.settled.face_sheet_annual?.status === "done" && ardenNow.settled.face_sheet_annual.on === today && ardenNow.settled.hmis_annual?.status === "skipped",
+    `residents() has what was just ticked off by hand, done and not needed: ${JSON.stringify(ardenNow?.settled)}`
+  );
   // Ticking each off (done or not needed) made next year's.
   check(
     shape(ardenList) === "face_sheet:done,psychosocial_annual:done,face_sheet_annual:done,hmis_annual:skipped,face_sheet_annual:open,hmis_annual:open",

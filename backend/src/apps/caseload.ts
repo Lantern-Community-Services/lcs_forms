@@ -24,8 +24,9 @@ import type { TimelineEntry, TimelineItem } from "../services/clientTimeline.js"
  *
  * - residents: everyone living at the sites (and people who just left, while
  *   their exit assessment is open), with case lead, move-in, away, open
- *   checklist and last Contact Form. Like Caseload: client information
- *   (clients.view) or roster management (roster.archive).
+ *   checklist, the latest of each kind of item done or not needed, and last
+ *   Contact Form. Like Caseload: client information (clients.view) or roster
+ *   management (roster.archive).
  * - tenant: one resident there, as residents gives each one, with their whole
  *   checklist (done and not needed too), for a client's own dashboard. Same people.
  * - timeline: one resident's Timeline, as their roster page shows it
@@ -109,12 +110,57 @@ const RESIDENT_SELECT = {
 } satisfies Prisma.TenantSelect;
 type ResidentRow = Prisma.TenantGetPayload<{ select: typeof RESIDENT_SELECT }>;
 type OpenTask = { key: string; label: string; dueOn: string };
+/** Each kind of checklist item (key) done or marked not needed: the latest one, and its day (done on, or due on when it has none). */
+type Settled = Record<string, { status: "done" | "skipped"; on: string }>;
+
+/** Puts an item in settled when it's done or not needed and newer than what's there for its key (on the same day, done wins). */
+function settle(into: Settled, key: string, status: string, on: string) {
+  if (status !== "done" && status !== "skipped") return;
+  const had = into[key];
+  if (!had || had.on < on || (had.on === on && status === "done")) into[key] = { status, on };
+}
+
+/**
+ * What each of these residents has settled (see Settled), wherever it was done: a move to another site leaves
+ * the done items at the site they were done at, as in tenant(). So a board can tick off what's done without
+ * reading each resident's whole checklist.
+ */
+async function settledFor(tenantIds: string[]): Promise<Map<string, Settled>> {
+  const out = new Map<string, Settled>();
+  const chunks: string[][] = [];
+  // Chunks keep each query's parameters under SQL Server's limit (2,100).
+  for (let i = 0; i < tenantIds.length; i += 1000) chunks.push(tenantIds.slice(i, i + 1000));
+  const groups = await Promise.all(
+    chunks.map((ids) =>
+      prisma.tenantTask.groupBy({
+        by: ["tenantId", "key", "status"],
+        where: { tenantId: { in: ids }, status: { in: ["done", "skipped"] } },
+        _max: { doneOn: true, dueOn: true },
+      })
+    )
+  );
+  for (const g of groups.flat()) {
+    const on = g._max.doneOn ?? g._max.dueOn;
+    if (!on) continue;
+    const into = out.get(g.tenantId) ?? {};
+    settle(into, g.key, g.status, ymd(on));
+    out.set(g.tenantId, into);
+  }
+  return out;
+}
+
+/** settled with its kinds in checklist order (SCHEDULE), the same however it was read. */
+function inScheduleOrder(settled: Settled): Settled {
+  const order = (key: string) => SCHEDULE_ORDER.get(key) ?? SCHEDULE.length;
+  return Object.fromEntries(Object.entries(settled).sort(([a], [b]) => order(a) - order(b) || a.localeCompare(b)));
+}
 
 /**
  * Residents as residents() and tenant() give each one: case lead, move-in, away, their open checklist
- * (tasksBy, soonest first) and their last Contact Form. codeOf: each site's code, by id.
+ * (tasksBy, soonest first), what they've settled (settledBy) and their last Contact Form. codeOf: each site's
+ * code, by id.
  */
-async function residentsOut(rows: ResidentRow[], tasksBy: Map<string, OpenTask[]>, codeOf: Map<string, string>) {
+async function residentsOut(rows: ResidentRow[], tasksBy: Map<string, OpenTask[]>, settledBy: Map<string, Settled>, codeOf: Map<string, string>) {
   const leadIds = [...new Set(rows.map((t) => t.profile?.caseLeadId).filter((x): x is string => Boolean(x)))];
   const [contacts, leads] = await Promise.all([
     lastContacts(rows.map((t) => t.id)),
@@ -139,6 +185,7 @@ async function residentsOut(rows: ResidentRow[], tasksBy: Map<string, OpenTask[]
       away: t.awaySince ? { since: ymd(t.awaySince), reason: t.awayReason } : null,
       highAcuity: t.highAcuity,
       tasks: tasksBy.get(t.id) ?? [],
+      settled: inScheduleOrder(settledBy.get(t.id) ?? {}),
       lastContact: c ? { at: c.at, byName: c.byName, entryId: c.entryId } : null,
     };
   });
@@ -186,7 +233,9 @@ export async function caseloadResidents(user0: CurrentUser | null, args: { sites
     tasksBy.set(t.tenantId, list);
     taskForms[t.key] ??= FORMS_BY_KEY.get(t.key) ?? [];
   }
-  const residents = await residentsOut([...people, ...left], tasksBy, new Map(sites.map((s) => [s.id, s.code])));
+  const everyone = [...people, ...left];
+  const settledBy = await settledFor(everyone.map((t) => t.id));
+  const residents = await residentsOut(everyone, tasksBy, settledBy, new Map(sites.map((s) => [s.id, s.code])));
   residents.sort((a, b) => a.name.localeCompare(b.name));
   return { today, sites, residents, taskForms, truncated };
 }
@@ -210,7 +259,9 @@ export async function caseloadTenant(user0: CurrentUser | null, args: { id?: unk
   const order = (key: string) => SCHEDULE_ORDER.get(key) ?? SCHEDULE.length;
   items.sort((a, b) => (a.dueOn < b.dueOn ? -1 : a.dueOn > b.dueOn ? 1 : order(a.key) - order(b.key)));
   const open = items.filter((k) => k.status === "open").map((k) => ({ key: k.key, label: k.label, dueOn: k.dueOn }));
-  const [resident] = await residentsOut([t], new Map([[t.id, open]]), new Map([[site.id, site.code]]));
+  const settled: Settled = {};
+  for (const k of items) settle(settled, k.key, k.status, k.doneOn ?? k.dueOn);
+  const [resident] = await residentsOut([t], new Map([[t.id, open]]), new Map([[t.id, settled]]), new Map([[site.id, site.code]]));
   return {
     ...resident,
     checklist: items.map((k) => ({

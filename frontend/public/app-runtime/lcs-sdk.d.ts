@@ -1028,6 +1028,12 @@ declare module "@lcs/server" {
     highAcuity: boolean;
     /** Their open move-in checklist, soonest first. Which forms do each: the result's taskForms[key]. */
     tasks: { key: string; label: string; dueOn: string }[];
+    /**
+     * Each kind of checklist item (by key) they've done or that was marked not needed ("skipped"): only the
+     * latest of each kind, and its day ("YYYY-MM-DD": the day it was done, or marked not needed). For a board's
+     * ticks without reading everyone's whole checklist; tenant(id) has each item in full.
+     */
+    settled: Record<string, { status: "done" | "skipped"; on: string }>;
     /** Their newest Contact Form entry. */
     lastContact: { at: string; byName: string; entryId: string } | null;
   }
@@ -1311,7 +1317,8 @@ declare module "@lcs/server" {
     caseload: {
       /**
        * Everyone living at the sites (and people who just left, while their exit assessment is open), with case
-       * lead, move-in, away, their open checklist and last Contact Form. lead: "me", a staff id, or left out for
+       * lead, move-in, away, their open checklist, the latest of each kind of item they've settled and last
+       * Contact Form. lead: "me", a staff id, or left out for
        * everyone. For people with client information or who manage a site's roster (like Caseload).
        */
       residents(q?: { sites?: string[]; lead?: string }): {

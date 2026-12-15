@@ -111,7 +111,8 @@ Admins pass every role check.
   activity), roster.open(id). Server: ctx.roster.*, and ctx.roster.logActivity(tenantId) to reset a resident's review clock.
   ctx.roster.clientInfo(id): their client information (DOB/age, demographics, program, case lead, household…; SSN last four only), null when it's off or the person can't see it.
 - Case management (server, read only, while it's on): ctx.caseload.residents({ sites, lead: "me" }) gives each resident with case
-  lead, move-in, away, their open move-in checklist (label, dueOn, forms that do it) and last Contact Form; ctx.caseload.leads(),
+  lead, move-in, away, their open move-in checklist (label, dueOn, forms that do it), settled (the latest of each kind of item
+  done or not needed, by key) and last Contact Form; ctx.caseload.leads(),
   ctx.caseload.applicants() and ctx.caseload.signOffs() (entries waiting for this person's signature, with the entry page's link).
   For one client's dashboard: ctx.caseload.tenant(id) (that resident, with every checklist item: open, done, not needed) and
   ctx.caseload.timeline(id, { before, limit }) (their roster Timeline, a page at a time: forms filed, follow-ups, which sign-offs
