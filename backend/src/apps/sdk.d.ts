@@ -164,10 +164,25 @@ declare module "@lcs/sdk" {
     documents?: ExportDocument[];
   }
 
-  /** One record as its paper form: a title block, then blocks top to bottom. */
+  /**
+   * One record as its paper form: a title block, then blocks top to bottom.
+   * style "lantern" (default) is the app's paper style (shaded bars and boxes). style "official" copies an
+   * agency's printed form: black on white, Helvetica (Arial's metrics), bordered cells that touch with the label
+   * inside, a logo and form number at the top, the title bold and centred — for a record that must look like
+   * the agency's own form (a DHS incident report, a DHS-31 notice). Every block works in both styles.
+   */
   export interface ExportDocument {
     title: string;
-    /** Right of the title, in small capitals (e.g. "Lantern Community Services"). */
+    style?: "lantern" | "official";
+    /** Official: a logo at the top (PNG/JPEG data: URL, under 400 KB), logoWidth points wide (default 150). */
+    logo?: string;
+    logoWidth?: number;
+    logoAlign?: "left" | "center";
+    /** Official: the form's number at the top right, small ("DHS-31 (E) 06/04/2019"). */
+    formNumber?: string;
+    /** Official: the title's size in points (default 13.5). */
+    titleSize?: number;
+    /** Right of the title, in small capitals (e.g. "Lantern Community Services"). Lantern style. */
     org?: string;
     /** Italic line under the title. */
     intro?: string;
@@ -178,16 +193,54 @@ declare module "@lcs/sdk" {
     blocks: ExportDocumentBlock[];
   }
 
+  /** A signature line: label under it (caption "below") or before it ("left"); value / image written on it. */
+  export interface ExportSignature {
+    label?: string;
+    value?: string;
+    /** A signature, as a PNG/JPEG data: URL. */
+    image?: string;
+    width?: number;
+  }
+
   export type ExportDocumentBlock =
-    /** A shaded bar: "1.  VISIT INFORMATION" on the left, an italic note on the right. */
+    /** A shaded bar: "1.  VISIT INFORMATION" on the left, an italic note on the right.
+     *  Official: bold words with the note after them in bold italic ("DHS REVIEW: To be completed by DHS Staff"). */
     | { type: "section"; title: string; note?: string }
-    /** One row of labelled, shaded boxes. width: share of the row (default 1). lines: the box's minimum
-     *  height in lines (it grows to fit). image: a signature, as a PNG/JPEG data: URL, drawn in the box. */
+    /** One row of labelled boxes. width: share of the row (default 1). lines: the box's minimum
+     *  height in lines (it grows to fit). image: a signature, as a PNG/JPEG data: URL, drawn in the box.
+     *  Official: bordered cells that touch (rows stack into a grid), the label inside above the value. */
     | { type: "fields"; fields: { label?: string; value?: string; width?: number; lines?: number; image?: string }[] }
-    /** Every option with a check box, the checked ones ticked. Each inner array is one printed line. */
-    | { type: "choices"; label?: string; rows: string[][]; checked: string[]; strong?: boolean }
+    /** Every option with a check box, the checked ones ticked. Each inner array is one printed line.
+     *  inline: the label starts the first line ("Was the client present?  [ ] Yes  [X] No"). */
+    | { type: "choices"; label?: string; rows: string[][]; checked: string[]; strong?: boolean; inline?: boolean }
     /** An italic line of guidance. */
-    | { type: "note"; text: string };
+    | { type: "note"; text: string }
+    /** A paragraph: text, or runs of bold / italic / underlined text (underline a filled-in blank:
+     *  [{ text: "On " }, { text: "  12/09/2026  ", underline: true }, { text: " at …" }]). size in points.
+     *  check: a check box in front of the paragraph, ticked when true (a notice's "check one" options). */
+    | { type: "text"; text?: string; runs?: { text: string; bold?: boolean; italic?: boolean; underline?: boolean }[]; size?: number; align?: "left" | "center" | "right"; indent?: number; check?: boolean | null }
+    /** One printed line of "Label: value" pairs without boxes, each wrapping in its share (width) of the line —
+     *  a CARES print-out's header ("Incident Date: 12/09/2026   Incident Time: 3:15 PM"). strong: bold labels.
+     *  underline: each value on a line to the end of its share, as a filled-in blank ("Shelter Name: ______"),
+     *  one line each; an item with no label or value is then empty space. */
+    | { type: "pairs"; items: { label?: string; value?: string; width?: number }[]; size?: number; strong?: boolean; underline?: boolean }
+    /** A bordered table: a header row (bold; header "shaded" fills it gray, "none" leaves it out), then rows of
+     *  cells; a row { section: "UNIT INTERIOR" } is a bold line across every column. minRows pads it with empty
+     *  rows; lines: each row's height in lines, at least. The header repeats on each new page. */
+    | { type: "table"; columns: { label?: string; width?: number; align?: "left" | "center" | "right" }[]; rows: (string[] | { section: string })[]; minRows?: number; lines?: number; size?: number; header?: "plain" | "shaded" | "none" }
+    /** Rows of signature lines (up to 4 a row). caption "below" (default) prints each label under its line
+     *  ("Staff Signature"); "left" before it ("Date: ______"). title: a bordered box under a gray title bar; a row
+     *  { title } is another gray bar inside the same box (a DHS-31's two staff sections). An item with no label,
+     *  value or image is empty space. */
+    | { type: "signatures"; title?: string; caption?: "below" | "left"; rows: (ExportSignature[] | { title: string })[]; size?: number }
+    /** Ruled lines with the text written on them, at least count lines ("Comments: ______"). */
+    | { type: "lines"; label?: string; value?: string; count?: number; size?: number }
+    /** A line across the page (weight in points, default 1). */
+    | { type: "rule"; weight?: number }
+    /** Empty space, in points (default 12). */
+    | { type: "space"; points?: number }
+    /** Carry on from the top of a new page. */
+    | { type: "pageBreak" };
 
   /** A color for an exported chart: a palette slot, a site type, or a hex color. */
   export type ExportColor = { slot: number | null } | { siteType: string } | { color: string };
@@ -226,6 +279,10 @@ declare module "@lcs/sdk" {
     needsAttention: boolean;
     /** Flagged High Acuity on their roster page (the CSH High Acuity Pilot). */
     highAcuity: boolean;
+    /** Shelter residents: their DHS CARES number (digits), the client's ID on DHS forms. Null if none is on file. */
+    caresId: string | null;
+    /** Shelter residents: their bed, beside the unit. Null if none is on file. */
+    bed: string | null;
   }
 
   /** One resident in full, with their recent activity (needs roster access, like their roster page). */
@@ -912,7 +969,14 @@ declare module "@lcs/server" {
     sharedBy?: { id: string; name: string };
   }
 
-  export interface ServerSite { id: string; code: string; name: string; siteType: string }
+  export interface ServerSite {
+    id: string;
+    code: string;
+    name: string;
+    siteType: string;
+    /** The street address on file (Admin → Sites), or null: for a printed form's "Address" line. */
+    address: string | null;
+  }
   export interface ServerResident {
     id: string;
     siteId: string;
@@ -926,6 +990,10 @@ declare module "@lcs/server" {
     lastActivityAt: string | null;
     /** Flagged High Acuity on their roster page (the CSH High Acuity Pilot). */
     highAcuity: boolean;
+    /** Shelter residents: their DHS CARES number (digits), the client's ID on DHS forms. Null if none is on file. */
+    caresId: string | null;
+    /** Shelter residents: their bed, beside the unit. Null if none is on file. */
+    bed: string | null;
   }
 
   /** ctx.roster.clientInfo(id): a resident's client information. */
@@ -1520,7 +1588,7 @@ declare module "@lcs/server" {
     /** Joins "Needs your attention". warn = amber, act soon; info = a reminder. */
     attention?: { title: string; detail?: string; action?: string; page?: string; params?: Record<string, string>; tone?: "warn" | "info" }[];
     /** Stat tiles in a row under the home screen's own. */
-    tiles?: { label: string; value: string | number; hint?: string; page?: string; params?: Record<string, string> }[];
+    tiles?: { label: string; value: string | number; hint?: string; page?: string; params?: Record<string, string>; /** The button on the form's card on Home ("Report an incident"; default "Open"). */ action?: string }[];
   }
 
   /** server/index.ts: `export default defineServer({ … })` */
