@@ -22,6 +22,7 @@ data/
 frontend/public/app-runtime/runtime.js
 frontend/public/app-runtime/runtime.css
 frontend/public/app-runtime/zxing_reader.wasm
+frontend/public/app-runtime/pdfjs/
 
 # Copied in by `npm run forms -- app:pull` for local type-checking
 forms/*/lcs-sdk.d.ts

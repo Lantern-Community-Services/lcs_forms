@@ -158,7 +158,6 @@ const userBody = z.object({
 
 const CALENDAR_SWITCH_ADMIN_ONLY = "Only an Admin can change who edits the calendar.";
 const CLIENT_SWITCH_ADMIN_ONLY = "Only an Admin can change who sees client information.";
-const SENSITIVE_SWITCH_ADMIN_ONLY = "Only an Admin can change who sees sensitive client information.";
 /** A job title puts people in staff groups (staffGroups.ts groupsForTitle), the see-everything group included. */
 const TITLE_ADMIN_ONLY = "Only an Admin can change a job title: it decides which staff groups someone is in.";
 
@@ -216,8 +215,6 @@ usersRouter.patch(
         rosterEditor: z.boolean().optional(),
         /** "Client information": sees and changes residents' client information (clients.view/edit). Admin only. */
         clientInfoAccess: z.boolean().optional(),
-        /** "Can see sensitive client information" (clients.sensitive): SSN, citizenship, income, health. Admin only; not for Arete Staff. */
-        sensitiveInfoAccess: z.boolean().optional(),
         viewAsEnabled: z.boolean().optional(),
       })
       .parse(req.body);
@@ -244,11 +241,6 @@ usersRouter.patch(
     if (titleChange && !managesEveryone(req)) throw forbidden(TITLE_ADMIN_ONLY);
     const clientChange = body.clientInfoAccess !== undefined && body.clientInfoAccess !== before.clientInfoAccess;
     if (clientChange && !managesEveryone(req)) throw forbidden(CLIENT_SWITCH_ADMIN_ONLY);
-    const sensitiveChange = body.sensitiveInfoAccess !== undefined && body.sensitiveInfoAccess !== before.sensitiveInfoAccess;
-    if (sensitiveChange && !managesEveryone(req)) throw forbidden(SENSITIVE_SWITCH_ADMIN_ONLY);
-    if (sensitiveChange && body.sensitiveInfoAccess && !roleFor(body.roleKey ?? before.roleKey).permissions.includes("roster.intake")) {
-      throw badRequest("Arete Staff can't be given sensitive client information.");
-    }
     // View as is a Super Admin's to hand out, to an Admin only (it never outlives their being one).
     const viewAsChange = body.viewAsEnabled !== undefined && body.viewAsEnabled !== before.viewAsEnabled;
     if (viewAsChange && !managesAdmins(req)) throw forbidden("Only a Super Admin can let someone view the site as others.");
@@ -301,7 +293,6 @@ usersRouter.patch(
           calendarEditor: calendarChange ? body.calendarEditor : undefined,
           rosterEditor: rosterChange ? body.rosterEditor : undefined,
           clientInfoAccess: clientChange ? body.clientInfoAccess : undefined,
-          sensitiveInfoAccess: sensitiveChange ? body.sensitiveInfoAccess : undefined,
           viewAsEnabled: dropsViewAs ? false : viewAsChange ? body.viewAsEnabled : undefined,
         },
         include: SITES_INCLUDE,
@@ -315,7 +306,6 @@ usersRouter.patch(
       calendarChange ? `calendar editing ${body.calendarEditor ? "on" : "off"}` : null,
       rosterChange ? `roster management ${body.rosterEditor ? "on" : "off"}` : null,
       clientChange ? `client information ${body.clientInfoAccess ? "on" : "off"}` : null,
-      sensitiveChange ? `sensitive client information ${body.sensitiveInfoAccess ? "on" : "off"}` : null,
       dropsViewAs ? "View as off (no longer an Admin)" : viewAsChange ? `View as ${body.viewAsEnabled ? "on" : "off"}` : null,
     ].filter(Boolean);
     await audit({ actor: actorOf(req), action: "user.updated", summary: `Updated ${user.name}${bits.length ? `: ${bits.join(", ")}` : ""}` });
