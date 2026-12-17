@@ -5,7 +5,6 @@ import { appBaseUrl, env } from "../env.js";
 import { liveDoc } from "../forms/entries.js";
 import { programs } from "./clientFields.js";
 import { valuesOf } from "./clientProfile.js";
-import { openSsn } from "./ssnCrypto.js";
 import { HEAD } from "./residency.js";
 import { day, todayNY, ymd } from "./checklist.js";
 import { makeZip } from "./zip.js";
@@ -913,7 +912,7 @@ function clientRow(t: Tenant, p: TenantProfile | null, includeSsn: boolean, meta
   const theaters = list("theatersOfOperation");
   const year = (k: string) => (typeof v[k] === "number" ? (v[k] as number) : null);
   const dob = str("dateOfBirth");
-  const onFile = Boolean(p?.ssn);
+  const ssn = p?.ssn ?? null;
   const dq = (table: Record<string, number>, k: string, have: boolean) => table[str(k) ?? ""] ?? (have ? 1 : 99);
   return {
     PersonalID: id32(t.id),
@@ -922,9 +921,8 @@ function clientRow(t: Tenant, p: TenantProfile | null, includeSsn: boolean, meta
     LastName: text(t.lastName, 50),
     NameSuffix: text(str("nameSuffix"), 50),
     NameDataQuality: NAME_DQ[str("nameDataQuality") ?? ""] ?? 99,
-    // Decrypted only for an export that asked for whole SSNs (services/ssnCrypto.ts).
-    SSN: includeSsn ? openSsn(p) : null,
-    SSNDataQuality: dq(SSN_DQ, "ssnDataQuality", onFile),
+    SSN: includeSsn && ssn ? ssn : null,
+    SSNDataQuality: dq(SSN_DQ, "ssnDataQuality", Boolean(ssn)),
     DOB: dob,
     DOBDataQuality: dq(DOB_DQ, "dobDataQuality", Boolean(dob)),
     Sex: SEX[str("sex") ?? ""] ?? 99,

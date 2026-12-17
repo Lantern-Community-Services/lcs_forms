@@ -9,7 +9,6 @@ import { Avatar } from "@/components/ui/avatar";
 import { EmptyState, LoadingState } from "@/components/ui/misc";
 import { LEAN_MS, OUT_MS, DECK_CLASS, RoundAction, SwipeCard, SwipeNote, useDeckPose, type Pose } from "@/components/ui/swipe-card";
 import { RemoveDialog } from "@/components/roster/RemoveDialog";
-import { SendSiteToReview } from "@/components/roster/SendSiteToReview";
 import { ResidentCardHeader } from "@/components/roster/ResidentCardHeader";
 import { useRosterActions } from "@/components/roster/useRosterActions";
 import { useQueryClient } from "@tanstack/react-query";
@@ -233,8 +232,6 @@ export function ReviewPage() {
             actions={<SitePicker codes={codes} onChange={setCodes} className="w-[260px]" />}
           />
         </div>
-        {/* A manager wanting one whole site checked again (this was on the Roster's Needs check-in view). */}
-        {selected.length === 1 && !isLoading && <SendSiteToReview site={selected[0]} onRoster={selected[0].activeCount} />}
 
         {isLoading ? (
           <LoadingState label="Loading the queue…" />
