@@ -40,7 +40,9 @@ function loadPdfjs() {
 
 async function renderPdf(blob: Blob, page: number, width: number): Promise<FilePreview> {
   const lib = await loadPdfjs();
-  const task = lib.getDocument({ data: new Uint8Array(await blob.arrayBuffer()) });
+  // wasmUrl: PDF.js's decoders for black-and-white (CCITT, JBIG2) and JPEG 2000 images. Without it those images are
+  // skipped, and a copier scan shows only its faint grey background layer.
+  const task = lib.getDocument({ data: new Uint8Array(await blob.arrayBuffer()), wasmUrl: new URL("/app-runtime/pdfjs/", location.href).href });
   const doc = await task.promise;
   try {
     const n = Math.min(Math.max(1, Math.floor(page) || 1), doc.numPages);

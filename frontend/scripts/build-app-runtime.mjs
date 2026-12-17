@@ -31,4 +31,11 @@ await build({
 execFileSync(process.execPath, [resolve(root, "node_modules/tailwindcss/lib/cli.js"), "-c", resolve(root, "tailwind.runtime.config.ts"), "-i", resolve(root, "src/index.css"), "-o", resolve(out, "runtime.css"), "--minify"], { cwd: root, stdio: ["ignore", "ignore", "inherit"] });
 // The barcode reader's WebAssembly (src/apps/BarcodeScanner.tsx loads it from here, and the service worker keeps it).
 copyFileSync(resolve(root, "node_modules/zxing-wasm/dist/reader/zxing_reader.wasm"), resolve(out, "zxing_reader.wasm"));
+// PDF.js's image decoders for file previews (src/apps/filePreview.ts passes this folder as wasmUrl). Without them
+// PDF.js drops CCITT/JBIG2 (black-and-white) and JPEG 2000 images, which is most of a copier scan's text.
+const pdfjsOut = resolve(out, "pdfjs");
+mkdirSync(pdfjsOut, { recursive: true });
+for (const f of ["jbig2.wasm", "jbig2_nowasm_fallback.js", "openjpeg.wasm", "openjpeg_nowasm_fallback.js", "qcms_bg.wasm"]) {
+  copyFileSync(resolve(root, "node_modules/pdfjs-dist/wasm", f), resolve(pdfjsOut, f));
+}
 console.log(`App runtime built in ${Date.now() - t} ms → public/app-runtime/`);
