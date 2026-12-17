@@ -248,20 +248,20 @@ export const ARTICLES: HelpArticle[] = [
     id: "roster",
     area: "roster",
     title: "The roster",
-    summary: "Residents at your sites, the review queue and activity.",
+    summary: "Residents at your sites, the review queue, attendance and reports.",
     needs: ["roster.view"],
     where: [
       { label: "Residents", to: "/roster", needs: ["roster.view"] },
       { label: "Review", to: "/roster/review", needs: ["roster.archive"] },
-      { label: "Activity", to: "/roster/activity", needs: ["roster.view"] },
+      { label: "Reports", to: "/roster/overview", needs: ["roster.view"] },
     ],
-    words: "residents tenants roster review queue activity overview acuity",
+    words: "residents tenants roster review queue activity overview reports acuity",
     sections: [
       {
         heading: "What it is",
         points: [
           "The residents at the sites you're approved for. Search by name or unit, and open someone to see their details and history.",
-          "Overview shows the numbers across your sites.",
+          "Reports shows the numbers across your sites (Overview) and every change to the roster (Activity).",
         ],
       },
       {
