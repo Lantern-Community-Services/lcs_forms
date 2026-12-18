@@ -589,6 +589,11 @@ export function isoDate(d: Date): string {
   return `${y}-${mo}-${da}`;
 }
 
+/** HH:MM on the 24-hour clock, the value of an <input type="time">. The device's own time, like isoDate. */
+export function clockTime(d: Date): string {
+  return `${String(d.getHours()).padStart(2, "0")}:${String(d.getMinutes()).padStart(2, "0")}`;
+}
+
 const MONTHS = ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"];
 
 /**
@@ -1151,7 +1156,7 @@ export function allFieldsText(ctx: MergeContext): string {
  * rather than silently blank.
  *   {field_id} {field_id.part} {field_id:value}   an answer (label form, or raw value)
  *   {all_fields}  {form:title}  {entry:id}  {entry:url}  {entry:date}
- *   {user:name}  {user:email}  {site:name}  {site:code}  {date:today}  {date:now}
+ *   {user:name}  {user:email}  {site:name}  {site:code}  {date:today}  {date:now}  {time:now}
  *   {date:month}  {date:last_month}  {date:pay_month}   month names (see monthTag)
  */
 export function renderTemplate(tpl: string | undefined, ctx: MergeContext): string {
@@ -1171,6 +1176,7 @@ export function renderTemplate(tpl: string | undefined, ctx: MergeContext): stri
         case "site:name": return out(ctx.site?.name ?? "");
         case "site:code": return out(ctx.site?.code ?? "");
         case "date:today": return out(isoDate(new Date()));
+        case "time:now": return out(clockTime(new Date()));
         case "date:month":
         case "date:last_month":
         case "date:pay_month": return out(monthTag(sub as "month" | "last_month" | "pay_month"));
