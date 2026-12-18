@@ -39,7 +39,10 @@ export function ActivityPage() {
   const { data, isLoading } = useAudit(param);
 
   return (
-    <Page className="max-w-[860px]">
+    // w-full: under the Roster tabs a page is only as wide as its content, so the list
+    // stopped at ~700px and an iPad held sideways was half empty. Now as wide as the
+    // other Reports tabs (Page's own 1240px cap).
+    <Page className="w-full">
       <PageHeader
         title="Activity"
         help={{ article: "roster", text: "Every change to the roster, newest first, with who made it." }}

@@ -972,6 +972,23 @@ h6 {
   .swipe-deck .swipe-name { margin-top: 0.5rem; font-size: 21px; }
   .swipe-deck .swipe-note { margin-top: 0.75rem; }
 }
+/* Shorter still (Review on an iPad held sideways, below; a roll call squeezed
+   onto a short phone): less air again and a smaller avatar, so the note,
+   Open profile and the threshold line all stay inside the card. */
+@container (max-height: 310px) {
+  .swipe-deck .swipe-card-body { padding-top: 1rem; }
+  .swipe-deck .swipe-avatar { zoom: 0.62; }
+  .swipe-deck .swipe-name { margin-top: 0.25rem; }
+  .swipe-deck .swipe-note { margin-top: 0.5rem; }
+}
+/* Review on an iPad held sideways (1024px+ wide, short): under the shell's
+   tabs, the page header and the dock there isn't room for a 334px card AND
+   Remove / Skip / Still here beneath it, so the card drops to 300px and the
+   buttons stay on screen without scrolling. Same selector weight as the deck's
+   own touch: height, and later in the file, so this wins. */
+@media (min-width: 1024px) and (max-height: 860px) and (orientation: landscape) {
+  :is(html[data-device="phone"], html[data-device="tablet"]) .review-deck { height: 300px; }
+}
 
 /* ── Chart palette (Reports) ──────────────────────────────────────────────
    Validated with the dataviz skill's validate_palette.js against this app's

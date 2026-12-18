@@ -641,7 +641,9 @@ export function RosterPage() {
             how the list is laid out (fold the sites) and the help. */}
         <div className="mb-4 hidden space-y-3 md:block">
           <div className="flex flex-wrap items-center gap-2">
-            <SitePicker codes={codes} onChange={setCodes} className="w-[200px] shrink-0 xl:w-[240px]" />
+            {/* As wide as the site's name needs, from the 260px the other Roster tabs use up to 340px:
+                at 200px the count badge cut "Cedar Demo House" to "Cedar Dem…". */}
+            <SitePicker codes={codes} onChange={setCodes} className="w-auto min-w-[260px] max-w-[340px] shrink-0" />
             {searchBox("min-w-[180px] max-w-[440px] flex-1")}
             <div className="ml-auto flex items-center gap-2">
               {/* A wide computer screen gets Print and Export side by side; an iPad, or a window
