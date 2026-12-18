@@ -230,11 +230,18 @@ export function ReviewPage() {
             title="Review"
             help={{ article: "roster", text: "Residents nobody has recorded anything for in a while. Mark each one still here or no longer here, so the roster stays right." }}
             subtitle={touch ? `${subtitle}.` : `${subtitle}. The arrow keys work too.`}
-            actions={<SitePicker codes={codes} onChange={setCodes} className="w-[260px]" />}
+            actions={
+              <>
+                {/* In the header rather than a row of its own above the deck: on an iPad held
+                    sideways that row pushed Remove / Skip / Still here under the dock. */}
+                {selected.length === 1 && !isLoading && <SendSiteToReview site={selected[0]} onRoster={selected[0].activeCount} className="mb-0" />}
+                <SitePicker codes={codes} onChange={setCodes} className="w-[260px]" />
+              </>
+            }
           />
         </div>
-        {/* A manager wanting one whole site checked again (this was on the Roster's Needs check-in view). */}
-        {selected.length === 1 && !isLoading && <SendSiteToReview site={selected[0]} onRoster={selected[0].activeCount} />}
+        {/* A manager wanting one whole site checked again (this was on the Roster's Needs check-in view). Phones; wider screens have it in the header. */}
+        {selected.length === 1 && !isLoading && <SendSiteToReview site={selected[0]} onRoster={selected[0].activeCount} className="md:hidden" />}
 
         {isLoading ? (
           <LoadingState label="Loading the queue…" />
@@ -271,7 +278,7 @@ export function ReviewPage() {
                   sliding over the counts above or the tab bar below, and the band's
                   edges fade (.deck-band) so the cut is soft. */}
               <div className="deck-band -mx-4 -mb-3 overflow-y-clip px-4 pb-3 pt-3 md:-mx-6 md:px-6">
-              <div className={DECK_CLASS} data-tour="review-card">
+              <div className={`${DECK_CLASS} review-deck`} data-tour="review-card">
                 {queue.slice(0, 3).reverse().map((t) => {
                   const depth = queue.indexOf(t);
                   return (

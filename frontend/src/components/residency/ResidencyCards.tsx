@@ -79,13 +79,15 @@ export function ResidencyCards({ tenant }: { tenant: Tenant }) {
         {v.households && v.household.length > 0 && (
           <div className="mt-4 border-t border-hairline pt-3">
             <p className="mb-2 flex items-center gap-1.5 text-micro font-semibold text-muted"><Users className="h-3.5 w-3.5" /> Household</p>
-            <ul className="space-y-1.5 text-label">
+            {/* On a phone or iPad each person is a 44px row and the name and Change fill
+                it: at text height the Change buttons were 18px tall and 27px apart. */}
+            <ul className="space-y-1.5 text-label touch:space-y-0">
               {v.household.map((h) => (
-                <li key={h.id} className="flex items-center gap-2">
-                  {h.id === tenant.id ? <span className="font-semibold text-ink">{h.displayName}</span> : <Link to={`/tenants/${h.id}`} className="font-semibold text-accent hover:underline">{h.displayName}</Link>}
+                <li key={h.id} className="flex items-center gap-2 touch:min-h-11">
+                  {h.id === tenant.id ? <span className="font-semibold text-ink">{h.displayName}</span> : <Link to={`/tenants/${h.id}`} className="font-semibold text-accent hover:underline touch:inline-flex touch:min-h-11 touch:items-center">{h.displayName}</Link>}
                   <span className="text-muted">· {h.head ? "Head of household" : shortRelation(h.relation) ?? "Relation not recorded"}{h.away ? " · away" : ""}</span>
                   {v.can.move && !h.head && active && (
-                    <button type="button" onClick={() => setMember(h)} className="ml-auto inline-flex items-center gap-1 text-micro font-semibold text-accent hover:underline" aria-label={`Change ${h.displayName}'s relation`}>
+                    <button type="button" onClick={() => setMember(h)} className="-mr-2 ml-auto inline-flex min-h-8 shrink-0 items-center gap-1 rounded-input px-2 text-micro font-semibold text-accent hover:bg-subtle2 touch:min-h-11 touch:px-3" aria-label={`Change ${h.displayName}'s relation`}>
                       <Pencil className="h-3 w-3" /> Change
                     </button>
                   )}

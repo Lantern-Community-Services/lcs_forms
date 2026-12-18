@@ -173,7 +173,7 @@ export function ApplicantsPage() {
                   onChange={(e) => setWaiting(e.target.value || null)}
                   placeholder="Waiting on anything or nothing"
                   aria-label="Waiting on"
-                  className="min-h-[40px] min-w-0 flex-1 md:w-[230px] md:flex-none"
+                  className="min-h-[40px] min-w-0 flex-1 md:w-[260px] md:flex-none"
                   options={[
                     { value: "any", label: "Waiting on something" },
                     ...(meta?.waitingOn ?? []).map((w) => ({ value: w.key, label: `Waiting on ${w.label.toLowerCase()}` })),

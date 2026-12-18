@@ -456,7 +456,8 @@ export function BuiltFormEntriesPage() {
             <table className="w-full text-left text-label">
               <thead className="border-b border-hairline bg-subtle text-micro font-bold uppercase tracking-[0.04em] text-muted">
                 <tr>
-                  <th className="w-10 px-3 py-2.5">
+                  {/* A tap anywhere in the cell ticks, not only on the 20px box itself (see the rows). */}
+                  <th className="w-10 cursor-pointer px-3 py-2.5 touch:px-4" onClick={(ev) => { if (ev.target === ev.currentTarget) togglePage(pageTicked !== pageIds.length); }}>
                     <Checkbox
                       aria-label="Select this page"
                       checked={pageTicked === 0 ? false : pageTicked === pageIds.length ? true : "indeterminate"}
@@ -480,7 +481,15 @@ export function BuiltFormEntriesPage() {
                   const ticked = allMatching || selected.has(e.id);
                   return (
                     <tr key={e.id} onClick={() => navigate(`/f/${slug}/entries/${e.id}`)} className={cn("cursor-pointer border-b border-hairline last:border-0 hover:bg-rowhover", ticked && "bg-navsel/60", e.status === "voided" && "opacity-60")}>
-                      <td className="px-3 py-2.5" onClick={(ev) => ev.stopPropagation()}>
+                      {/* The whole cell is the tick box's target: a near miss on an iPad used to do nothing
+                          (the box itself is 20px). Taps on the box are the box's own; the rest of the cell toggles here. */}
+                      <td
+                        className="cursor-pointer px-3 py-2.5 touch:px-4"
+                        onClick={(ev) => {
+                          ev.stopPropagation();
+                          if (ev.target === ev.currentTarget) toggle(e.id, !ticked);
+                        }}
+                      >
                         <Checkbox aria-label="Select entry" checked={ticked} onCheckedChange={(on) => toggle(e.id, on === true)} />
                       </td>
                       <td className="whitespace-nowrap px-3 py-2.5 text-ink">
