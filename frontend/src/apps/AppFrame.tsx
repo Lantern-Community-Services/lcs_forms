@@ -372,7 +372,7 @@ export function AppFrame({
         return res.items.filter((t) => t.movedIn !== false).map((t) => ({
           id: t.id, siteId: t.siteId, name: t.displayName, firstName: t.firstName, lastName: t.lastName, preferredName: t.preferredName, unit: t.unit,
           moveInDate: t.moveInDate?.slice(0, 10) ?? null, lastActivityAt: t.lastActivityAt, needsAttention: t.needsAttention,
-          highAcuity: Boolean(t.highAcuity), caresId: t.caresId ?? null, bed: t.bed ?? null,
+          highAcuity: Boolean(t.highAcuity),
         }));
       },
       "roster.resident": async (id: string) => {
@@ -380,7 +380,7 @@ export function AppFrame({
         return {
           id: t.id, siteId: t.siteId, site: t.site ? { code: t.site.code, name: t.site.name } : null, name: t.displayName, firstName: t.firstName, lastName: t.lastName,
           preferredName: t.preferredName, unit: t.unit, status: t.status, moveInDate: t.moveInDate?.slice(0, 10) ?? null, moveOutDate: t.moveOutDate?.slice(0, 10) ?? null,
-          notes: t.notes, lastActivityAt: t.lastActivityAt, needsAttention: t.needsAttention, highAcuity: Boolean(t.highAcuity), caresId: t.caresId ?? null, bed: t.bed ?? null,
+          notes: t.notes, lastActivityAt: t.lastActivityAt, needsAttention: t.needsAttention, highAcuity: Boolean(t.highAcuity),
           activities: (t.activities ?? []).map((a) => ({ source: a.source, label: a.label, occurredAt: a.occurredAt, recordedBy: a.recordedBy })),
         };
       },
@@ -600,14 +600,22 @@ export function AppFrame({
       if (d.t === "console") return log(d.level ?? "log", (d.args as string[] | undefined)?.join(" ") ?? "");
       if (d.t === "crash") return log("error", `${d.message}${d.stack ? `\n${d.stack}` : ""}`);
       if (d.t !== "call" || !d.method) return;
+      // Answer the frame that asked, and only while it's still the one showing. Changing page puts a new frame
+      // in its place (the tutorial does it too), and that frame numbers its calls from the start again: a slow
+      // answer to the old page's call sent to whichever frame is there now resolved the new page's call with the
+      // wrong page's data ("Cannot read properties of undefined", until Try again).
+      const asker = e.source as Window;
+      const reply = (msg: Record<string, unknown>) => {
+        if (ref.current?.contentWindow === asker) asker.postMessage({ __lcsHost: 1, ...msg }, "*");
+      };
       const fn = shareToken ? (GUEST_CALLS.has(d.method) ? guest[d.method] ?? methods[d.method] : undefined) : methods[d.method];
       try {
         if (!fn) throw new Error(shareToken && methods[d.method] ? `${d.method} isn't available on a shared link.` : `Unknown SDK call ${d.method}.`);
         const value = await fn(...(Array.isArray(d.args) ? d.args : []));
-        send({ t: "result", id: d.id, ok: true, value: value === undefined ? null : JSON.parse(JSON.stringify(value)) });
+        reply({ t: "result", id: d.id, ok: true, value: value === undefined ? null : JSON.parse(JSON.stringify(value)) });
       } catch (err) {
         const status = (err as { status?: number }).status;
-        send({ t: "result", id: d.id, ok: false, error: err instanceof Error ? err.message : String(err), status });
+        reply({ t: "result", id: d.id, ok: false, error: err instanceof Error ? err.message : String(err), status });
         if (draft) log("warn", `${d.method} failed: ${err instanceof Error ? err.message : err}`);
       }
     };
