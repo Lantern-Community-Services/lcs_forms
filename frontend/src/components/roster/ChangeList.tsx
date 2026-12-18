@@ -13,8 +13,6 @@ const LABELS: Record<string, string> = {
   lastName: "Last name",
   preferredName: "Preferred name",
   unit: "Unit",
-  bed: "Bed",
-  caresId: "CARES #",
   moveInDate: "Move-in date",
   notes: "Notes",
   externalId: "Outside ID",
