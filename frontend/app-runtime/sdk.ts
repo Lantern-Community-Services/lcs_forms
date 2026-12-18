@@ -43,7 +43,9 @@ let ctx: AppContext | null = null;
 const ctxListeners = new Set<() => void>();
 const eventListeners = new Map<string, Set<(payload: Json) => void>>();
 const pending = new Map<number, { resolve: (v: Json) => void; reject: (e: Error) => void }>();
-let nextId = 1;
+// Numbered from a random start, not 1: a frame's document can be replaced in the same frame (its window
+// staying the same), and an answer meant for the old document must not match a call of the new one.
+let nextId = 1 + Math.floor(Math.random() * 1e9);
 
 export function post(msg: Record<string, unknown>) {
   parent.postMessage({ __lcsApp: 1, ...msg }, "*");
