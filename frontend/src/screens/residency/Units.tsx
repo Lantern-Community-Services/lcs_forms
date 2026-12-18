@@ -15,6 +15,7 @@ import { MoveInDialog } from "@/components/residency/Dialogs";
 import { SitePicker, useSiteSelection } from "@/lib/site";
 import { useAuth } from "@/lib/auth";
 import { fmtDay, residencyApi, shortRelation, useResidencyFor, useResidencyMeta, useResidencyRefresh, useUnits, type UnitRow } from "@/lib/residency";
+import { useVacancyMatches, type VacancyMatch } from "@/lib/applicants";
 import { cn, errorMessage } from "@/lib/utils";
 
 /**
@@ -29,6 +30,9 @@ export function UnitsPage() {
   const unitSites = selected.filter((s) => residencyFor(s));
   const [retired, setRetired] = useState(false);
   const { data, isLoading } = useUnits(param, unitSites.length > 0, { retired });
+  // Who fits each vacant unit: for people who see applicants.
+  const { data: matchData } = useVacancyMatches(param, unitSites.length > 0 && (can("roster.edit") || can("clients.view")));
+  const matches = new Map((matchData?.units ?? []).map((m) => [m.unitId, m]));
   const manage = can("roster.archive") || can("sites.manage");
   const [editing, setEditing] = useState<{ siteCode: string; unit: UnitRow | null } | null>(null);
   const [bulkFor, setBulkFor] = useState<string | null>(null);
@@ -100,7 +104,10 @@ export function UnitsPage() {
                       <span className="w-[64px] shrink-0 font-heading text-body font-extrabold tabular text-ink">{u.label}</span>
                       <span className="min-w-0 flex-1 text-label">
                         {u.vacant ? (
-                          <span className="italic text-muted">{u.active ? `Vacant${u.vacantSince ? ` since ${fmtDay(u.vacantSince)}` : ""}` : "Retired"}</span>
+                          <>
+                            <span className="italic text-muted">{u.active ? `Vacant${u.vacantSince ? ` since ${fmtDay(u.vacantSince)}` : ""}` : "Retired"}</span>
+                            {u.active && <MatchLine m={matches.get(u.id)} />}
+                          </>
                         ) : (
                           u.occupants.map((o, i) => (
                             <span key={o.id}>
@@ -242,5 +249,26 @@ function BulkDialog({ siteCode, onClose }: { siteCode: string; onClose: () => vo
         </Field>
       </div>
     </ResponsiveDialog>
+  );
+}
+
+/** Who fits a vacant unit: people ready to move in by name, then how many applicants. */
+function MatchLine({ m }: { m?: VacancyMatch }) {
+  if (!m || (!m.ready.length && !m.applicants.length)) return null;
+  const type = m.unitType?.toLowerCase() ?? "unit";
+  return (
+    <span className="block text-micro text-ink">
+      {m.ready.length > 0 && (
+        <>
+          <span className="font-semibold">Ready for this {type}:</span> {m.ready.map((r) => r.name).join(", ")}
+        </>
+      )}
+      {m.ready.length > 0 && m.applicants.length > 0 && " · "}
+      {m.applicants.length > 0 && (
+        <Link to="/roster/applicants" className="text-accent hover:underline">
+          {m.applicants.length} {m.applicants.length === 1 ? "applicant needs" : "applicants need"} a {type}
+        </Link>
+      )}
+    </span>
   );
 }

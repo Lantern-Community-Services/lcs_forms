@@ -31,7 +31,11 @@ export type PermissionKey =
   | "clients.view"
   | "clients.edit"
   /** A resident's whole SSN (each look audited): Admins only. */
-  | "clients.ssn";
+  | "clients.ssn"
+  /** A shelter resident's intake (contact, demographics, emergency contact…): every role but Arete Staff. */
+  | "roster.intake"
+  /** Sensitive client information (SSN, citizenship, homelessness, income, health): Admins, Site Managers, or the "sensitive" switch. */
+  | "clients.sensitive";
 
 export type UserStatus = "active" | "invited" | "requested" | "denied" | "deactivated";
 /** "/forms" is Home saved before Home moved to /home; it's read as Home. */
@@ -86,6 +90,8 @@ export interface User {
   rosterEditor?: boolean;
   /** The "Client information" switch: sees and changes residents' client information at their sites. Only an Admin turns it on. */
   clientInfoAccess?: boolean;
+  /** "Can see sensitive client information": shelter residents' SSN, citizenship, income and health. Only an Admin turns it on. */
+  sensitiveInfoAccess?: boolean;
   /** A Super Admin: an Admin who also makes, changes and removes Admins. Set only by the server (SUPER_ADMINS); the field keeps its first name. */
   globalAdmin?: boolean;
   /** An Admin a Super Admin has let view the site as others (View as). */
@@ -141,6 +147,10 @@ export interface Tenant {
   moveOutDate: string | null;
   notes: string | null;
   externalId: string | null;
+  /** Shelter residents: their DHS CARES number, the client's ID on DHS forms. */
+  caresId?: string | null;
+  /** Shelters: the bed, beside the unit. */
+  bed?: string | null;
   highAcuity: boolean;
   lastActivityAt: string | null;
   lastActivitySource: string | null;
@@ -609,7 +619,11 @@ export type CalendarScope = "all" | "this" | "following";
 
 export type ClientFieldType =
   | "text" | "textarea" | "date" | "select" | "multi" | "year" | "phone" | "email"
-  | "ssn" | "staff" | "program" | "contacts";
+  | "ssn" | "staff" | "program" | "contacts"
+  /** One tick box: ticked is options[0] ("Full name reported"), unticked nothing (HMIS data quality). */
+  | "check"
+  /** Frontend only: a yes/no roster flag (High Acuity) in a supportive resident's Client profile. */
+  | "flag";
 
 export interface ClientField {
   key: string;
@@ -621,6 +635,8 @@ export interface ClientField {
   wide?: boolean;
   allSites?: boolean;
   column?: string;
+  /** Frontend only: one of the roster's own fields, placed in a supportive resident's Client profile (ClientInfo.tsx). */
+  roster?: boolean;
 }
 
 export interface ClientSection {
@@ -651,6 +667,8 @@ export interface ClientProfile {
   version: number;
   values: Record<string, ClientValue>;
   ssn: { last4: string; masked: string } | null;
+  /** A shelter resident's SSN, which this person may neither see nor change (no sensitive access). */
+  ssnHidden?: boolean;
   age: number | null;
   caseLead: { id: string; name: string; title: string | null; active: boolean } | null;
   updatedAt: string | null;
@@ -660,3 +678,98 @@ export interface ClientProfile {
 export type ClientProfileResponse =
   | { enabled: false }
   | { enabled: true; canEdit: boolean; canSeeSsn: boolean; profile: ClientProfile };
+
+// ── Shelter intake (backend services/shelterIntake.ts) ──
+
+export type IntakeFieldType =
+  | "text"
+  | "textarea"
+  | "date"
+  | "month"
+  | "select"
+  | "multi"
+  | "yesno"
+  | "phone"
+  | "email"
+  | "language"
+  | "ssn"
+  | "contact"
+  | "medications"
+  | "describe"
+  | "cares"
+  | "flag"
+  /** One tick box: ticked is options[0], unticked nothing (an application's HMIS data quality). */
+  | "check"
+  /** Rows of { name, relationship, phone, email } (client information's emergency contacts: an application asks them). */
+  | "contacts";
+
+export interface IntakeField {
+  key: string;
+  label: string;
+  type: IntakeFieldType;
+  options?: string[];
+  exclusive?: string[];
+  hint?: string;
+  placeholder?: string;
+  required?: boolean;
+  /** A tick box for "has none / denies", stored as this text. */
+  none?: string;
+  showIf?: { key: string; in: string[] };
+  /** Drawn under the question it depends on, in the same place. */
+  attach?: boolean;
+  /** Width on wide screens, in twelfths (default 6). */
+  span?: 3 | 4 | 6 | 8 | 12;
+  column?: "dateOfBirth" | "ssn";
+  /** The roster's own field (Tenant column of the same key): saved with the resident, not the intake. */
+  roster?: boolean;
+  /** Left out of the page while empty. */
+  hideEmpty?: boolean;
+  /** An application's own field (lib/applicants.ts), not one of its client information answers. */
+  own?: boolean;
+  /** An application's program: the choices are the chosen site's programs. */
+  programs?: boolean;
+  /** Add resident's case lead: the choices are the site's staff (filled in on the screen as choices). */
+  staff?: boolean;
+  /** A select drawn as a dropdown of these, each saved as its value (a user id) and shown by its label. */
+  choices?: { value: string; label: string }[];
+}
+
+export interface IntakeFieldsMeta {
+  sections: IntakeSection[];
+  /** Offered as someone types a language. */
+  languages: string[];
+}
+
+export interface IntakeSection {
+  key: string;
+  title: string;
+  description?: string;
+  sensitive: boolean;
+  /** An application's client information: only people with clients.view get it. */
+  restricted?: boolean;
+  fields: IntakeField[];
+}
+
+export type IntakeContact = { name: string; relationship: string; phone: string; address?: string };
+export type IntakeMedication = { name: string; dose?: string; frequency?: string };
+export type IntakeValue = string | string[] | IntakeContact | IntakeMedication[] | ContactRow[];
+
+export interface ShelterIntake {
+  version: number;
+  /** Anything recorded yet. */
+  recorded: boolean;
+  values: Record<string, IntakeValue>;
+  age: number | null;
+  updatedAt: string | null;
+  updatedBy: string | null;
+}
+
+export type ShelterIntakeResponse =
+  | { enabled: false }
+  | { enabled: true; canEdit: boolean; canSeeSensitive: boolean; canEditSensitive: boolean; intake: ShelterIntake };
+
+export interface ShelterIntakeSensitive {
+  version: number;
+  values: Record<string, IntakeValue>;
+  ssn: { last4: string; masked: string } | null;
+}
