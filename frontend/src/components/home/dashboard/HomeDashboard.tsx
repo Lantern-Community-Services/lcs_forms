@@ -300,6 +300,7 @@ const countSpan = (def: WidgetDef, ctx: WidgetCtx) => Math.min(3, def.span?.(ctx
  * A form's counts widget can't be checked until the forms have loaded (the
  * server says whose counts each person gets), so until then a saved one is
  * kept as it is; a retired "form_stats" becomes each form's own once they're in.
+ * The forms known so far (last time's, before the first answer) are already laid out.
  */
 export function useHomeLayout(ctx: Pick<WidgetCtx, "appForms" | "appTilesLoading">) {
   const { user, can } = useAuth();
@@ -312,7 +313,7 @@ export function useHomeLayout(ctx: Pick<WidgetCtx, "appForms" | "appTilesLoading
     const ids = new Set<WidgetId>(available.map((w) => w.id));
     return (id: WidgetId) => ids.has(id) || id === "form_stats" || (isFormCounts(id) && !formsKnown);
   }, [available, formsKnown]);
-  const slugs = useMemo(() => (formsKnown ? ctx.appForms.map((f) => f.slug) : null), [ctx.appForms, formsKnown]);
+  const slugs = useMemo(() => (formsKnown || ctx.appForms.length ? ctx.appForms.map((f) => f.slug) : null), [ctx.appForms, formsKnown]);
   const presetList = useMemo(() => presets(slugs ?? []).map((p) => ({ ...p, items: clean(p.items, allowed) })), [slugs, allowed]);
   const work = workFor(user, (p) => can(p));
   const suggested = suggestedPreset(presetList, work);

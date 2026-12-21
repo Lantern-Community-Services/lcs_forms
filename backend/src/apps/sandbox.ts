@@ -207,6 +207,8 @@ export interface SandboxResult {
   userError?: boolean;
   stack?: string;
   logs: string[];
+  /** How long it ran once it had a worker (its database calls included). */
+  ranMs?: number;
 }
 
 export type HostHandler = (name: string, args: any) => Promise<unknown>;
@@ -214,6 +216,8 @@ export type HostHandler = (name: string, args: any) => Promise<unknown>;
 interface Slot {
   worker: Worker;
   busy: boolean;
+  /** Running something nobody is waiting on by name (a dashboard's cards); see BACKGROUND_MAX. */
+  background: boolean;
   /**
    * Where host-call replies are written, kept with the worker: it runs one call
    * at a time. (A fresh 16 MB buffer per call — every save, every action — was
@@ -229,56 +233,86 @@ interface Slot {
   waitingOn: number;
 }
 
-const POOL_SIZE = 2;
+/**
+ * Workers for the whole site. Most of a run is spent waiting on the database, not
+ * computing, so more of them than the server has cores is fine; each is started
+ * only when it's first needed.
+ */
+const POOL_SIZE = 4;
+/**
+ * How many of them the dashboards' cards may have at once. One dashboard asks every
+ * form for its cards together, and with the pool to themselves those held up whoever
+ * was saving a form: the rest of the pool is always there for a save or a page.
+ */
+const BACKGROUND_MAX = 3;
 const pool: Slot[] = [];
 const waiting: ((s: Slot) => void)[] = [];
+const waitingBackground: ((s: Slot) => void)[] = [];
+let backgroundRunning = 0;
 const REPLY_BYTES = 16 * 1024 * 1024;
 /** All of one run's database calls together, on top of its own time budget. */
 const HOST_BUDGET_MS = 20_000;
 
 function spawn(): Slot {
-  const slot: Slot = { worker: new Worker(WORKER_SOURCE, { eval: true }), busy: false, sab: new SharedArrayBuffer(16 + REPLY_BYTES), waitingOn: 0 };
+  const slot: Slot = { worker: new Worker(WORKER_SOURCE, { eval: true }), busy: false, background: false, sab: new SharedArrayBuffer(16 + REPLY_BYTES), waitingOn: 0 };
   slot.worker.unref();
   slot.worker.on("error", (err) => console.error("[apps] sandbox worker failed:", err));
   return slot;
 }
 
-function acquire(): Promise<Slot> {
-  const free = pool.find((s) => !s.busy);
-  if (free) {
-    free.busy = true;
-    return Promise.resolve(free);
+/** A worker for this now, or null when it has to wait its turn. */
+function take(background: boolean): Slot | null {
+  if (background && backgroundRunning >= BACKGROUND_MAX) return null;
+  let slot = pool.find((s) => !s.busy);
+  if (!slot) {
+    if (pool.length >= POOL_SIZE) return null;
+    slot = spawn();
+    pool.push(slot);
   }
-  if (pool.length < POOL_SIZE) {
-    const s = spawn();
-    s.busy = true;
-    pool.push(s);
-    return Promise.resolve(s);
-  }
-  return new Promise((resolve) => waiting.push(resolve));
+  slot.busy = true;
+  slot.background = background;
+  if (background) backgroundRunning++;
+  return slot;
 }
 
+function acquire(background: boolean): Promise<Slot> {
+  const slot = take(background);
+  if (slot) return Promise.resolve(slot);
+  return new Promise((resolve) => (background ? waitingBackground : waiting).push(resolve));
+}
+
+/** Give it back, and start whoever is next: someone waiting on a save or a page before any dashboard. */
 function release(slot: Slot) {
-  const next = waiting.shift();
-  if (next) next(slot);
-  else slot.busy = false;
+  if (slot.background) backgroundRunning--;
+  slot.busy = false;
+  slot.background = false;
+  for (const [queue, background] of [[waiting, false], [waitingBackground, true]] as const) {
+    if (!queue.length) continue;
+    const next = take(background);
+    if (next) queue.shift()!(next);
+  }
 }
 
 function replace(slot: Slot) {
   const i = pool.indexOf(slot);
   void slot.worker.terminate();
   const fresh = spawn();
+  // It stands in for the one that broke until release() hands it back.
+  fresh.busy = slot.busy;
+  fresh.background = slot.background;
   if (i >= 0) pool[i] = fresh;
   return fresh;
 }
 
 /**
  * Run `call` (guest code that ends with __settle(...)) against a server
- * bundle. Host calls from the guest are answered by `onHost`.
+ * bundle. Host calls from the guest are answered by `onHost`. `background`:
+ * a dashboard's cards, which let saves and pages go first (BACKGROUND_MAX).
  */
-export async function runInSandbox(opts: { bundle: string; call: string; onHost: HostHandler; timeoutMs?: number }): Promise<SandboxResult> {
+export async function runInSandbox(opts: { bundle: string; call: string; onHost: HostHandler; timeoutMs?: number; background?: boolean }): Promise<SandboxResult> {
   const timeoutMs = opts.timeoutMs ?? 3000;
-  let slot = await acquire();
+  let slot = await acquire(opts.background ?? false);
+  const began = Date.now();
   const sab = slot.sab;
   const ctrl = new Int32Array(sab, 0, 4);
   const bytes = new Uint8Array(sab, 16);
@@ -297,7 +331,7 @@ export async function runInSandbox(opts: { bundle: string; call: string; onHost:
       slot.worker.off("message", onMessage);
       if (broken) slot = replace(slot);
       release(slot);
-      resolve(r);
+      resolve({ ...r, ranMs: Date.now() - began });
     };
 
     const onMessage = async (msg: { type: string; name?: string; args?: string; id?: number; result?: SandboxResult; logs?: string[] }) => {

@@ -9,8 +9,9 @@ import { PhoneHeader } from "@/components/shell/PhoneHeader";
 import { SearchInput } from "@/components/ui/input";
 import { useAuth } from "@/lib/auth";
 import { useUnreadNotifications } from "@/lib/notifications";
-import { useHome, useHomeApps } from "@/lib/queries";
-import type { HomeAppForm, HomeData } from "@/lib/types";
+import { useHomeCards } from "@/lib/homeCards";
+import { useHome } from "@/lib/queries";
+import type { HomeData } from "@/lib/types";
 import { PhoneForms, useCatalogBrowser } from "./Forms";
 
 /**
@@ -27,25 +28,24 @@ import { PhoneForms, useCatalogBrowser } from "./Forms";
 export function HomePage() {
   const { user } = useAuth();
   const homeOnly = useHome();
-  const homeApps = useHomeApps();
+  const cards = useHomeCards();
   // The bell already asks for this (same query), so it costs nothing; the notifications widget steps aside at zero.
   const unread = useUnreadNotifications().data?.unread;
   // Code forms' attention items join the list; their tiles get a row of their own.
   const home = useMemo(() => {
-    if (!homeOnly.data || !homeApps.data?.attention.length) return homeOnly;
-    const attention = [...homeOnly.data.attention, ...homeApps.data.attention];
+    if (!homeOnly.data || !cards.attention.length) return homeOnly;
+    const attention = [...homeOnly.data.attention, ...cards.attention];
     const data: HomeData = { ...homeOnly.data, attention, stats: { ...homeOnly.data.stats, attention: attention.length, urgent: attention.filter((a) => a.tone === "warn").length } };
     return { ...homeOnly, data };
-  }, [homeOnly, homeApps.data]);
-  const appTiles = homeApps.data?.tiles ?? [];
-  const appForms = homeApps.data?.forms ?? EMPTY_FORMS;
+  }, [homeOnly, cards.attention]);
   // The phone has no dashboard to arrange, so it shows the form counts the person's layout has (the one suggested for their work, unless arranged on this device).
-  const { initial } = useHomeLayout({ appForms, appTilesLoading: homeApps.isLoading });
+  const { initial } = useHomeLayout({ appForms: cards.forms, appTilesLoading: cards.loading });
   const phoneCounts = initial.flatMap((it) => {
     if (!isFormCounts(it.id)) return [];
-    const form = appForms.find((f) => f.slug === slugOf(it.id as `form:${string}`));
-    const tiles = form ? appTiles.filter((t) => t.form === form.slug) : [];
-    return form && tiles.length ? [{ form, tiles }] : [];
+    const form = cards.forms.find((f) => f.slug === slugOf(it.id as `form:${string}`));
+    const tiles = form ? cards.tiles.filter((t) => t.form === form.slug) : [];
+    const toCome = form && !tiles.length ? (cards.tilesToCome[form.slug] ?? 0) : 0;
+    return form && (tiles.length || toCome) ? [{ form, tiles, toCome }] : [];
   });
   const catalog = useCatalogBrowser();
   // Three, plus the "All forms" tile: two rows of two on a phone.
@@ -72,14 +72,14 @@ export function HomePage() {
         {!catalog.searching && !catalog.pick && (
           <>
             {/* What needs the person, then the forms they're most likely to start. */}
-            <NeedsYouToday home={home.data} />
+            <NeedsYouToday home={home.data} toCome={cards.attentionToCome} />
             <section className="enter-up" data-tour="home-start">
               <h2 className="mb-2 font-heading text-body-lg font-extrabold text-ink">Start a form</h2>
               <StartFormTiles items={startItems} allFormsCount={catalog.totalForms} />
             </section>
             {phoneCounts.length > 0 && (
               <div className="flex flex-col gap-3">
-                {phoneCounts.map(({ form, tiles }) => <FormCountsCard key={form.slug} form={form} tiles={tiles} loading={false} />)}
+                {phoneCounts.map(({ form, tiles, toCome }) => <FormCountsCard key={form.slug} form={form} tiles={tiles} toCome={toCome} loading={false} />)}
               </div>
             )}
           </>
@@ -101,9 +101,13 @@ export function HomePage() {
             home: home.data,
             homeLoading: home.isLoading,
             homeFailed: home.isError,
-            appTiles,
-            appTilesLoading: homeApps.isLoading,
-            appForms,
+            appTiles: cards.tiles,
+            appTilesLoading: cards.loading,
+            appTilesToCome: cards.tilesToCome,
+            appForms: cards.forms,
+            checking: cards.waiting,
+            unchecked: cards.unchecked,
+            attentionToCome: cards.attentionToCome,
             unread,
             categories: catalog.categories,
             favoriteForms: catalog.favoriteForms,
@@ -114,8 +118,6 @@ export function HomePage() {
     </div>
   );
 }
-
-const EMPTY_FORMS: HomeAppForm[] = [];
 
 function greetingWord() {
   const h = new Date().getHours();

@@ -413,6 +413,10 @@ export interface HomeAppCards {
   forms: HomeAppForm[];
   attention: HomeAttentionItem[];
   tiles: HomeAppTile[];
+  /** Forms (slugs) whose cards are still on the way. */
+  waiting?: string[];
+  /** Ask again in this many ms: some forms are still working, or being brought up to date. Null when this is all of it. */
+  again?: number | null;
 }
 
 export interface HomeAppForm {

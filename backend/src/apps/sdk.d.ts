@@ -1605,8 +1605,8 @@ declare module "@lcs/server" {
 
   /**
    * What the action named in form.json "home": { "action": "home" } returns. It runs as each person
-   * when the Forms home loads (args: { home: true }); keep it quick (a count or two). The answer is kept a
-   * minute per person. page / params open that tab of the form. Up to 5 items and 3 tiles; return {} for none.
+   * when the Forms home loads (args: { home: true }); keep it quick (a count or two), and only read. The answer is
+   * kept per person: for a minute as it is, then shown while the action runs again. page / params open that tab of the form. Up to 5 items and 3 tiles; return {} for none.
    */
   export interface HomeCards {
     /** Joins "Needs your attention". warn = amber, act soon; info = a reminder. */

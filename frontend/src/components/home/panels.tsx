@@ -59,10 +59,29 @@ export function PanelNote({ children }: { children: React.ReactNode }) {
   return <p className="px-4 py-5 text-label text-muted xl:px-5">{children}</p>;
 }
 
-export function AttentionPanel({ home, loading, failed, compact = false, className }: {
+/** An attention item still on its way, the size of a real one. */
+export function AttentionPlaceholder({ className }: { className?: string }) {
+  return (
+    <span className={cn("flex items-center gap-3", className)} aria-hidden>
+      <span className="bill-skeleton-shimmer h-[34px] w-[34px] shrink-0 rounded-[9px]" />
+      <span className="min-w-0 flex-1">
+        <span className="flex items-center text-body">&#8203;<span className="bill-skeleton-shimmer h-3.5 w-3/5 rounded-input" /></span>
+        <span className="flex items-center text-caption">&#8203;<span className="bill-skeleton-shimmer h-2.5 w-2/5 rounded-input" /></span>
+      </span>
+    </span>
+  );
+}
+
+export function AttentionPanel({ home, loading, failed, checking = false, unchecked = false, toCome = 0, compact = false, className }: {
   home?: HomeData;
   loading: boolean;
   failed: boolean;
+  /** Some forms haven't said yet whether anything needs the person. */
+  checking?: boolean;
+  /** Asking them failed. It's asked again by itself (lib/queries useHomeApps). */
+  unchecked?: boolean;
+  /** How many items those forms had last time: that many rows are held for them. */
+  toCome?: number;
   /** Narrow (a third of the row): the tablet's linked rows at every width. */
   compact?: boolean;
   className?: string;
@@ -78,7 +97,11 @@ export function AttentionPanel({ home, loading, failed, compact = false, classNa
         <PanelNote>Checking…</PanelNote>
       ) : failed ? (
         <PanelNote>This didn't load. {reloadHint()}</PanelNote>
-      ) : items.length === 0 ? (
+      ) : items.length === 0 && checking && toCome === 0 ? (
+        <PanelNote>Checking your forms…</PanelNote>
+      ) : items.length === 0 && unchecked ? (
+        <PanelNote>Your forms couldn't be checked. Trying again shortly.</PanelNote>
+      ) : items.length === 0 && toCome === 0 ? (
         <div className="flex flex-1 flex-col items-center justify-center gap-1.5 px-5 py-7 text-center">
           <CheckCircle2 className="h-6 w-6 text-status-greenDot" />
           <p className="text-body font-bold text-ink">You're all caught up</p>
@@ -113,6 +136,11 @@ export function AttentionPanel({ home, loading, failed, compact = false, classNa
                   {a.action}
                 </Link>
               </div>
+            </li>
+          ))}
+          {Array.from({ length: toCome }, (_, i) => (
+            <li key={`to-come-${i}`} className="border-b border-hairline/70 last:border-b-0">
+              <AttentionPlaceholder className={cn("px-4 py-2.5", !compact && "xl:px-5 xl:py-[15px]")} />
             </li>
           ))}
         </ul>
