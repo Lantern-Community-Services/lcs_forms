@@ -1,15 +1,23 @@
 /**
- * Pieces shared by the fields that draw their own box over a hidden native one: the dropdown
- * (select.tsx) and the date and time boxes (date-field.tsx).
+ * Pieces shared by the fields that pin icons or buttons over their box: the dropdown (select.tsx),
+ * the date and time boxes (date-field.tsx), the search box (input.tsx), the number box
+ * (number-field.tsx) and the text box with suggestions (suggest-field.tsx).
  */
 
+/** A text box's own look (Input's). */
+export const FIELD_CLASS = [
+  "w-full min-h-9 rounded-input border border-fieldline bg-surface px-3 py-1.5 text-body text-ink placeholder:text-muted touch:min-h-11",
+  "focus-visible:outline focus-visible:outline-2 focus-visible:outline-navy focus-visible:border-navy",
+  "disabled:opacity-60 disabled:bg-subtle",
+];
+
 /**
- * Sizing meant for the box (`w-40`, `max-w-[460px]`, `flex-1`, `shrink-0`) goes on the wrapper the
- * chevron or icon is pinned to. On the box itself it narrowed the box but not the wrapper, and the
- * chevron was left behind at the wrapper's far edge, outside the box. `w-auto` (as wide as its
- * contents) becomes `w-fit` on the wrapper.
+ * Sizing meant for the box (`w-40`, `max-w-[460px]`, `flex-1`, `shrink-0`) and its margins (`mt-3`)
+ * go on the wrapper the chevron or icon is pinned to. On the box itself they narrowed or moved the
+ * box but not the wrapper, and the chevron was left behind at the wrapper's far edge, or the icon
+ * off the box's middle. `w-auto` (as wide as its contents) becomes `w-fit` on the wrapper.
  */
-const BOX_CLASS = /^(?:[\w-]+:)*!?(?:w|min-w|max-w|flex|basis|grow|shrink|self|col-span|order)(?:-|$)/;
+const BOX_CLASS = /^(?:[\w-]+:)*!?-?(?:w|min-w|max-w|flex|basis|grow|shrink|self|col-span|order|m[trblxyse]?)(?:-|$)/;
 
 export function splitBoxClasses(className?: string): [string, string] {
   const box: string[] = [];
