@@ -11,7 +11,7 @@ import { clientInfoEnabled } from "../services/settings.js";
 import { isDuplicateClientId, readsEntriesFor } from "../forms/entries.js";
 import { readDoc } from "../forms/service.js";
 import { buildProject, type Build } from "./compile.js";
-import { runInSandbox, type SandboxResult } from "./sandbox.js";
+import { runInSandbox, type HostHandler, type SandboxResult } from "./sandbox.js";
 import { DEFAULT_ENTRY_READERS, readManifest, roleAllowed, type Files, type Manifest } from "./project.js";
 import * as time from "./time.js";
 import { appBaseUrl } from "../env.js";
@@ -1158,12 +1158,43 @@ async function runHook(app: LoadedApp, user: CurrentUser | null, hook: "beforeCr
   return friendly(await runInSandbox({ bundle: app.build.server!, call, onHost: hostFor(app, user) }));
 }
 
-/** Run a server action for a page (or the MCP server). */
-export async function runAction(app: LoadedApp, user: CurrentUser | null, name: string, args: unknown) {
+/** Calls that only read, and answer the same again within one run (hostFor's own writes start it over). */
+const READS = new Set([
+  "entries.find", "entries.count", "entries.get", "collections.list", "collections.get", "roster.site", "roster.sites", "roster.resident", "roster.residents",
+  "caseload.residents", "caseload.tenant", "caseload.timeline", "caseload.leads", "caseload.applicants", "caseload.signOffs", "caseload.unassigned", "caseload.leadChoices",
+  "calendar.events", "calendar.rooms", "calendar.categories", "calendar.form.list", "people", "directory", "jobs.list",
+]);
+
+/**
+ * The same question asked twice in one run is answered from the first: a form that
+ * reads its settings once per site (Petty Cash, 20 times for an Admin) costs one trip
+ * to the database. Anything but a known read forgets what's kept, so a run always
+ * sees its own changes. For the dashboard's cards only (apps/home.ts), which only read.
+ */
+export function readOnce(onHost: HostHandler): HostHandler {
+  const kept = new Map<string, Promise<unknown>>();
+  return (name, args) => {
+    if (!READS.has(name)) {
+      kept.clear();
+      return onHost(name, args);
+    }
+    const key = `${name} ${JSON.stringify(args ?? null)}`;
+    let answer = kept.get(key);
+    if (!answer) kept.set(key, (answer = onHost(name, args)));
+    return answer;
+  };
+}
+
+/**
+ * Run a server action for a page (or the MCP server). `forCards`: a dashboard asking
+ * for the form's cards, which waits behind saves and pages and reads each thing once.
+ */
+export async function runAction(app: LoadedApp, user: CurrentUser | null, name: string, args: unknown, { forCards = false } = {}) {
   if (user) requireOpen(app, user);
   if (user?.guest && !(app.manifest.shareLink?.actions ?? []).includes(name)) throw forbidden("Sign in to do that.");
   if (!app.build.server) throw notFound("This form has no server code.");
   if (!/^[A-Za-z_$][\w$]{0,63}$/.test(name)) throw badRequest("Bad action name.");
   const call = `__settle((async () => { const d = globalThis.__serverDef; const a = d && d.actions && d.actions[${JSON.stringify(name)}]; if (typeof a !== "function") throw new Error("No action named ${name}."); return a(${JSON.stringify(args ?? null)}, __makeCtx(${JSON.stringify(baseCtx(app, user))})); })())`;
-  return friendly(await runInSandbox({ bundle: app.build.server, call, onHost: hostFor(app, user) }));
+  const onHost = hostFor(app, user);
+  return friendly(await runInSandbox({ bundle: app.build.server, call, onHost: forCards ? readOnce(onHost) : onHost, background: forCards }));
 }

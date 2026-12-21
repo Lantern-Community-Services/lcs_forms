@@ -1,7 +1,7 @@
 import { useState } from "react";
 import { Link } from "react-router-dom";
 import { ChevronDown, ChevronRight, ExternalLink, LayoutGrid } from "lucide-react";
-import { AttentionIcon } from "@/components/home/panels";
+import { AttentionIcon, AttentionPlaceholder } from "@/components/home/panels";
 import { useAuth } from "@/lib/auth";
 import { canOpenForm, formIcon, formLinkIcon, isInternalForm } from "@/lib/formIcons";
 import type { FormCategory, FormLink, HomeData, HomeRecentForm } from "@/lib/types";
@@ -129,17 +129,18 @@ export function StartFormTiles({ items, allFormsCount, columns = "grid-cols-2", 
  * Phone Home's "Needs you today": the first few things that need the person,
  * each its own row, with the rest one tap away (replaces the folded banner).
  */
-export function NeedsYouToday({ home, first = 3 }: { home?: HomeData; first?: number }) {
+export function NeedsYouToday({ home, first = 3, toCome = 0 }: { home?: HomeData; first?: number; /** Items still on the way: room is held for them, up to `first` rows in all. */ toCome?: number }) {
   const [all, setAll] = useState(false);
   const items = home?.attention ?? [];
-  if (!items.length) return null;
+  if (!items.length && !toCome) return null;
   const shown = all ? items : items.slice(0, first);
+  const held = Math.min(toCome, Math.max(0, first - items.length));
   const warn = items.some((a) => a.tone === "warn");
   return (
     <section id="attention" data-tour="home-attention" className="enter-up">
       <h2 className="mb-2 flex items-center gap-2 font-heading text-body-lg font-extrabold text-ink">
         Needs you today
-        <span className={cn("rounded-pill px-2 text-micro font-bold", warn ? "bg-status-amberBg text-status-amberText" : "bg-subtle2 text-muted")}>{items.length}</span>
+        <span className={cn("rounded-pill px-2 text-micro font-bold", warn ? "bg-status-amberBg text-status-amberText" : "bg-subtle2 text-muted")}>{items.length || "…"}</span>
       </h2>
       <ul className={cn("overflow-hidden rounded-card border bg-surface", warn ? "border-status-amberDot/50" : "border-hairline")}>
         {shown.map((a) => (
@@ -152,6 +153,11 @@ export function NeedsYouToday({ home, first = 3 }: { home?: HomeData; first?: nu
               </span>
               <ChevronRight className="h-4 w-4 shrink-0 text-muted" aria-hidden />
             </Link>
+          </li>
+        ))}
+        {Array.from({ length: held }, (_, i) => (
+          <li key={`to-come-${i}`} className="border-b border-hairline/70 last:border-b-0">
+            <AttentionPlaceholder className="min-h-[60px] px-3.5 py-2.5" />
           </li>
         ))}
         {items.length > first && (

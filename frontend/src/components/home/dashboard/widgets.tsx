@@ -59,7 +59,15 @@ export interface WidgetCtx {
   homeLoading: boolean;
   homeFailed: boolean;
   appTiles: HomeAppTile[];
+  /** Some forms haven't answered yet, so appForms may not be all of them. */
   appTilesLoading: boolean;
+  /** Counts still on the way, by form: how many it had last time, so its card holds their room (lib/homeCards). */
+  appTilesToCome: Record<string, number>;
+  /** Some forms are still checking whether anything needs the person, and how many items they had last time. */
+  checking: boolean;
+  /** Asking the forms failed: don't say all is clear. */
+  unchecked: boolean;
+  attentionToCome: number;
   /** The code forms whose counts this person gets (each one a widget), even with nothing to count right now. */
   appForms: HomeAppForm[];
   /** Unread notifications, once known: the notifications list steps aside when there are none. */
@@ -103,14 +111,14 @@ export const WIDGETS: WidgetDef[] = [
     icon: AlertTriangle,
     sizes: STAT,
     compact: true,
-    render: ({ home }) => {
+    render: ({ home, checking, unchecked }) => {
       const s = home?.stats;
       return (
         <StatTile
           icon={AlertTriangle}
           label="Needs your attention"
           value={s ? String(s.attention) : "–"}
-          note={s && s.urgent > 0 ? <Tag className="text-caption">{s.urgent} urgent</Tag> : s?.attention ? "items" : "all clear"}
+          note={s && s.urgent > 0 ? <Tag className="text-caption">{s.urgent} urgent</Tag> : s?.attention ? "items" : checking ? "checking…" : unchecked ? "forms not checked" : "all clear"}
           href="#attention"
         />
       );
@@ -219,8 +227,8 @@ export const WIDGETS: WidgetDef[] = [
     description: "Residents due a check-in, drafts to finish, anything a form flags for you.",
     icon: ListChecks,
     sizes: SIZES,
-    render: ({ home, homeLoading, homeFailed }, size) => (
-      <AttentionPanel home={home} loading={homeLoading} failed={homeFailed} compact={size === "small"} className="h-full" />
+    render: ({ home, homeLoading, homeFailed, checking, unchecked, attentionToCome }, size) => (
+      <AttentionPanel home={home} loading={homeLoading} failed={homeFailed} checking={checking} unchecked={unchecked} toCome={attentionToCome} compact={size === "small"} className="h-full" />
     ),
   },
   {
@@ -293,7 +301,8 @@ export const tilesOf = (ctx: WidgetCtx, slug: string) => ctx.appTiles.filter((t)
  * whose counts the person gets (the server checks the form's access and its
  * home roles). A form posts a count only when there's something to count, so
  * with nothing today the widget steps aside, leaving no gap, and comes back
- * when there is.
+ * when there is. While its counts are on the way it holds the room they took
+ * last time, so the page doesn't move when they arrive.
  */
 export function formCountsWidget(form: HomeAppForm): WidgetDef {
   return {
@@ -303,9 +312,9 @@ export function formCountsWidget(form: HomeAppForm): WidgetDef {
     icon: formIcon(form.icon ?? "clipboard"),
     sizes: STAT,
     compact: true,
-    span: (ctx) => Math.max(1, tilesOf(ctx, form.slug).length),
-    isEmpty: (ctx) => tilesOf(ctx, form.slug).length === 0,
-    render: (ctx) => <FormCountsCard form={form} tiles={tilesOf(ctx, form.slug)} loading={ctx.appTilesLoading} />,
+    span: (ctx) => Math.max(1, tilesOf(ctx, form.slug).length || (ctx.appTilesToCome[form.slug] ?? 0)),
+    isEmpty: (ctx) => tilesOf(ctx, form.slug).length === 0 && !ctx.appTilesToCome[form.slug],
+    render: (ctx) => <FormCountsCard form={form} tiles={tilesOf(ctx, form.slug)} toCome={ctx.appTilesToCome[form.slug]} loading={ctx.appTilesLoading} />,
   };
 }
 
@@ -317,9 +326,10 @@ function countLabel(label: string) {
 /**
  * One form's counts in one card: the form named once at the top with a button
  * that opens it (its words from the form: "Report an incident"; else "Open"),
- * then each count beside the next, each opening its own list.
+ * then each count beside the next, each opening its own list. `toCome`: that many
+ * counts are on their way, so it's drawn at the size it will be.
  */
-export function FormCountsCard({ form, tiles, loading }: { form: HomeAppForm; tiles: HomeAppTile[]; loading: boolean }) {
+export function FormCountsCard({ form, tiles, loading, toCome = 0 }: { form: HomeAppForm; tiles: HomeAppTile[]; loading: boolean; toCome?: number }) {
   const Icon = formIcon(form.icon ?? "clipboard");
   const action = tiles.find((t) => t.action)?.action ?? "Open";
   return (
@@ -331,7 +341,17 @@ export function FormCountsCard({ form, tiles, loading }: { form: HomeAppForm; ti
         </span>
         <PanelLink to={`/apps/${form.slug}`}>{action}</PanelLink>
       </div>
-      {tiles.length === 0 ? (
+      {tiles.length === 0 && toCome > 0 ? (
+        <div className="flex min-w-0 flex-1 divide-x divide-hairline pb-1" role="status" aria-label={`Loading ${form.title}`}>
+          {Array.from({ length: toCome }, (_, i) => (
+            <div key={i} className="flex min-w-0 flex-1 flex-col justify-end px-5 pb-3 pt-1.5" aria-hidden>
+              {/* The same lines of text as a count (an invisible character keeps their height), so nothing moves when it's in. */}
+              <span className="flex items-center text-display font-heading font-extrabold leading-tight">&#8203;<span className="bill-skeleton-shimmer h-6 w-9 rounded-input" /></span>
+              <span className="flex items-center text-label leading-snug">&#8203;<span className="bill-skeleton-shimmer h-3 w-28 max-w-full rounded-input" /></span>
+            </div>
+          ))}
+        </div>
+      ) : tiles.length === 0 ? (
         <p className="px-5 pb-4 pt-1.5 text-label text-muted">{loading ? "Loading…" : "Nothing to count right now. This shows when there is."}</p>
       ) : (
         <div className="flex min-w-0 flex-1 divide-x divide-hairline pb-1">

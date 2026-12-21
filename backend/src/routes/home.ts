@@ -378,11 +378,13 @@ homeRouter.get(
 /**
  * Cards from code forms (form.json "home"): their own attention items and stat
  * tiles. A separate request, so a slow form never holds up the rest of the home screen.
+ * With ?partial=1 it doesn't wait for a slow form either: it answers with what's ready,
+ * names the forms still working (`waiting`) and says when to ask again (`again`, in ms).
  */
 homeRouter.get(
   "/apps",
   asyncHandler(async (req, res) => {
-    res.json(await appHomeCards(req.user!));
+    res.json(await appHomeCards(req.user!, { partial: req.query.partial === "1" }));
   })
 );
 

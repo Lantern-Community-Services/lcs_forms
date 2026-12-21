@@ -12,8 +12,10 @@ import { roleAllowed } from "./project.js";
  *
  * A tile's `action` names the button on the form's counts card ("Report an incident").
  *
- * Each answer is kept a minute per person, and a form that's slow or fails is
- * simply left out, so one broken form can't hold up the home screen.
+ * Each person's answers are kept: for a minute they're used as they are, and after that
+ * they're still shown at once while the form is asked again behind them. A form with
+ * nothing kept yet joins when it's ready (`waiting`), and one that fails is left out, so
+ * neither a slow form nor a broken one holds up the home screen.
  */
 
 export interface AppAttentionItem {
@@ -42,9 +44,21 @@ export interface AppTile {
   href: string;
 }
 
-const MAX_FORMS = 12;
-const PER_FORM_MS = 4000;
+/** More than there are; only so a mistake can't start hundreds. */
+const MAX_FORMS = 40;
+/** An answer this recent is used as it is. */
 const TTL_MS = 60_000;
+/** An older one is still shown while the form is asked again, up to this age (a shift). */
+const KEEP_MS = 12 * 3600_000;
+/** With ?partial=1: how long the first answer waits, so quick forms are in it rather than a moment later. */
+const FIRST_ANSWER_MS = 400;
+/** Without it (a copy of the site from before it could ask again): everything at once, less any form slower than this. */
+const WHOLE_ANSWER_MS = 4000;
+/** A form still working after this long isn't waited for any more; its answer is kept for next time. */
+const GIVE_UP_MS = 30_000;
+/** Slower than this is worth a line in the dev log. */
+const SLOW_MS = 3000;
+const MAX_KEPT = 5000;
 
 /** Published builds don't change without a new version, so keep each one parsed. */
 const apps = new Map<string, { version: number; app: LoadedApp }>();
@@ -56,7 +70,15 @@ export interface AppHomeForm {
 }
 
 type Cards = { form: AppHomeForm; attention: AppAttentionItem[]; tiles: AppTile[] };
-const answers = new Map<string, { at: number; value: Cards }>();
+
+/** What's kept of one form's cards for one person. */
+interface Kept {
+  /** The latest answer; a null value is a failure, not asked again for a minute either. */
+  answer?: { at: number; value: Cards | null };
+  /** Being asked now. Never twice at once, however many tabs are open. */
+  run?: { since: number; done: Promise<void> };
+}
+const kept = new Map<string, Kept>();
 
 const text = (v: unknown, max: number) => (typeof v === "string" || typeof v === "number" ? String(v).replace(/\s+/g, " ").trim().slice(0, max) : "");
 
@@ -101,57 +123,148 @@ function shape(app: LoadedApp, value: unknown): Cards {
   return { form: { slug, title: formTitle, icon }, attention, tiles };
 }
 
-async function cardsFor(formId: string, version: number, user: CurrentUser) {
-  const key = `${user.userId}:${formId}:${version}`;
-  const hit = answers.get(key);
-  if (hit && Date.now() - hit.at < TTL_MS) return hit.value;
+/**
+ * Whose answer it is: the person, and everything about them that decides what a form tells them.
+ * Someone moved to another site or role (or seen through View as) starts afresh rather than being
+ * shown, even for a moment, what they could see before.
+ */
+const personKey = (u: CurrentUser) =>
+  JSON.stringify([u.userId, u.name, u.email, u.roleKey, u.title, [...u.permissions].sort(), u.siteIds && [...u.siteIds].sort(), [...u.groupIds].sort(), u.viewAs ? [u.viewAs.userId, u.viewAs.act] : null]);
 
-  let cached = apps.get(formId);
-  if (!cached || cached.version !== version) {
-    const form = await prisma.builtForm.findUnique({ where: { id: formId } });
-    if (!form) return null;
-    cached = { version, app: await loadApp(form, false) };
-    apps.set(formId, cached);
+const loading = new Map<string, Promise<LoadedApp | null>>();
+
+/** The published form, parsed once per version (and read once, when several people ask together). */
+async function publishedApp(formId: string, version: number): Promise<LoadedApp | null> {
+  const hit = apps.get(formId);
+  if (hit?.version === version) return hit.app;
+  const key = `${formId}:${version}`;
+  let load = loading.get(key);
+  if (!load) {
+    load = (async () => {
+      const form = await prisma.builtForm.findUnique({ where: { id: formId } });
+      if (!form) return null;
+      const app = await loadApp(form, false);
+      apps.set(formId, { version, app });
+      return app;
+    })().finally(() => loading.delete(key));
+    loading.set(key, load);
   }
-  const app = cached.app;
-  const home = app.manifest.home;
-  if (!home) return null;
+  return load;
+}
+
+/** Ask the form for its cards and keep the answer. */
+async function ask(app: LoadedApp, user: CurrentUser, action: string): Promise<Cards | null> {
+  try {
+    const r = await runAction(app, user, action, { home: true }, { forCards: true });
+    if (r.ranMs && r.ranMs > SLOW_MS) console.warn(`[apps] ${app.form.slug}'s dashboard cards took ${(r.ranMs / 1000).toFixed(1)} s`);
+    if (r.ok) return shape(app, r.value);
+    console.warn(`[apps] ${app.form.slug} home action failed: ${r.error}`);
+  } catch (err) {
+    console.warn(`[apps] ${app.form.slug} home action failed:`, err);
+  }
+  return null;
+}
+
+/**
+ * One form's cards for this person: what's kept, being asked again when it's older than a minute.
+ * Null when they don't get this form's cards. That's checked every time, before anything kept is used.
+ */
+async function lookUp(formId: string, version: number, user: CurrentUser): Promise<{ form: AppHomeForm; kept: Kept } | null> {
+  const app = await publishedApp(formId, version);
+  const home = app?.manifest.home;
+  if (!app || !home) return null;
   const isDev = user.permissions.includes("apps.develop" as never) || user.permissions.includes("forms.manage" as never);
   if (!access(app, user).canOpen || !roleAllowed(home.roles, user.roleKey, isDev)) return null;
 
-  const r = await Promise.race([
-    runAction(app, user, home.action, { home: true }),
-    new Promise<null>((resolve) => setTimeout(() => resolve(null), PER_FORM_MS)),
-  ]);
-  if (!r || !r.ok) {
-    if (r && !r.ok) console.warn(`[apps] ${app.form.slug} home action failed: ${r.error}`);
-    return null;
+  const key = `${formId}:${version}:${personKey(user)}`;
+  const mine = kept.get(key) ?? {};
+  // Put back last, so the ones dropped below are the ones longest unused.
+  kept.delete(key);
+  kept.set(key, mine);
+  if (kept.size > MAX_KEPT) kept.delete(kept.keys().next().value!);
+
+  const age = mine.answer ? Date.now() - mine.answer.at : Infinity;
+  if (age > KEEP_MS) mine.answer = undefined;
+  if (age >= TTL_MS && !mine.run) {
+    const run = { since: Date.now(), done: Promise.resolve() };
+    run.done = ask(app, user, home.action).then((value) => {
+      mine.answer = { at: Date.now(), value };
+      mine.run = undefined;
+    });
+    mine.run = run;
   }
-  const value = shape(app, r.value);
-  answers.set(key, { at: Date.now(), value });
-  if (answers.size > 5000) answers.clear();
-  return value;
+  return { form: { slug: app.form.slug, title: app.manifest.title, icon: app.manifest.icon ?? null }, kept: mine };
+}
+
+const within = (ms: number, work: Promise<unknown>) => {
+  let timer: NodeJS.Timeout;
+  return Promise.race([work, new Promise((resolve) => (timer = setTimeout(resolve, ms)))]).finally(() => clearTimeout(timer));
+};
+
+export interface AppHomeCards {
+  /** Every form whose cards this person gets, those still working included. */
+  forms: AppHomeForm[];
+  attention: AppAttentionItem[];
+  tiles: AppTile[];
+  /** Forms (slugs) with nothing to show yet: their cards are on the way. */
+  waiting: string[];
+  /** Ask again in this many ms, for those and for anything being refreshed. Null: this is all of it, up to date. */
+  again: number | null;
 }
 
 /**
  * Every code form's home cards for this person, and the forms they came from:
  * every form whose home action ran for them, even with nothing to count today
  * (a form's counts come and go), so the dashboard can offer its counts widget.
+ *
+ * `partial`: answer at once with what's kept, and soon with what isn't, leaving the rest
+ * for when it's asked again. Otherwise one answer with everything up to date in it.
  */
-export async function appHomeCards(user: CurrentUser) {
+export async function appHomeCards(user: CurrentUser, { partial = false } = {}): Promise<AppHomeCards> {
   const forms = await prisma.builtForm.findMany({
     where: { kind: "code", status: { in: ["published", "closed"] }, liveVersion: { gt: 0 }, homeAction: true },
     select: { id: true, liveVersion: true },
     orderBy: { title: "asc" },
     take: MAX_FORMS,
   });
-  const results = await Promise.all(forms.map((f) => cardsFor(f.id, f.liveVersion, user).catch((err) => {
-    console.warn(`[apps] home cards for ${f.id} failed:`, err);
-    return null;
-  })));
-  return {
-    forms: results.flatMap((r) => (r ? [r.form] : [])),
-    attention: results.flatMap((r) => r?.attention ?? []),
-    tiles: results.flatMap((r) => r?.tiles ?? []),
-  };
+  const upToDate = (k: Kept) => Boolean(k.answer && Date.now() - k.answer.at < TTL_MS);
+  // Each one's place is filled in as it's found (undefined until then).
+  const found: (Awaited<ReturnType<typeof lookUp>> | undefined)[] = forms.map(() => undefined);
+  await within(
+    partial ? FIRST_ANSWER_MS : WHOLE_ANSWER_MS,
+    Promise.all(
+      forms.map(async (f, i) => {
+        found[i] = await lookUp(f.id, f.liveVersion, user).catch((err) => {
+          console.warn(`[apps] home cards for ${f.id} failed:`, err);
+          return null;
+        });
+        const k = found[i]?.kept;
+        if (k && !(partial ? k.answer : upToDate(k))) await k.run?.done;
+      })
+    )
+  );
+
+  const out: AppHomeCards = { forms: [], attention: [], tiles: [], waiting: [], again: null };
+  // Often at first, then less: most forms answer within a second or two.
+  const askAgain = (since: number) => (out.again = Math.min(out.again ?? Infinity, Date.now() - since < 5000 ? 700 : 2000));
+  for (const f of found) {
+    if (f === null) continue;
+    if (f === undefined) {
+      // Not even read yet (the first dashboard after a restart).
+      if (partial) askAgain(Date.now());
+      continue;
+    }
+    const { answer, run } = f.kept;
+    const working = partial && run && Date.now() - run.since < GIVE_UP_MS ? run : null;
+    if (working) askAgain(working.since);
+    if (answer?.value && (partial || upToDate(f.kept))) {
+      out.forms.push(answer.value.form);
+      out.attention.push(...answer.value.attention);
+      out.tiles.push(...answer.value.tiles);
+    } else if (working && !answer) {
+      out.forms.push(f.form);
+      out.waiting.push(f.form.slug);
+    }
+  }
+  return out;
 }

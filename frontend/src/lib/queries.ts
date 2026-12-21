@@ -249,14 +249,20 @@ export function useHome() {
   });
 }
 
-/** Code forms' own cards on the Forms home; separate so a slow form can't hold up the rest. */
+/**
+ * Code forms' own cards on the Forms home; separate so a slow form can't hold up the rest.
+ * The server answers with what it has (?partial=1) and says when to ask again for the others.
+ * Screens use lib/homeCards, which also holds room for what's still coming.
+ */
 export function useHomeApps() {
   const sample = useTourSample();
   return useQuery({
     queryKey: sample ? sampleKey("home", "apps") : ["home", "apps"],
-    queryFn: () => (sample ? Promise.resolve<HomeAppCards>({ forms: [], tiles: [], attention: [] }) : api.get<HomeAppCards>("/home/apps")),
+    queryFn: () => (sample ? Promise.resolve<HomeAppCards>({ forms: [], tiles: [], attention: [] }) : api.get<HomeAppCards>("/home/apps?partial=1")),
     staleTime: 60_000,
     retry: false,
+    // After a failure (the server restarting, say) it asks again by itself, slowly.
+    refetchInterval: (q) => (sample ? false : q.state.status === "error" ? 15_000 : (q.state.data?.again ?? false)),
   });
 }
 
