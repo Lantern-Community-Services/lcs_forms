@@ -7,6 +7,7 @@ import { Page, DesktopBackLink } from "@/components/shell/AppShell";
 import { Card } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Input, Textarea } from "@/components/ui/input";
+import { Select } from "@/components/ui/select";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Field } from "@/components/ui/label";
 import { ToneBadge } from "@/components/ui/badge";
@@ -542,10 +543,14 @@ function SignDialog({ slug, id, signOff, onClose, onSigned }: { slug: string; id
                 return (
                   <Field key={f.id} label={`${f.label || f.id}${f.required ? "" : " (optional)"}`} hint={errors[f.id] ?? f.description}>
                     {choices.length ? (
-                      <select aria-label={f.label} value={answers[f.id] ?? ""} onChange={(e) => set(e.target.value)} className="h-11 w-full rounded-input border border-strongline bg-surface px-3 text-body md:h-9">
-                        <option value="">Choose…</option>
-                        {choices.map((c) => <option key={c.value} value={c.value}>{c.label}</option>)}
-                      </select>
+                      <Select
+                        aria-label={f.label}
+                        value={answers[f.id] ?? ""}
+                        onChange={(e) => set(e.target.value)}
+                        placeholder="Choose…"
+                        options={choices.map((c) => ({ value: c.value, label: c.label }))}
+                        className="min-h-11 md:min-h-9"
+                      />
                     ) : f.type === "textarea" ? (
                       <Textarea aria-label={f.label} value={answers[f.id] ?? ""} onChange={(e) => set(e.target.value)} className="min-h-[64px]" />
                     ) : (

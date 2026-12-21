@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { ExternalLink, Laptop, RefreshCw, RotateCw, Smartphone, Tablet } from "lucide-react";
 import { cn } from "@/lib/utils";
+import { Select } from "@/components/ui/select";
 import { previewFrameName, type DeviceKind } from "@/lib/device";
 
 /**
@@ -118,9 +119,14 @@ export function DevicePreview({
           ))}
         </div>
         {kinds.map((k) => (
-          <select key={k} value={s[k]} onChange={(e) => update({ [k]: e.target.value } as Partial<Saved>)} aria-label={`${k} model`} className="h-7 rounded-input border border-hairline bg-surface px-1.5 text-caption text-ink">
-            {Object.keys(MODELS[k]).map((name) => <option key={name}>{name}</option>)}
-          </select>
+          <Select
+            key={k}
+            value={s[k]}
+            onChange={(e) => update({ [k]: e.target.value } as Partial<Saved>)}
+            aria-label={`${k} model`}
+            options={Object.keys(MODELS[k]).map((name) => ({ value: name, label: name }))}
+            className="w-auto min-h-7 border-hairline py-0.5 pl-2 pr-7 text-caption touch:min-h-7"
+          />
         ))}
         {s.mode !== "desktop" && (
           <button type="button" onClick={() => update({ landscape: !s.landscape })} className="inline-flex h-7 items-center gap-1 rounded-input border border-hairline px-2 text-caption font-semibold text-ink hover:border-strongline" title="Rotate">
