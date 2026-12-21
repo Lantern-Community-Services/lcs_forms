@@ -1,6 +1,6 @@
 import { useSearchParams } from "react-router-dom";
-import { CalendarDays } from "lucide-react";
 import { cn } from "@/lib/utils";
+import { Input } from "@/components/ui/input";
 
 /**
  * The date range an entries list or report is looking at (code forms get it as
@@ -109,24 +109,22 @@ export function DateRangeBar({ from, to, preset, onChange, className }: {
         ))}
       </div>
       <div className="flex items-center gap-2">
-        {/* A computer's date boxes draw their own calendar icon; a phone's and iPad's don't. */}
-        <CalendarDays className="hidden h-4 w-4 shrink-0 text-muted touch:block" aria-hidden />
-        <input
+        <Input
           type="date"
           aria-label="From"
           value={from}
           max={today}
           onChange={(e) => e.target.value && onChange({ from: e.target.value, to: e.target.value > to ? e.target.value : to })}
-          className="min-h-[40px] min-w-0 flex-1 rounded-input border border-fieldline bg-surface px-2 text-body text-ink md:min-h-9 md:max-w-[160px] touch:min-h-11"
+          className="min-h-[40px] min-w-0 flex-1 md:min-h-9 md:max-w-[160px] touch:min-h-11"
         />
         <span className="text-label text-muted">to</span>
-        <input
+        <Input
           type="date"
           aria-label="To"
           value={to}
           max={today}
           onChange={(e) => e.target.value && onChange({ from: e.target.value < from ? e.target.value : from, to: e.target.value })}
-          className="min-h-[40px] min-w-0 flex-1 rounded-input border border-fieldline bg-surface px-2 text-body text-ink md:min-h-9 md:max-w-[160px] touch:min-h-11"
+          className="min-h-[40px] min-w-0 flex-1 md:min-h-9 md:max-w-[160px] touch:min-h-11"
         />
       </div>
     </div>

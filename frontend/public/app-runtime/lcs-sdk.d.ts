@@ -851,6 +851,12 @@ declare module "@lcs/ui" {
 
   export const Button: React.ForwardRefExoticComponent<React.ButtonHTMLAttributes<HTMLButtonElement> & { variant?: "primary" | "secondary" | "ghost" | "danger" | "outlineDanger" | "success"; size?: "sm" | "md" | "lg" | "icon" } & React.RefAttributes<HTMLButtonElement>>;
   export function Card(props: Props<HTMLDivElement>): React.JSX.Element;
+  /**
+   * A text box. type="date", "time" and "datetime-local" draw the site's own box and open its calendar or
+   * list of times (a popover; a sheet on a phone) instead of the browser's, and take typing (MM/DD/YYYY,
+   * 9:30am); value and onChange(e) are the browser's ("YYYY-MM-DD", "HH:MM"). DatePicker and TimePicker
+   * below add shortcuts (Today, Now, an end time's length) and are still the better pick in a new form.
+   */
   export const Input: React.ForwardRefExoticComponent<React.InputHTMLAttributes<HTMLInputElement> & React.RefAttributes<HTMLInputElement>>;
   export function Textarea(props: React.TextareaHTMLAttributes<HTMLTextAreaElement>): React.JSX.Element;
   export function SearchInput(props: React.InputHTMLAttributes<HTMLInputElement> & { wrapperClassName?: string }): React.JSX.Element;

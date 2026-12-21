@@ -15,6 +15,7 @@ import * as Menu from "@radix-ui/react-dropdown-menu";
 import { Check, ChevronDown } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { Sheet, SheetBody, SheetContent, SheetHeader } from "./sheet";
+import { later, nameOf, splitBoxClasses } from "./field-parts";
 
 export interface SelectOption {
   value: string;
@@ -25,24 +26,6 @@ export interface SelectOption {
 interface SelectProps extends SelectHTMLAttributes<HTMLSelectElement> {
   options?: SelectOption[];
   placeholder?: string;
-}
-
-/**
- * Sizing meant for the box (`w-40`, `max-w-[460px]`, `flex-1`, `shrink-0`) goes on the wrapper the
- * chevron is pinned to. On the box itself it narrowed the box but not the wrapper, and the chevron
- * was left behind at the wrapper's far edge, outside the box. `w-auto` (as wide as its choices)
- * becomes `w-fit` on the wrapper.
- */
-const BOX_CLASS = /^(?:[\w-]+:)*!?(?:w|min-w|max-w|flex|basis|grow|shrink|self|col-span|order)(?:-|$)/;
-function splitBoxClasses(className?: string): [string, string] {
-  const box: string[] = [];
-  const rest: string[] = [];
-  for (const t of (className ?? "").split(/\s+/)) {
-    if (!t) continue;
-    if (BOX_CLASS.test(t)) box.push(t.replace(/(^|:)(!?)w-auto$/, "$1$2w-fit"));
-    else rest.push(t);
-  }
-  return [box.join(" "), rest.join(" ")];
 }
 
 // ── The choices, read from `placeholder`, `options` and <option>/<optgroup> children ──────────
@@ -100,25 +83,11 @@ function readChoices(placeholder: string | undefined, options: SelectOption[] | 
   return groups.filter((g) => g.choices.length > 0);
 }
 
-/** A choice made outside React's own handlers, so its change event is a fresh one. */
-const later = (fn: () => void) => (typeof queueMicrotask === "function" ? queueMicrotask(fn) : setTimeout(fn, 0));
-
 const setNativeValue = (el: HTMLSelectElement, v: string) => {
   const set = Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype, "value")?.set;
   if (set) set.call(el, v);
   else el.value = v;
 };
-
-/** The box's name in words, for the phone sheet's title. */
-function nameOf(btn: HTMLButtonElement | null, ariaLabel?: string, labelledBy?: string): string {
-  if (ariaLabel) return ariaLabel;
-  if (labelledBy && typeof document !== "undefined") {
-    const t = labelledBy.split(/\s+/).map((id) => document.getElementById(id)?.textContent ?? "").join(" ").trim();
-    if (t) return t;
-  }
-  const label = btn?.labels?.[0]?.textContent?.replace(/\s*\*\s*$/, "").trim();
-  return label || "Choose one";
-}
 
 /**
  * The site's dropdown: a box that looks like the other fields and opens a styled list of the
