@@ -857,6 +857,10 @@ declare module "@lcs/ui" {
    * 9:30am); value and onChange(e) are the browser's ("YYYY-MM-DD", "HH:MM"). DatePicker and TimePicker
    * below add shortcuts (Today, Now, an end time's length) and are still the better pick in a new form.
    * type="search" shows no clear button (the browser's is hidden site-wide): a search box is SearchInput.
+   * type="number" gets the site's up/down arrows on a computer (click or hold; arrow keys step too) and the
+   * number keypad on a phone or iPad when min is 0 or more; value and onChange are the browser's (a string).
+   * list="id" with a <datalist id="id"> on the page shows the site's list of suggestions under the box in place
+   * of the browser's: keep the datalist as it is; anything can still be typed.
    */
   export const Input: React.ForwardRefExoticComponent<React.InputHTMLAttributes<HTMLInputElement> & React.RefAttributes<HTMLInputElement>>;
   export function Textarea(props: React.TextareaHTMLAttributes<HTMLTextAreaElement>): React.JSX.Element;

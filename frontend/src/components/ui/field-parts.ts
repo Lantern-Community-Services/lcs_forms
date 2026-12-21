@@ -1,7 +1,15 @@
 /**
  * Pieces shared by the fields that pin icons or buttons over their box: the dropdown (select.tsx),
- * the date and time boxes (date-field.tsx) and the search box (input.tsx).
+ * the date and time boxes (date-field.tsx), the search box (input.tsx), the number box
+ * (number-field.tsx) and the text box with suggestions (suggest-field.tsx).
  */
+
+/** A text box's own look (Input's). */
+export const FIELD_CLASS = [
+  "w-full min-h-9 rounded-input border border-fieldline bg-surface px-3 py-1.5 text-body text-ink placeholder:text-muted touch:min-h-11",
+  "focus-visible:outline focus-visible:outline-2 focus-visible:outline-navy focus-visible:border-navy",
+  "disabled:opacity-60 disabled:bg-subtle",
+];
 
 /**
  * Sizing meant for the box (`w-40`, `max-w-[460px]`, `flex-1`, `shrink-0`) and its margins (`mt-3`)

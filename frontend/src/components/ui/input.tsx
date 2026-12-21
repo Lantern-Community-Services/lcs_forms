@@ -2,24 +2,27 @@ import { forwardRef, useRef, useState, type InputHTMLAttributes, type TextareaHT
 import { Search, X } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { DateField, DateTimeField, TimeField } from "./date-field";
-import { later, splitBoxClasses } from "./field-parts";
+import { FIELD_CLASS as FIELD, later, splitBoxClasses } from "./field-parts";
+import { NumberField } from "./number-field";
+import { SuggestField } from "./suggest-field";
 
-const FIELD = [
-  "w-full min-h-9 rounded-input border border-fieldline bg-surface px-3 py-1.5 text-body text-ink placeholder:text-muted touch:min-h-11",
-  "focus-visible:outline focus-visible:outline-2 focus-visible:outline-navy focus-visible:border-navy",
-  "disabled:opacity-60 disabled:bg-subtle",
-];
+// Text-like boxes a <datalist> can suggest for.
+const SUGGESTS = new Set([undefined, "text", "search", "email", "tel", "url"]);
 
 /**
- * A text box. `type="date"`, `"time"` and `"datetime-local"` get the site's own calendar and list of
- * times (date-field.tsx) instead of the browser's, with the same value and onChange. `type="search"`
+ * A text box. The browser's own pop-ups are swapped for the site's, with the same value and
+ * onChange: `type="date"`, `"time"` and `"datetime-local"` get its calendar and list of times
+ * (date-field.tsx); `type="number"` its up/down arrows and keypad (number-field.tsx); and a box with
+ * `list` (a <datalist> on the page) its list of suggestions (suggest-field.tsx). `type="search"`
  * shows no clear button (index.css hides the browser's); a search box is SearchInput below. Hot
- * Foods' resident search is an `Input type="search"` that draws its own ×, so this one adds none.
+ * Foods' resident search used to be an `Input type="search"` that drew its own ×, so this adds none.
  */
 export const Input = forwardRef<HTMLInputElement, InputHTMLAttributes<HTMLInputElement>>(({ className, ...props }, ref) => {
   if (props.type === "date") return <DateField ref={ref} className={className} {...props} />;
   if (props.type === "time") return <TimeField ref={ref} className={className} {...props} />;
   if (props.type === "datetime-local") return <DateTimeField ref={ref} className={className} {...props} />;
+  if (props.type === "number") return <NumberField ref={ref} className={className} {...props} />;
+  if (props.list && SUGGESTS.has(props.type)) return <SuggestField ref={ref} className={className} {...props} />;
   return <input ref={ref} data-ui="field" className={cn(FIELD, className)} {...props} />;
 });
 Input.displayName = "Input";
