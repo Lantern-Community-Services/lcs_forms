@@ -854,7 +854,14 @@ declare module "@lcs/ui" {
   export const Input: React.ForwardRefExoticComponent<React.InputHTMLAttributes<HTMLInputElement> & React.RefAttributes<HTMLInputElement>>;
   export function Textarea(props: React.TextareaHTMLAttributes<HTMLTextAreaElement>): React.JSX.Element;
   export function SearchInput(props: React.InputHTMLAttributes<HTMLInputElement> & { wrapperClassName?: string }): React.JSX.Element;
-  export function Select(props: React.SelectHTMLAttributes<HTMLSelectElement> & { options?: { value: string; label: string }[]; placeholder?: string }): React.JSX.Element;
+  /**
+   * The site's dropdown: a box like the other fields that opens a styled list (a popover, or a sheet on a phone)
+   * instead of the browser's own. Takes a native select's props (value, onChange(e) with e.target.value, disabled,
+   * id for a <label htmlFor>, <option>/<optgroup> children) plus options and placeholder. Use it for every dropdown,
+   * never a raw <select>. Size it with className on the Select itself (it's a button over a hidden native select,
+   * so a [&_select] rule from outside doesn't reach what's shown).
+   */
+  export function Select(props: React.SelectHTMLAttributes<HTMLSelectElement> & { options?: { value: string; label: string; disabled?: boolean }[]; placeholder?: string }): React.JSX.Element;
   export function Field(props: { label?: React.ReactNode; hint?: string; className?: string; children: React.ReactNode }): React.JSX.Element;
   export function Label(props: React.LabelHTMLAttributes<HTMLLabelElement>): React.JSX.Element;
   export function Checkbox(props: { checked?: boolean; onCheckedChange?: (v: boolean) => void; disabled?: boolean; className?: string }): React.JSX.Element;
