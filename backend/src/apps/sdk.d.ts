@@ -855,9 +855,16 @@ declare module "@lcs/ui" {
    * list of times (a popover; a sheet on a phone) instead of the browser's, and take typing (MM/DD/YYYY,
    * 9:30am); value and onChange(e) are the browser's ("YYYY-MM-DD", "HH:MM"). DatePicker and TimePicker
    * below add shortcuts (Today, Now, an end time's length) and are still the better pick in a new form.
+   * type="search" shows no clear button (the browser's is hidden site-wide): a search box is SearchInput.
    */
   export const Input: React.ForwardRefExoticComponent<React.InputHTMLAttributes<HTMLInputElement> & React.RefAttributes<HTMLInputElement>>;
   export function Textarea(props: React.TextareaHTMLAttributes<HTMLTextAreaElement>): React.JSX.Element;
+  /**
+   * A list's search box: magnifier, the site's clear button (an × once there's text; Escape clears too), and
+   * the phone keyboard's Search key. Clearing calls your onChange with e.target.value "", so a controlled box
+   * needs nothing extra; don't draw your own × (the browser's is hidden site-wide). Place it with
+   * wrapperClassName; widths and margins in className go there too.
+   */
   export function SearchInput(props: React.InputHTMLAttributes<HTMLInputElement> & { wrapperClassName?: string }): React.JSX.Element;
   /**
    * The site's dropdown: a box like the other fields that opens a styled list (a popover, or a sheet on a phone)

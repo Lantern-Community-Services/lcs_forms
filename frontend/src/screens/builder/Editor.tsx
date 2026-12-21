@@ -4,7 +4,7 @@ import { Link, useParams } from "react-router-dom";
 import { useQueryClient } from "@tanstack/react-query";
 import {
   AlertTriangle, ArrowDown, ArrowUp, ChevronLeft, Copy, Download, ExternalLink, Eye, GripVertical, History, Loader2, Monitor,
-  Plus, QrCode, Redo2, RotateCcw, Rocket, Save, Search, Settings2, Smartphone, Tablet, Trash2, Undo2, Wrench, Braces, EyeOff, GitBranch, Lock, GraduationCap, Bell,
+  Plus, QrCode, Redo2, RotateCcw, Rocket, Save, Search, Settings2, Smartphone, Tablet, Trash2, Undo2, Wrench, Braces, EyeOff, GitBranch, Lock, GraduationCap, Bell, X,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -637,6 +637,21 @@ function Palette({ compact, onAdd, dragSource }: {
             aria-label="Search fields"
             className="min-w-0 flex-1 bg-transparent text-label text-ink placeholder:text-muted focus:outline-none"
           />
+          {query && (
+            // The site's clear button, as on every search box (the browser's own is hidden in index.css).
+            <button
+              type="button"
+              tabIndex={-1}
+              aria-label="Clear search"
+              onMouseDown={(e) => e.preventDefault()}
+              onClick={() => setQuery("")}
+              className="group -mr-1 flex h-6 w-6 flex-none items-center justify-center"
+            >
+              <span className="flex h-4 w-4 items-center justify-center rounded-full bg-muted/15 text-muted transition-colors group-hover:bg-muted/30 group-hover:text-ink">
+                <X className="h-3 w-3" strokeWidth={2.5} aria-hidden />
+              </span>
+            </button>
+          )}
         </label>
       </div>
       <div className="min-h-0 flex-1 overflow-y-auto px-3 pb-3 scroll-thin">

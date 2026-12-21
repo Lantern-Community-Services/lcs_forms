@@ -1,11 +1,11 @@
 import { useMemo, useState } from "react";
 import { useInfiniteQuery, useQuery } from "@tanstack/react-query";
-import { ChevronDown, ChevronRight, RefreshCw, Search, TriangleAlert } from "lucide-react";
+import { ChevronDown, ChevronRight, RefreshCw, TriangleAlert } from "lucide-react";
 import { Page, PageHeader } from "@/components/shell/AppShell";
 import { Card } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Chip } from "@/components/ui/chip";
-import { Input } from "@/components/ui/input";
+import { SearchInput } from "@/components/ui/input";
 import { ToneBadge } from "@/components/ui/badge";
 import { EmptyState, LoadMore, LoadingState } from "@/components/ui/misc";
 import { StatTile, ticks, useWidth } from "@/components/charts/Charts";
@@ -631,14 +631,23 @@ function EventLog({ range, counts }: { range: RangeKey; counts: Record<string, n
             ))}
           </div>
           <form
-            className="relative md:w-[260px]"
+            className="md:w-[260px]"
             onSubmit={(e) => {
               e.preventDefault();
               setQ(search.trim());
             }}
           >
-            <Search className="pointer-events-none absolute left-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-muted" />
-            <Input value={search} onChange={(e) => setSearch(e.target.value)} onBlur={() => setQ(search.trim())} placeholder="Search text, route, reference, email" className="pl-8" />
+            <SearchInput
+              value={search}
+              onChange={(e) => {
+                setSearch(e.target.value);
+                // Clearing the box shows everything again straight away.
+                if (!e.target.value) setQ("");
+              }}
+              onBlur={() => setQ(search.trim())}
+              placeholder="Search text, route, reference, email"
+              aria-label="Search events"
+            />
           </form>
         </div>
       </div>
