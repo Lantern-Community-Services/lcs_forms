@@ -429,17 +429,19 @@ function Calendar({ value, chosen, min, max, big, focusTick, onPick }: { value: 
     setActive(value);
   }, [value]);
 
-  const focusActive = () =>
-    requestAnimationFrame(() => grid.current?.querySelector<HTMLElement>("[data-active]")?.focus({ preventScroll: true }));
+  // Effects run once React has drawn the grid, so focus moves straight away: waiting a frame let a key
+  // typed right after land in the box instead.
+  const focusActive = () => grid.current?.querySelector<HTMLElement>("[data-active]")?.focus({ preventScroll: true });
   useEffect(() => {
     if (!focusTick) return;
     setView("day");
     focusActive();
   }, [focusTick]);
-  useEffect(() => {
+  // Right after the new month is drawn (not a frame later), so a key typed straight after lands here.
+  useLayoutEffect(() => {
     if (!keyed.current) return;
     keyed.current = false;
-    focusActive();
+    grid.current?.querySelector<HTMLElement>("[data-active]")?.focus({ preventScroll: true });
   }, [active]);
   // Changing grid (days, months, years) unmounts the button that did it: focus the new grid's place.
   const months = useRef<HTMLDivElement>(null);
@@ -448,7 +450,7 @@ function Calendar({ value, chosen, min, max, big, focusTick, onPick }: { value: 
     if (shownView.current === view) return;
     shownView.current = view;
     if (view === "day") focusActive();
-    if (view === "month") requestAnimationFrame(() => months.current?.querySelector<HTMLElement>("[data-here]")?.focus({ preventScroll: true }));
+    if (view === "month") months.current?.querySelector<HTMLElement>("[data-here]")?.focus({ preventScroll: true });
   }, [view]);
 
   const allowed = (d: string) => (!min || d >= min) && (!max || d <= max);
@@ -768,16 +770,154 @@ function TimeBox({ value, onValue, min, max, step, disabled, readOnly, className
         </div>
       </Popover.Anchor>
       {o.open && (
-        <Panel o={o} wrap={wrap} field={field} id={panelId} width="w-[13rem]">
-          <TimeList value={typed ?? time} chosen={time} min={asTime(min)} max={asTime(max)} every={every} big={o.sheet} focusTick={o.focusTick} onPick={pick} />
+        <Panel o={o} wrap={wrap} field={field} id={panelId} width="w-[16rem]">
+          <TimePanel value={typed ?? time} chosen={time} min={asTime(min)} max={asTime(max)} every={every} big={o.sheet} focusTick={o.focusTick} onPick={pick} />
         </Panel>
       )}
     </Popover.Root>
   );
 }
 
+interface TimeProps {
+  /** The time to show: typed, or the one chosen. */
+  value: string;
+  chosen: string;
+  min: string;
+  max: string;
+  big: boolean;
+  focusTick: number;
+  onPick: (t: string) => void;
+}
+
+/**
+ * Two ways to a time: the quick list every 15 minutes, one tap for the usual ones, and "Set an exact
+ * time", hour / minute / AM-PM columns for any minute without a keyboard (an iPad or phone box takes
+ * no typing). It opens on the columns when the time chosen isn't on the list.
+ */
+function TimePanel({ every, ...p }: TimeProps & { every: number }) {
+  const [exact, setExact] = useState(() => Boolean(p.chosen) && toMin(p.chosen) % every !== 0);
+  // After a switch, focus goes to the new view (the button that did it is gone).
+  const [switched, setSwitched] = useState(false);
+  const go = (to: boolean) => {
+    setSwitched(true);
+    setExact(to);
+  };
+  if (exact) return <ExactTime {...p} autoFocus={switched} onBack={() => go(false)} />;
+  return (
+    <div>
+      <TimeList {...p} every={every} autoFocus={switched} />
+      <div className="mt-2 border-t border-hairline pt-2">
+        <button type="button" onClick={() => go(true)} className={cn(quickClass, "flex w-full items-center justify-center gap-1.5")}>
+          <Clock className="h-4 w-4 text-muted" aria-hidden />
+          Set an exact time
+        </button>
+      </div>
+    </div>
+  );
+}
+
+const HOURS = [12, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11];
+const MINUTES = Array.from({ length: 60 }, (_, i) => i);
+const nowTime = () => {
+  const d = new Date();
+  return fromMin(d.getHours() * 60 + d.getMinutes());
+};
+
+/** Hour, minute and AM/PM columns, then "Set 9:37 AM". Starts on the time chosen, or now. */
+function ExactTime({ value, chosen, min, max, big, focusTick, autoFocus, onPick, onBack }: TimeProps & { autoFocus: boolean; onBack: () => void }) {
+  const start = value || chosen || nowTime();
+  const read = (t: string) => ({ h: Number(t.slice(0, 2)) % 12 || 12, m: Number(t.slice(3, 5)), pm: Number(t.slice(0, 2)) >= 12 });
+  const [d, setD] = useState(() => read(start));
+  // Follow a time typed into the box on a computer.
+  const seen = useRef(start);
+  useEffect(() => {
+    if (start === seen.current) return;
+    seen.current = start;
+    setD(read(start));
+  }, [start]);
+  const draft = fromMin(((d.h % 12) + (d.pm ? 12 : 0)) * 60 + d.m);
+  const ok = (!min || draft >= min) && (!max || draft <= max);
+
+  const cols = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (!autoFocus && !focusTick) return;
+    cols.current?.querySelector<HTMLElement>("[data-on]")?.focus({ preventScroll: true });
+  }, [focusTick]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  return (
+    <div>
+      <div ref={cols} className="flex gap-1">
+        <Column label="Hour" items={HOURS} chosen={d.h} show={String} onPick={(h) => setD({ ...d, h })} big={big} />
+        <Column label="Minute" items={MINUTES} chosen={d.m} show={pad} onPick={(m) => setD({ ...d, m })} big={big} />
+        <Column label="AM / PM" items={[false, true]} chosen={d.pm} show={(pm) => (pm ? "PM" : "AM")} onPick={(pm) => setD({ ...d, pm })} big={big} />
+      </div>
+      {!ok && <p className="mt-2 text-caption text-status-redText">That time isn't allowed here.</p>}
+      <div className="mt-2.5 flex items-center gap-1.5 border-t border-hairline pt-2.5">
+        <button type="button" onClick={onBack} className={cn(quickClass, "font-semibold text-muted")}>
+          Quick times
+        </button>
+        <button
+          type="button"
+          disabled={!ok}
+          onClick={() => onPick(draft)}
+          className="ml-auto min-h-[34px] rounded-pill bg-navy px-3.5 text-label font-bold text-navy-fg hover:bg-navy-600 disabled:opacity-50 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-navy touch:min-h-11"
+        >
+          Set {timeText(draft)}
+        </button>
+      </div>
+    </div>
+  );
+}
+
+/** One scrolling column of choices, opened centred on the one chosen. Arrow keys move and choose. */
+function Column<T extends number | boolean>({ label, items, chosen, show, onPick, big }: { label: string; items: T[]; chosen: T; show: (x: T) => string; onPick: (x: T) => void; big: boolean }) {
+  const box = useRef<HTMLDivElement>(null);
+  useLayoutEffect(() => {
+    const el = box.current?.querySelector<HTMLElement>("[data-on]");
+    if (el && box.current) box.current.scrollTop = el.offsetTop - box.current.clientHeight / 2 + el.offsetHeight / 2;
+  }, []);
+  const move = (e: ReactKeyboardEvent, i: number) => {
+    const j = { ArrowDown: i + 1, ArrowUp: i - 1, PageDown: i + 5, PageUp: i - 5, Home: 0, End: items.length - 1 }[e.key];
+    if (j == null) return;
+    e.preventDefault();
+    const k = Math.min(Math.max(j, 0), items.length - 1);
+    onPick(items[k]);
+    // At once, not on the next frame: a Tab typed right after must leave from here.
+    box.current?.querySelectorAll<HTMLElement>("[role=option]")[k]?.focus();
+  };
+  return (
+    <div className="min-w-0 flex-1">
+      <p className="mb-1 text-center text-micro font-semibold uppercase tracking-wide text-muted">{label}</p>
+      <div ref={box} role="listbox" aria-label={label} className={cn("relative overflow-y-auto overscroll-contain scroll-thin", big ? "max-h-[min(15rem,40dvh)]" : "max-h-[12rem] touch:max-h-[13.75rem]")}>
+        {items.map((x, i) => {
+          const on = x === chosen;
+          return (
+            <button
+              key={String(x)}
+              type="button"
+              role="option"
+              aria-selected={on}
+              data-on={on ? "" : undefined}
+              tabIndex={on ? 0 : -1}
+              onClick={() => onPick(x)}
+              onKeyDown={(e) => move(e, i)}
+              className={cn(
+                "flex w-full items-center justify-center rounded-input tabular-nums focus-visible:outline focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-navy",
+                big ? "min-h-[48px] text-[16px]" : "min-h-9 text-body touch:min-h-11",
+                on ? "bg-navy font-extrabold text-white dark:bg-white dark:text-navy" : "font-semibold text-ink hover:bg-rowhover"
+              )}
+            >
+              {show(x)}
+            </button>
+          );
+        })}
+      </div>
+    </div>
+  );
+}
+
 /** The day's times, scrolled to the one chosen (or typed), else 9am. Arrow keys move, Enter picks. */
-function TimeList({ value, chosen, min, max, every, big, focusTick, onPick }: { value: string; chosen: string; min: string; max: string; every: number; big: boolean; focusTick: number; onPick: (t: string) => void }) {
+function TimeList({ value, chosen, min, max, every, big, focusTick, autoFocus, onPick }: TimeProps & { every: number; autoFocus: boolean }) {
   const list = useRef<HTMLDivElement>(null);
   const times: string[] = [];
   for (let t = 0; t < 24 * 60; t += every) {
@@ -798,9 +938,8 @@ function TimeList({ value, chosen, min, max, every, big, focusTick, onPick }: { 
     const el = list.current?.querySelector<HTMLElement>(`[data-time="${at}"]`);
     if (el && list.current) list.current.scrollTop = el.offsetTop - list.current.clientHeight / 2 + el.offsetHeight / 2;
   }, [value]); // eslint-disable-line react-hooks/exhaustive-deps
-  const focusOn = (t: string, scroll: boolean) => requestAnimationFrame(() => list.current?.querySelector<HTMLElement>(`[data-time="${t}"]`)?.focus({ preventScroll: !scroll }));
   useEffect(() => {
-    if (focusTick) focusOn(active, false);
+    if (focusTick || autoFocus) list.current?.querySelector<HTMLElement>(`[data-time="${active}"]`)?.focus({ preventScroll: true });
   }, [focusTick]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const move = (e: ReactKeyboardEvent, t: string) => {
@@ -810,7 +949,7 @@ function TimeList({ value, chosen, min, max, every, big, focusTick, onPick }: { 
     e.preventDefault();
     const next = times[Math.min(Math.max(j, 0), times.length - 1)];
     setActive(next);
-    focusOn(next, true);
+    list.current?.querySelector<HTMLElement>(`[data-time="${next}"]`)?.focus();
   };
 
   if (!times.length) return <p className="px-1 py-2 text-body text-muted">No times to choose from.</p>;
