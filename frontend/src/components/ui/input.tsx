@@ -1,9 +1,17 @@
 import { forwardRef, type InputHTMLAttributes, type TextareaHTMLAttributes } from "react";
 import { Search } from "lucide-react";
 import { cn } from "@/lib/utils";
+import { DateField, DateTimeField, TimeField } from "./date-field";
 
-export const Input = forwardRef<HTMLInputElement, InputHTMLAttributes<HTMLInputElement>>(
-  ({ className, ...props }, ref) => (
+/**
+ * A text box. `type="date"`, `"time"` and `"datetime-local"` get the site's own calendar and list of
+ * times (date-field.tsx) instead of the browser's, with the same value and onChange.
+ */
+export const Input = forwardRef<HTMLInputElement, InputHTMLAttributes<HTMLInputElement>>(({ className, ...props }, ref) => {
+  if (props.type === "date") return <DateField ref={ref} className={className} {...props} />;
+  if (props.type === "time") return <TimeField ref={ref} className={className} {...props} />;
+  if (props.type === "datetime-local") return <DateTimeField ref={ref} className={className} {...props} />;
+  return (
     <input
       ref={ref}
       data-ui="field"
@@ -15,8 +23,8 @@ export const Input = forwardRef<HTMLInputElement, InputHTMLAttributes<HTMLInputE
       )}
       {...props}
     />
-  )
-);
+  );
+});
 Input.displayName = "Input";
 
 export const Textarea = forwardRef<HTMLTextAreaElement, TextareaHTMLAttributes<HTMLTextAreaElement>>(
