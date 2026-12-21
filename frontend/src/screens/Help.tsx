@@ -1,10 +1,10 @@
 import { useMemo, useState } from "react";
 import { Link, useNavigate, useParams } from "react-router-dom";
-import { ArrowRight, BookOpen, Compass, Search } from "lucide-react";
+import { ArrowRight, BookOpen, Compass } from "lucide-react";
 import { DesktopBackLink, Page, PageHeader } from "@/components/shell/AppShell";
 import { Card } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
-import { Input } from "@/components/ui/input";
+import { SearchInput } from "@/components/ui/input";
 import { EmptyState } from "@/components/ui/misc";
 import { useAuth } from "@/lib/auth";
 import { AREAS, ARTICLES, ROLE_GUIDES, SUPER_ADMIN_EXTRA, TASKS, accessFor, allowed, articleById, guideFor, type HelpArticle, type HelpLinkTo, type RoleGuide } from "@/lib/help/content";
@@ -79,10 +79,7 @@ export function HelpPage() {
   return (
     <Page className="max-w-[880px]">
       <PageHeader title="Help" subtitle="What you can do in Lantern Forms, and where to go to do it." />
-      <div className="relative mb-5">
-        <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted" aria-hidden />
-        <Input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Search the help" aria-label="Search the help" className="pl-9" />
-      </div>
+      <SearchInput value={q} onChange={(e) => setQ(e.target.value)} placeholder="Search the help" aria-label="Search the help" wrapperClassName="mb-5" />
 
       {words.length ? (
         <Card className="p-0">

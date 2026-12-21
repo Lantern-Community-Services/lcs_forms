@@ -1,11 +1,11 @@
 import { useMemo, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { ClipboardList, Eye, RotateCcw, Search, UserPlus } from "lucide-react";
+import { ClipboardList, Eye, RotateCcw, UserPlus } from "lucide-react";
 import { Link } from "react-router-dom";
 import { Page, PageHeader } from "@/components/shell/AppShell";
 import { Card } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
-import { Input } from "@/components/ui/input";
+import { Input, SearchInput } from "@/components/ui/input";
 import { Field } from "@/components/ui/label";
 import { Select } from "@/components/ui/select";
 import { Avatar } from "@/components/ui/avatar";
@@ -296,10 +296,7 @@ export function AdminPeople() {
             </Chip>
           ))}
         </div>
-        <div className="relative w-full sm:ml-auto sm:w-[240px]">
-          <Search className="pointer-events-none absolute left-2.5 top-1/2 h-4 w-4 -translate-y-1/2 text-muted" />
-          <Input value={search} onChange={(e) => setSearch(e.target.value)} placeholder="Search name, email, title, site" className="pl-8" />
-        </div>
+        <SearchInput value={search} onChange={(e) => setSearch(e.target.value)} placeholder="Search name, email, title, site" aria-label="Search people" wrapperClassName="w-full sm:ml-auto sm:w-[240px]" />
       </div>
       {isLoading ? <LoadingState /> : (
         <Card>

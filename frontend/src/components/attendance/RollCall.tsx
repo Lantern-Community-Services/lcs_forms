@@ -3,7 +3,7 @@ import { Check, ChevronsDown, CircleDashed, Search, Undo2, X } from "lucide-reac
 import { Avatar } from "@/components/ui/avatar";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
-import { Input } from "@/components/ui/input";
+import { SearchInput } from "@/components/ui/input";
 import { EmptyState } from "@/components/ui/misc";
 import { DECK_CLASS, RoundAction, SwipeCard, SwipeNote, useDeckPose } from "@/components/ui/swipe-card";
 import { ResidentCardHeader } from "@/components/roster/ResidentCardHeader";
@@ -197,7 +197,7 @@ export function RollCall({ roster, saving, collectSignatures, onSave }: { roster
       <div className="relative z-30 flex-none">
         <Button variant="secondary" className="min-h-[44px] w-full justify-start text-muted" onClick={() => setSearchOpen((open) => !open)} aria-expanded={searchOpen}><Search className="h-4 w-4" /> Find someone by name or unit</Button>
         {searchOpen && <Card className="absolute inset-x-0 top-full mt-2 overflow-hidden shadow-panel">
-          <div className="border-b border-hairline p-3"><Input type="search" value={search} onChange={(event) => setSearch(event.target.value)} placeholder="Type a name or unit" className="min-h-[44px]" autoFocus /></div>
+          <div className="border-b border-hairline p-3"><SearchInput value={search} onChange={(event) => setSearch(event.target.value)} placeholder="Type a name or unit" aria-label="Find someone by name or unit" className="min-h-[44px]" autoFocus /></div>
           {search.trim() ? <ul className="max-h-[min(45vh,320px)] overflow-y-auto scroll-thin">
             {searchResults.map((tenant) => <li key={tenant.id} className="border-b border-hairline last:border-0">
               <button type="button" className="flex min-h-[54px] w-full items-center gap-3 px-4 py-2 text-left hover:bg-rowhover" onClick={() => { setJumpId(tenant.id); setSearchOpen(false); setSearch(""); }}>

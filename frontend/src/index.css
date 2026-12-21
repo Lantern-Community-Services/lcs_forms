@@ -368,6 +368,31 @@ h6 {
   border-color: rgb(var(--c-teal-tintborder)) !important;
 }
 
+/* Search boxes draw the site's own clear button (SearchField in components/ui/input.tsx), so the browser's goes:
+   Chrome's small blue ×, Safari's grey disc and its magnifier padding. Code forms get this too (runtime.css),
+   which also takes the second × off a box that draws its own. */
+input[type="search"]::-webkit-search-cancel-button,
+input[type="search"]::-webkit-search-decoration,
+input[type="search"]::-webkit-search-results-button,
+input[type="search"]::-webkit-search-results-decoration {
+  -webkit-appearance: none;
+  appearance: none;
+  display: none;
+}
+
+/* Number boxes draw the site's own up/down arrows (components/ui/number-field.tsx) in place of the browser's
+   tiny spin arrows. Code forms get this too; the arrow keys still step. */
+input[type="number"]::-webkit-inner-spin-button,
+input[type="number"]::-webkit-outer-spin-button {
+  -webkit-appearance: none;
+  appearance: none;
+  margin: 0;
+}
+input[type="number"] {
+  -moz-appearance: textfield;
+  appearance: textfield;
+}
+
 /* iPad and iPhone Safari draw date and time boxes their own way. Whatever box-sizing says, they size them
    without their padding and border, so a full-width one is 26px wider than its column: it runs into the box
    beside it or past the form. They also centre the value, and leave an empty box blank. Without Safari's own
