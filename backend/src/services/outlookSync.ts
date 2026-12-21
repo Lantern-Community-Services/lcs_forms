@@ -1312,10 +1312,17 @@ async function runSweeps(): Promise<{ done: number; failed: number; waiting: num
   const holders = await withGraphToken(due.map((u) => u.id));
   waiting = due.filter((u) => !holders.has(u.id)).length;
   const now = due.filter((u) => holders.has(u.id));
-  if (now.length > SWEEPS_PER_RUN) kick(SETTLE_MS);
+  // Whether anyone came off the list this run (cleaned up, or put off for an hour).
+  let moved = false;
   for (const u of now.slice(0, SWEEPS_PER_RUN)) {
-    // Settled only if it wasn't asked for again meanwhile (the popup saved once more).
-    const settle = (at: Date | null) => prisma.user.updateMany({ where: { id: u.id, calendarSweepAt: u.calendarSweepAt }, data: { calendarSweepAt: at } });
+    // Settled only if it wasn't asked for again meanwhile (the popup saved once more). Matched to the
+    // millisecond, not exactly: a due time a migration wrote (SYSUTCDATETIME) has seven decimals and is
+    // read back with three, so an exact match never found it and the same 20 were cleaned up all day long.
+    const read = u.calendarSweepAt!.getTime();
+    const settle = async (at: Date | null) => {
+      const r = await prisma.user.updateMany({ where: { id: u.id, calendarSweepAt: { gt: new Date(read - 1), lt: new Date(read + 1) } }, data: { calendarSweepAt: at } });
+      if (r.count) moved = true;
+    };
     try {
       const r = await sweepOutlook(u.id);
       if (r.copies || r.invites || !r.complete) {
@@ -1336,6 +1343,8 @@ async function runSweeps(): Promise<{ done: number; failed: number; waiting: num
       await settle(new Date(Date.now() + SWEEP_RETRY_MS));
     }
   }
+  // Round again soon for the rest, but only when this run got somewhere: otherwise it would be the same people again.
+  if (moved && now.length > SWEEPS_PER_RUN) kick(SETTLE_MS);
   return { done, failed, waiting };
 }
 

@@ -12,6 +12,7 @@
  *     the app wrote another: seen for real on 2026-12-10) come out too, known by the copy's own
  *     words; the copy the app keeps, meetings sent for others and anything else of theirs stay;
  *   - at most 20 clean-ups a run, longest waiting first, the rest on the next;
+ *   - one due at a time a migration wrote (finer than a millisecond) is marked done like any other;
  *   - the calendar_sweep migration queues one for exactly the people who chose "None for me",
  *     and calendar_sweep_strays one for everyone the app may have written copies for.
  * Against a throwaway database and a fake Graph kept in memory: any other network call fails
@@ -378,6 +379,31 @@ await runQueue();
 let left = 0;
 for (const c of crowd) if (await sweepAt(c.id)) left++;
 check(left === 0, "the other 2 on the next");
+
+// ── 7. Due times a migration wrote (SYSUTCDATETIME: seven decimals, read back with three) ──
+
+// Before 2026-12-21 none of these was ever marked done: the 20 longest waiting were cleaned up again
+// every minute, all day, and nobody after them ever was.
+const ids = crowd.map((c) => `'${c.id}'`).join(",");
+await prisma.$executeRawUnsafe(`UPDATE [dbo].[User] SET [calendarSweepAt] = DATEADD(nanosecond, 456700, CAST('2026-12-10T18:00:00.123' AS DATETIME2)) WHERE [id] IN (${ids})`);
+const [{ n: fine }] = await prisma.$queryRawUnsafe<{ n: number }[]>(`SELECT COUNT(*) AS n FROM [dbo].[User] WHERE [id] IN (${ids}) AND DATEPART(nanosecond, [calendarSweepAt]) % 1000000 <> 0`);
+check(Number(fine) === crowd.length, "22 due at times finer than a millisecond");
+const countDue = async () => {
+  let n = 0;
+  for (const c of crowd) if (await sweepAt(c.id)) n++;
+  return n;
+};
+failLists.add(crowd[0].id);
+r = await runQueue();
+const putOff = await sweepAt(crowd[0].id);
+check(r.failed >= 1 && putOff && putOff.getTime() > Date.now() + 50 * 60_000, "one that fails is put off an hour");
+check((await countDue()) === 3, "the first 20 are off the list after one run (19 done, one put off)");
+failLists.delete(crowd[0].id);
+await runQueue();
+check((await countDue()) === 1, "the other 2 on the next, leaving only the one put off");
+const looks = calls.length;
+await runQueue();
+check(!calls.slice(looks).some((c) => crowd.some((x) => x.id === c.userId)), "and nobody is cleaned up a second time");
 
 // ── Clean up ────────────────────────────────────────────────────────────────
 

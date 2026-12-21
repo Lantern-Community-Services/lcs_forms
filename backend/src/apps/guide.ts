@@ -149,7 +149,8 @@ Admins pass every role check.
 - Forms home: form.json "home": { "action": "home" }. That action runs as each person when the home screen loads and
   returns { attention: [{ title, detail, action, page, params, tone: "warn" | "info" }], tiles: [{ label, value, hint, page, action }] }.
   The form's counts are one card on Home with a button that opens the form: a tile's action names it ("Report an incident", default "Open").
-  Keep it to a count or two (it has 4 s; answers are kept a minute). Return {} when there's nothing to show.
+  Keep it to a count or two, and pass fields to entries.find. Answers are kept: used as they are for a minute, then shown while
+  the action runs again behind them; a form's first card appears when it's ready. It must only read. Return {} when there's nothing to show.
 - Dashboards: @lcs/charts TrendChart, ColumnChart, DonutChart, RankedBars, HeatGrid, StatTile, DailyBars. Colors come
   from palette slots (slotColor 0-7, null = "Other"); give each thing the same slot everywhere.
 - Reports: app.export({ format: "xlsx" | "pdf" | "csv", filename, title, stats, charts, sheets: [{ name, columns, rows }] }) makes
