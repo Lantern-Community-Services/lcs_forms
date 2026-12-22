@@ -18,6 +18,19 @@ export interface Occupant {
   highAcuity: boolean;
 }
 
+/** How a vacant unit stands, as staff last said (backend services/vacancies.ts). */
+export interface Vacancy {
+  /** One of ResidencyMeta.vacancyStatuses; null until someone says. */
+  status: string | null;
+  /** About when it's ready to move into. */
+  readyOn: string | null;
+  notes: string | null;
+  updatedOn: string | null;
+  updatedByName: string | null;
+  /** Seven days or more since anyone updated it. */
+  updateDue: boolean;
+}
+
 export interface UnitRow {
   id: string;
   siteId: string;
@@ -28,6 +41,8 @@ export interface UnitRow {
   active: boolean;
   vacant: boolean;
   vacantSince: string | null;
+  /** null while someone lives here, or once retired. */
+  vacancy: Vacancy | null;
   occupants: Occupant[];
 }
 
@@ -44,6 +59,7 @@ export interface ResidencyMeta {
   awayReasons: string[];
   exitDestinations: string[];
   unitTypes: string[];
+  vacancyStatuses: string[];
   states: string[];
   programs: { value: string; site: string }[];
   schedule: { key: string; label: string; afterMoveIn?: number; every?: "month" | "year"; afterMoveOut?: number }[];
@@ -205,6 +221,8 @@ export const residencyApi = {
   createUnit: (body: { site: string; label: string; unitType?: string | null; program?: string | null; notes?: string | null }) => api.post<UnitRow>("/residency/units", body),
   updateUnit: (id: string, body: { label?: string; unitType?: string | null; program?: string | null; notes?: string | null; active?: boolean }) =>
     api.patch<UnitRow>(`/residency/units/${id}`, body),
+  updateVacancy: (id: string, body: { vacantSince?: string; status?: string; readyOn?: string | null; notes?: string | null }) =>
+    api.patch<UnitRow>(`/residency/units/${id}/vacancy`, body),
   bulkUnits: (body: { site: string; labels: string[]; unitType?: string | null; program?: string | null }) =>
     api.post<{ added: number; skipped: number }>("/residency/units/bulk", body),
   seedUnits: (site: string) => api.post<{ unitsAdded: number; residentsLinked: number; unitsTotal: number }>("/residency/units/seed", { site }),

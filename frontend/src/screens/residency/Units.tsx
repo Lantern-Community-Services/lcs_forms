@@ -11,11 +11,11 @@ import { Switch } from "@/components/ui/switch";
 import { EmptyState, LoadingState } from "@/components/ui/misc";
 import { ResponsiveDialog } from "@/components/ui/responsive-dialog";
 import { useToast } from "@/components/ui/toast";
-import { MoveInDialog } from "@/components/residency/Dialogs";
+import { applyingWords, VacantUnitDialog, vacancyWords } from "@/components/residency/VacantUnit";
 import { SitePicker, useSiteSelection } from "@/lib/site";
 import { useAuth } from "@/lib/auth";
 import { fmtDay, residencyApi, shortRelation, useResidencyFor, useResidencyMeta, useResidencyRefresh, useUnits, type UnitRow } from "@/lib/residency";
-import { useVacancyMatches, type VacancyMatch } from "@/lib/applicants";
+import { useVacancyMatches } from "@/lib/applicants";
 import { cn, errorMessage } from "@/lib/utils";
 
 /**
@@ -30,13 +30,14 @@ export function UnitsPage() {
   const unitSites = selected.filter((s) => residencyFor(s));
   const [retired, setRetired] = useState(false);
   const { data, isLoading } = useUnits(param, unitSites.length > 0, { retired });
-  // Who fits each vacant unit: for people who see applicants.
+  // Who is applying for each vacant unit: for people who see applicants.
   const { data: matchData } = useVacancyMatches(param, unitSites.length > 0 && (can("roster.edit") || can("clients.view")));
   const matches = new Map((matchData?.units ?? []).map((m) => [m.unitId, m]));
   const manage = can("roster.archive") || can("sites.manage");
   const [editing, setEditing] = useState<{ siteCode: string; unit: UnitRow | null } | null>(null);
   const [bulkFor, setBulkFor] = useState<string | null>(null);
-  const [moveInto, setMoveInto] = useState<UnitRow | null>(null);
+  const [vacantId, setVacantId] = useState<string | null>(null);
+  const openVacant = data?.units.find((u) => u.id === vacantId && u.vacant && u.active);
   const toast = useToast();
   const refresh = useResidencyRefresh();
   const [seeding, setSeeding] = useState<string | null>(null);
@@ -106,7 +107,13 @@ export function UnitsPage() {
                         {u.vacant ? (
                           <>
                             <span className="italic text-muted">{u.active ? `Vacant${u.vacantSince ? ` since ${fmtDay(u.vacantSince)}` : ""}` : "Retired"}</span>
-                            {u.active && <MatchLine m={matches.get(u.id)} />}
+                            {u.active && (
+                              <>
+                                <span className="text-ink"> · {vacancyWords(u)}</span>
+                                {u.vacancy?.updateDue && <span className="ml-1.5 whitespace-nowrap rounded-pill bg-status-amberBg px-2 py-px text-micro font-bold text-status-amberText">Update due</span>}
+                                {applyingWords(matches.get(u.id)) && <span className="block text-micro text-ink">Applying: {applyingWords(matches.get(u.id))}</span>}
+                              </>
+                            )}
                           </>
                         ) : (
                           u.occupants.map((o, i) => (
@@ -121,8 +128,10 @@ export function UnitsPage() {
                         <span className="block text-micro text-muted">{[u.unitType, u.program, u.notes].filter(Boolean).join(" · ")}</span>
                       </span>
                       <span className="flex gap-1.5">
-                        {u.vacant && u.active && can("roster.edit") && (
-                          <Button size="sm" variant="secondary" onClick={() => setMoveInto(u)}>Move in</Button>
+                        {u.vacant && u.active && (
+                          <Button size="sm" variant="secondary" onClick={() => setVacantId(u.id)} aria-label={`Vacant unit ${u.label}: status and applicants`}>
+                            {can("roster.edit") || can("roster.archive") ? "Update" : "Details"}
+                          </Button>
                         )}
                         {manage && (
                           <Button size="sm" variant="ghost" onClick={() => setEditing({ siteCode: site.code, unit: u })} aria-label={`Edit unit ${u.label}`}>
@@ -140,8 +149,8 @@ export function UnitsPage() {
       )}
       {editing && <UnitDialog siteCode={editing.siteCode} unit={editing.unit} onClose={() => setEditing(null)} />}
       {bulkFor && <BulkDialog siteCode={bulkFor} onClose={() => setBulkFor(null)} />}
-      {moveInto && selected.find((s) => s.id === moveInto.siteId) && (
-        <MoveInDialog open onOpenChange={(o) => !o && setMoveInto(null)} site={selected.find((s) => s.id === moveInto.siteId)!} unit={moveInto} />
+      {openVacant && selected.find((s) => s.id === openVacant.siteId) && (
+        <VacantUnitDialog site={selected.find((s) => s.id === openVacant.siteId)!} unit={openVacant} onClose={() => setVacantId(null)} />
       )}
     </Page>
   );
@@ -196,7 +205,7 @@ function UnitDialog({ siteCode, unit, onClose }: { siteCode: string; unit: UnitR
           <Select value={unitType} onChange={(e) => setUnitType(e.target.value)} placeholder="—" className="min-h-[44px]" options={(meta?.unitTypes ?? []).map((t) => ({ value: t, label: t }))} />
         </Field>
         {programs.length > 0 && (
-          <Field label="Program" className="col-span-2" hint="Offered when someone moves in.">
+          <Field label="Program" className="col-span-2" hint="Fills in the program fit on applications for this unit.">
             <Select value={program} onChange={(e) => setProgram(e.target.value)} placeholder="—" className="min-h-[44px]" options={programs.map((p) => ({ value: p.value, label: p.value }))} />
           </Field>
         )}
@@ -249,26 +258,5 @@ function BulkDialog({ siteCode, onClose }: { siteCode: string; onClose: () => vo
         </Field>
       </div>
     </ResponsiveDialog>
-  );
-}
-
-/** Who fits a vacant unit: people ready to move in by name, then how many applicants. */
-function MatchLine({ m }: { m?: VacancyMatch }) {
-  if (!m || (!m.ready.length && !m.applicants.length)) return null;
-  const type = m.unitType?.toLowerCase() ?? "unit";
-  return (
-    <span className="block text-micro text-ink">
-      {m.ready.length > 0 && (
-        <>
-          <span className="font-semibold">Ready for this {type}:</span> {m.ready.map((r) => r.name).join(", ")}
-        </>
-      )}
-      {m.ready.length > 0 && m.applicants.length > 0 && " · "}
-      {m.applicants.length > 0 && (
-        <Link to="/roster/applicants" className="text-accent hover:underline">
-          {m.applicants.length} {m.applicants.length === 1 ? "applicant needs" : "applicants need"} a {type}
-        </Link>
-      )}
-    </span>
   );
 }
