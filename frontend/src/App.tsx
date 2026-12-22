@@ -182,9 +182,9 @@ function ReviewOrRoster() {
 
 /**
  * The Roster: one sidebar entry, four tabs.
- * - Residents: one list with a filter row of its own (On roster, Applicants, Can
- *   be moved in, Vacant, Removed; RosterPage), and one Add button for a resident
- *   or an applicant. Units (for managers, from Vacant's "Edit units") and the old
+ * - Residents: one list with a filter row of its own (Active, Applicants, Vacant,
+ *   Discharged; On roster and Removed without case management; RosterPage), and one
+ *   Add button: an applicant at a supportive site, a resident at a shelter. Units (for managers, from Vacant's "Edit units") and the old
  *   Checklist link sit here too.
  * - Reports holds several screens, shown as a second row of views under the tabs:
  *   Overview, Move-ins & outs, Applicants (the pipeline, closed ones and their

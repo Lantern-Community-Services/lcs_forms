@@ -184,9 +184,9 @@ export function parseRosterSearch(input: string, ctx: SearchContext): RosterSear
     pick("archived");
     add({ k: "reason", removed: "Deceased" });
   });
-  // Waiting to move in: accepted applicants (on Applicants, with their Move in button).
-  take(/\b(?:can|could) be mov(?:e|ed)[ -]?in\b|\b(?:ready|waiting) to (?:be )?mov(?:e|ed)[ -]?in\b|\b(?:yet )?to be mov(?:e|ed)[ -]?in\b|\bawaiting (?:a )?move[ -]?in\b|\bready for (?:a )?move[ -]?in\b|\bpending move[ -]?ins?\b|\bwaiting (?:for|on) (?:an? )?units?\b/, () => {
-    if (pick("applicants")) add({ k: "stage", stage: "accepted" });
+  // Waiting to move in: applicants with a move-in scheduled (with their Move in button).
+  take(/\b(?:can|could) be mov(?:e|ed)[ -]?in\b|\b(?:ready|waiting) to (?:be )?mov(?:e|ed)[ -]?in\b|\b(?:yet )?to be mov(?:e|ed)[ -]?in\b|\bawaiting (?:a )?move[ -]?in\b|\bready for (?:a )?move[ -]?in\b|\bpending move[ -]?ins?\b|\bwaiting (?:for|on) (?:an? )?units?\b|\bmove[ -]?ins? (?:scheduled|booked|planned|set)\b|\b(?:scheduled|planned) (?:for )?(?:an? )?move[ -]?ins?\b/, () => {
+    if (pick("applicants")) add({ k: "stage", stage: "move_in_scheduled" });
     else add({ k: "movedIn", not: true });
   });
   take(/\b(?:not yet|haven'?t|hasn'?t|have not|has not|not)\s+(?:been\s+)?mov(?:e|ed)[ -]?in\b/, () => add({ k: "movedIn", not: true }));
@@ -399,8 +399,9 @@ export function parseRosterSearch(input: string, ctx: SearchContext): RosterSear
   take(/\b(?:in an? |with an? |has an? )?(?:households?|famil(?:y|ies))\b/, () => add({ k: "household", role: "any" }));
 
   // Applicants' stages.
-  take(/\beligibility(?: review)?\b|\bunder review\b|\bbeing reviewed\b/, () => add({ k: "stage", stage: "eligibility_review" }));
-  take(/\beligible\b/, () => add({ k: "stage", stage: "eligible" }));
+  take(/\b(?:accepted[, ]+)?(?:pending|waiting (?:for|on)|awaiting) (?:the )?(?:doc(?:ument)?s?|documentation|paperwork)\b/, () => add({ k: "stage", stage: "pending_documents" }));
+  take(/\b(?:accepted[, ]+)?(?:pending|waiting (?:for|on)|awaiting) (?:the )?funder(?:'?s)?(?: approval)?\b/, () => add({ k: "stage", stage: "pending_funder" }));
+  take(/\battempting(?: to contact)?\b|\btrying to (?:contact|reach)\b|\bcontacting\b/, () => add({ k: "stage", stage: "contacting" }));
   take(/\baccepted\b/, () => add({ k: "stage", stage: "accepted" }));
   take(/\b(?:viewings?|tours?)(?: (?:scheduled|booked|set))?\b|\bscheduled (?:for )?an? (?:viewing|tour)\b/, () => add({ k: "stage", stage: "viewing_scheduled" }));
 
@@ -499,6 +500,15 @@ export function tenantMatches(t: Tenant, s: RosterSearch, env: TenantEnv): boole
   );
 }
 
+/**
+ * Stages a search for another takes in. "accepted" itself is only people put on
+ * the roster before everyone moved in from their application (Dec 2026).
+ */
+const ALSO_STAGE: Record<string, string[]> = {
+  move_in_scheduled: ["accepted"],
+  accepted: ["pending_documents", "pending_funder"],
+};
+
 export function applicantMatches(a: Applicant, s: RosterSearch, siteName: string): boolean {
   if (!s.raw) return true;
   for (const c of s.conds) {
@@ -506,7 +516,11 @@ export function applicantMatches(a: Applicant, s: RosterSearch, siteName: string
     switch (c.k) {
       case "site": ok = c.ids.includes(a.siteId); break;
       case "program": ok = has(a.program, c.text); break;
-      case "stage": ok = a.stage === c.stage; break;
+      case "stage": ok = a.stage === c.stage || Boolean(ALSO_STAGE[c.stage]?.includes(a.stage)); break;
+      case "unit": ok = (a.unit?.label ?? "").toLowerCase() === c.label; break;
+      case "noUnit": ok = !a.unit !== Boolean(c.not); break;
+      case "floor": ok = floorOf(a.unit?.label) === c.floor; break;
+      case "unitType": ok = normType(a.unit?.unitType ?? null) === c.type; break;
       // Nobody open has moved in yet.
       case "movedIn": ok = Boolean(c.not); break;
       case "referredBy": ok = has(a.referralAgency, c.text) || has(a.referralSource, c.text); break;
@@ -520,7 +534,7 @@ export function applicantMatches(a: Applicant, s: RosterSearch, siteName: string
     }
     if (!ok) return false;
   }
-  return wordsMatch([a.displayName, a.firstName, a.lastName, a.preferredName, a.referralAgency, a.referralSource, a.stageLabel, a.program, siteName], s);
+  return wordsMatch([a.displayName, a.firstName, a.lastName, a.preferredName, a.referralAgency, a.referralSource, a.stageLabel, a.unit?.label, a.program, siteName], s);
 }
 
 export function unitMatches(u: UnitRow, s: RosterSearch, siteName: string): boolean {

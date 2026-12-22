@@ -27,6 +27,8 @@ import {
 } from "../services/residency.js";
 import { addDays, listTasks, settleTask, taskOut, todayNY, type TaskView } from "../services/checklist.js";
 import { buildHmisExport } from "../services/hmisExport.js";
+import { updateVacancy } from "../services/vacancies.js";
+import { assertLeasePackets, refreshApplicantsOf } from "../services/applicants.js";
 
 /**
  * Units, moving in and out, being away, the move-in checklist and its reports
@@ -34,8 +36,8 @@ import { buildHmisExport } from "../services/hmisExport.js";
  * off every route answers 404. Each acts at the caller's own sites.
  *
  * Who does what: anyone who sees the roster reads; roster editors move people in,
- * transfer them, mark them away or back, and tick the checklist (so do people
- * with client information); moving out needs what Remove needs (roster.archive);
+ * transfer them, mark them away or back, keep vacant units up to date, and tick
+ * the checklist (so do people with client information); moving out needs what Remove needs (roster.archive);
  * units are managed by Site Managers and Admins.
  */
 export const residencyRouter = Router();
@@ -149,7 +151,26 @@ residencyRouter.patch(
     requireUnitManager(req);
     const unit = await unitFor(req, req.params.id);
     await assertResidency(unit.site);
-    res.json(await updateUnit(ctxOf(req), unit, unitBody.parse(req.body)));
+    const body = unitBody.parse(req.body);
+    const saved = await updateUnit(ctxOf(req), unit, body);
+    // Its applicants' program, referral source and program fit come from the unit.
+    if (body.program !== undefined || body.unitType !== undefined) await refreshApplicantsOf(unit.id);
+    res.json(saved);
+  })
+);
+
+/** A vacant unit's vacancy date, status, estimated ready date and notes: { vacantSince, status, readyOn, notes }. */
+residencyRouter.patch(
+  "/units/:id/vacancy",
+  requirePermission("roster.edit", "roster.archive"),
+  asyncHandler(async (req, res) => {
+    const unit = await unitFor(req, req.params.id);
+    await assertResidency(unit.site);
+    const body = z
+      .object({ vacantSince: z.string().max(10).optional(), status: z.string().max(60).optional(), readyOn: z.string().max(10).nullable().optional(), notes: z.string().max(1000).nullable().optional() })
+      .parse(req.body);
+    await updateVacancy(ctxOf(req), unit, body);
+    res.json((await unitsAt([unit.siteId])).find((u) => u.id === unit.id));
   })
 );
 
@@ -161,6 +182,8 @@ residencyRouter.post(
   asyncHandler(async (req, res) => {
     const body = z.object({ date: z.string(), people: z.array(person).min(1).max(20), program: z.string().max(255).nullable().optional() }).parse(req.body);
     await unitFor(req, req.params.id);
+    // Someone who came as an applicant moves in from their application, with their lease packet.
+    await assertLeasePackets(body.people.map((p) => p.tenantId));
     res.json(await moveIn(ctxOf(req), { unitId: req.params.id, date: body.date, people: body.people, program: body.program, canAccessSite: siteOk(req) }));
   })
 );
