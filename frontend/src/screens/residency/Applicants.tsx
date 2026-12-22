@@ -1211,7 +1211,7 @@ export function ApplicantMoveIn({ a: opened, meta, onClose, onDone }: { a: Appli
         )}
         <p className="text-micro text-muted">
           {a.tenantId ? "They're on the roster already; this puts them in the unit." : `They go on ${a.siteName}'s roster, with everything on their application in their client information and both packets on their record.`} Moving
-          in starts their checklist: Initial Assessment and Face Sheet in 3 days, HMIS Project Start and Psychosocial in 30, a Housing Assessment every month.
+          in starts their checklist: Initial Assessment and Face Sheet in 3 days, HMIS Project Start, Psychosocial and Benefits in 30, then Benefits again every 90 days.
         </p>
         <ErrorLine error={error} />
       </div>

@@ -62,7 +62,7 @@ export interface ResidencyMeta {
   vacancyStatuses: string[];
   states: string[];
   programs: { value: string; site: string }[];
-  schedule: { key: string; label: string; afterMoveIn?: number; every?: "month" | "year"; afterMoveOut?: number }[];
+  schedule: { key: string; label: string; afterMoveIn?: number; every?: "month" | "year" | "90days"; afterMoveOut?: number }[];
 }
 
 export interface StayRow {

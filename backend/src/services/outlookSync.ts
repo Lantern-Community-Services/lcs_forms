@@ -56,6 +56,10 @@ import { isStaffDomain } from "../auth/entra.js";
  * nothing else: no description, no form contents. This app stays the place
  * events are made and changed; Outlook only hears about it (one way).
  *
+ * One person's own dates (CalendarEvent.privateToId: a client's next appointment they put on
+ * a form) go to that person's Outlook only, always as a quiet copy, whatever sites they follow:
+ * never an invite, never a shared mailbox. The copy waits while they have no sign-in to use.
+ *
  * Shared mailboxes (OUTLOOK_MAILBOXES, e.g. a team's events calendar) get a
  * copy too, written with the app's own access, which Exchange's RBAC for
  * Applications fences to those mailboxes alone (CalendarMailboxCopy): a feed
@@ -366,6 +370,16 @@ export async function recipientsFor(ev: { allSites: boolean; categoryId: string 
     }));
 }
 
+/** Outlook's reminder for one of a person's own dates, which is all day: 9 in the morning the day before. */
+const OWN_DATE_REMINDER = 15 * 60;
+
+/** Whose own date it is (privateToId), as the one person who gets it: quietly, whatever they chose for the sites' events. */
+async function ownerOf(userId: string): Promise<Recipient[]> {
+  const p = await prisma.user.findUnique({ where: { id: userId }, select: { id: true, name: true, email: true, status: true, roleKey: true, calendarAllDayFree: true } });
+  if (!p || p.status !== "active" || !roleFor(p.roleKey).permissions.includes("calendar.view")) return [];
+  return [{ userId: p.id, name: p.name, email: p.email, emailTeams: false, emailOther: false, reminderMinutes: OWN_DATE_REMINDER, allDayFree: p.calendarAllDayFree }];
+}
+
 /** JSON list text from the database, or [] when it's empty or unreadable. */
 function jsonList(text: string | null | undefined): unknown[] {
   if (!text) return [];
@@ -440,12 +454,14 @@ export function placeOf(ev: { location: string | null; room?: { name: string; si
  * the Teams link on a copy). Nothing else: what it's about stays in the app,
  * behind sign-in.
  */
-type Linked = { startDate: string; invitees?: string | null; sourceRef?: string | null; sourceForm?: { slug: string } | null };
+type Linked = { startDate: string; invitees?: string | null; sourceRef?: string | null; sourceForm?: { slug: string } | null; privateToId?: string | null };
 /** An event a form invites people to by name: its link opens that form at the event (they may not see it on the calendar). */
 const namesTheEvent = (ev: Linked) => Boolean(ev.invitees && ev.sourceForm && ev.sourceRef);
-/** Where an invite or a copy sends people: the event in its form, or its day on the calendar. */
+/** Where an invite or a copy sends people: the entry their own date is on, the event in its form, or its day on the calendar. */
 const linkOf = (ev: Linked) =>
-  namesTheEvent(ev) ? `${appBaseUrl}/apps/${ev.sourceForm!.slug}?ref=${encodeURIComponent(ev.sourceRef!)}` : `${appBaseUrl}/calendar?view=day&date=${ev.startDate}`;
+  ev.privateToId && ev.sourceForm && ev.sourceRef
+    ? `${appBaseUrl}/f/${ev.sourceForm.slug}/entries/${encodeURIComponent(ev.sourceRef)}`
+    : namesTheEvent(ev) ? `${appBaseUrl}/apps/${ev.sourceForm!.slug}?ref=${encodeURIComponent(ev.sourceRef!)}` : `${appBaseUrl}/calendar?view=day&date=${ev.startDate}`;
 
 function bodyHtml(ev: Linked, joinUrl?: string | null) {
   const link = linkOf(ev);
@@ -514,7 +530,8 @@ export async function syncEvent(id: string): Promise<void> {
   // Waiting on approval: nobody gets it yet, which also takes back anything sent before.
   // Besides those following its sites, the people its form invited by name.
   const named = ev.pending ? [] : await namedRecipients(ev.invitees);
-  const following = ev.pending || (!ev.allSites && !ev.sites.length) ? [] : await recipientsFor(ev);
+  const own = ev.privateToId;
+  const following = ev.pending ? [] : own ? await ownerOf(own) : !ev.allSites && !ev.sites.length ? [] : await recipientsFor(ev);
   const namedIds = new Set(named.map((p) => p.userId));
   const people = [...following.filter((p) => !namedIds.has(p.userId)), ...named];
   // Who could send it: whoever its form asked for (in order), the last person to change it, then whoever made it.
@@ -551,12 +568,14 @@ export async function syncEvent(id: string): Promise<void> {
   // A quiet copy needs its owner's own sign-in. Without one they're invited,
   // unless they already have a copy: it stays, so nobody gets the event twice.
   const others = people.filter((p) => p.userId !== organizerId);
-  const quiet = others.filter((p) => prefersQuiet(p) && (holders.has(p.userId) || hasCopy.has(p.userId)));
-  const invitees = others.filter((p) => !quiet.includes(p));
+  // Someone's own date is never an invite: without their sign-in it waits.
+  const quiet = others.filter((p) => prefersQuiet(p) && (own || holders.has(p.userId) || hasCopy.has(p.userId)));
+  const invitees = own ? [] : others.filter((p) => !quiet.includes(p));
   const me = organizerId ? people.find((p) => p.userId === organizerId) : undefined;
   const needMeeting = invitees.length > 0 || (ev.teamsMeeting && (quiet.length > 0 || Boolean(me)));
   // The organizer's own calendar holds the meeting when there is one; otherwise they get a quiet copy like anyone else.
-  if (me && !needMeeting) quiet.push(me);
+  // (Their own date, with no mailbox here to write into: nowhere to put it, and it's never an invite.)
+  if (me && !needMeeting && !(own && fallback.has(me.userId))) quiet.push(me);
 
   const meeting = {
     subject: ev.title,
@@ -780,8 +799,8 @@ export async function syncEvent(id: string): Promise<void> {
       }
       if (!row?.outlookEventId && noMailbox(e, p.email)) {
         // No mailbox here to write into (a partner account): they get the invite instead.
-        await saveCopy(id, p.userId, { mailbox: p.email, outlookEventId: null, fallbackInvite: true, error: "No mailbox in this organization; sent as an invite." });
-        newFallback = true;
+        await saveCopy(id, p.userId, { mailbox: p.email, outlookEventId: null, fallbackInvite: true, error: own ? "No mailbox in this organization." : "No mailbox in this organization; sent as an invite." });
+        if (!own) newFallback = true;
         continue;
       }
       const message = e instanceof Error ? e.message : String(e);
@@ -837,9 +856,11 @@ export async function syncEvent(id: string): Promise<void> {
  * only invites people by name), and any other when the event is tagged with its feed.
  */
 export function mailboxesFor(
-  ev: { allSites: boolean; sites: unknown[]; feeds: string | null; room?: { mailbox: string | null } | null },
+  ev: { allSites: boolean; sites: unknown[]; feeds: string | null; privateToId?: string | null; room?: { mailbox: string | null } | null },
   mailboxes = env.outlookMailboxes
 ): { mailbox: string; feed: string }[] {
+  // One person's own date is theirs alone.
+  if (ev.privateToId) return [];
   const feeds = jsonList(ev.feeds).filter((x): x is string => typeof x === "string").map((x) => x.toLowerCase());
   const seen = ev.allSites || ev.sites.length > 0;
   const shared = mailboxes.filter((m) => (m.feed === "all" ? seen : feeds.includes(m.feed)));
@@ -1247,7 +1268,7 @@ export async function sweepOutlook(userId: string): Promise<{ copies: number; in
   const { items, complete } = await listCalendar(userId);
   const rows = await prisma.calendarCopy.findMany({
     where: { userId, outlookEventId: { not: null } },
-    select: { id: true, outlookEventId: true, event: { select: { lastDate: true, allSites: true, categoryId: true, pending: true, sites: { select: { siteId: true } } } } },
+    select: { id: true, outlookEventId: true, event: { select: { lastDate: true, allSites: true, categoryId: true, pending: true, privateToId: true, sites: { select: { siteId: true } } } } },
   });
   const tracked = new Map(rows.map((r) => [r.outlookEventId!, r]));
   // Meetings sent from their Outlook, the app's or waiting to be called off: never taken for an untagged copy.
@@ -1263,7 +1284,7 @@ export async function sweepOutlook(userId: string): Promise<{ copies: number; in
   for (const r of rows) {
     const ev = r.event;
     if (ev.lastDate === null || ev.lastDate >= yesterday) continue;
-    const still = !ev.pending && (ev.allSites || ev.sites.length > 0) && (await recipientsFor(ev, userId)).length > 0;
+    const still = ev.privateToId ? ev.privateToId === userId : !ev.pending && (ev.allSites || ev.sites.length > 0) && (await recipientsFor(ev, userId)).length > 0;
     if (!still) unwanted.add(r.id);
   }
 

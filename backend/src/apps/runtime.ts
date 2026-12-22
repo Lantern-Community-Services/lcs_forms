@@ -1126,7 +1126,10 @@ function hostFor(app: LoadedApp, user: CurrentUser | null) {
         const asker = (user ?? { userId: "", name: "Server code", permissions: [], siteIds: null }) as CurrentUser;
         const q = args?.q ?? {};
         const site = q.site ? (Array.isArray(q.site) ? q.site.join(",") : String(q.site)) : undefined;
-        return (await loadOccurrences({ user: asker } as unknown as Request, { from: q.from, to: q.to, site })).items.map(({ canEdit: _c, ...o }) => o);
+        return (await loadOccurrences({ user: asker } as unknown as Request, { from: q.from, to: q.to, site })).items
+          // Dates only the person asking sees aren't for a form's server code.
+          .filter((o) => !o.onlyMe)
+          .map(({ canEdit: _c, onlyMe: _m, ...o }) => o);
       }
       case "people": {
         // Staff names and profile colors, for charts and lists that show who did what.
