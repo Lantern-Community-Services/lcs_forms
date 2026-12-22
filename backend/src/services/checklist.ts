@@ -4,6 +4,7 @@ import { badRequest } from "../http.js";
 import { displayName } from "./roster.js";
 import { caseManagementEnabled } from "./settings.js";
 import { notifyQuietly } from "./notifications.js";
+import { remindVacancies } from "./vacancies.js";
 import { caseManagementLink } from "./caseManagementHome.js";
 
 /**
@@ -287,10 +288,11 @@ const nyHour = new Intl.DateTimeFormat("en-US", { timeZone: "America/New_York", 
  * Once a day, after 8 a.m. New York, while case management is on:
  * - each case lead hears how many of their residents' tasks are overdue or due this week;
  * - each site's managers hear about tasks more than a week overdue;
- * - someone away 30 days (and every 30 days after) is raised with their case lead and site managers.
+ * - someone away 30 days (and every 30 days after) is raised with their case lead and site managers;
+ * - the people who keep a site's roster hear about vacant units nobody has updated in 7 days (services/vacancies.ts).
  */
-export async function runDailyReminders(now = new Date()): Promise<{ ran: boolean; caseLeads: number; sites: number; away: number }> {
-  const idle = { ran: false, caseLeads: 0, sites: 0, away: 0 };
+export async function runDailyReminders(now = new Date()): Promise<{ ran: boolean; caseLeads: number; sites: number; away: number; vacancies: number }> {
+  const idle = { ran: false, caseLeads: 0, sites: 0, away: 0, vacancies: 0 };
   if (!(await caseManagementEnabled())) return idle;
   const today = todayNY(now);
   if (Number(nyHour.format(now)) < REMIND_HOUR) return idle;
@@ -369,7 +371,8 @@ export async function runDailyReminders(now = new Date()): Promise<{ ran: boolea
     });
     await prisma.tenantAbsence.update({ where: { id: a.id }, data: { remindedAt: now } });
   }
-  return { ran: true, caseLeads: byLead.size, sites: sites.length, away: away.length };
+  const vacancies = await remindVacancies(now);
+  return { ran: true, caseLeads: byLead.size, sites: sites.length, away: away.length, vacancies: vacancies.units };
 }
 
 let timer: NodeJS.Timeout | null = null;
