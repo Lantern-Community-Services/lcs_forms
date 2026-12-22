@@ -1,6 +1,7 @@
 import { z } from "zod";
 import { prisma } from "../prisma.js";
 import type { BuiltForm } from "@prisma/client";
+import { noteFormResidents } from "../services/entryResidents.js";
 
 /**
  * Entries from an old system saved straight into a code form's live entries:
@@ -107,5 +108,7 @@ export async function importEntries(row: BuiltForm, entries: ImportedEntry[], op
     const rows = await prisma.formEntry.findMany({ where: { formId: row.id, clientId: { in: fresh.map((e) => clientIdOf(e.externalId)) } }, select: { id: true, clientId: true } });
     for (const r of rows) if (r.clientId) ids[r.clientId.slice("import:".length)] = r.id;
   }
+  // The ones just made, and the ones an update rewrote.
+  await noteFormResidents(row.id, [...Object.values(ids), ...(opts.update ? existing.values() : [])]);
   return { saved: fresh.length, skipped, problems: [], ids, ...(opts.update ? { updated: again.length } : {}) };
 }

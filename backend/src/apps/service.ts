@@ -9,6 +9,7 @@ import { checkSlug, syncCatalogUrl, uniqueSlug } from "../forms/service.js";
 import { buildProject } from "./compile.js";
 import { APP_FORMAT, checkFiles, readManifest, starterProject, titleOf, type FileProblem, type Files } from "./project.js";
 import { findCodeForm } from "./runtime.js";
+import { noteFormResidents } from "../services/entryResidents.js";
 
 /**
  * Code form projects: create, save files, build, publish, version, import and
@@ -224,6 +225,7 @@ export async function importProject(payload: unknown, actor: Actor, opts: { with
       voidReason: (e.voidReason as string) ?? null,
     }));
     for (let i = 0; i < rows.length; i += 500) await prisma.formEntry.createMany({ data: rows.slice(i, i + 500) });
+    await noteFormResidents(row.id);
     entries = rows.length;
   }
   await audit({ actor, action: "apps.imported", summary: `Imported code form “${row.title}”${entries ? ` with ${entries} entries` : ""}` });
