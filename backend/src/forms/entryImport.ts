@@ -5,6 +5,7 @@ import { fieldError, isEmptyValue, isInputField, type Field, type Values } from 
 import { liveDoc } from "./entries.js";
 import { entryTenantId } from "./entryTenant.js";
 import { displayName } from "../services/roster.js";
+import { noteResidents } from "../services/entryResidents.js";
 import { notFound } from "../http.js";
 
 /**
@@ -210,6 +211,7 @@ export async function importEntries(form: BuiltForm, entries: ImportEntry[], opt
         throw err;
       }
     }
+    await noteResidents(entry.id, JSON.stringify(p.values), { fresh: true });
     ids.push({ externalId: p.e.externalId, id: entry.id });
   }
   return { saved: ids.length, wouldSave: ids.length, skipped, problems: [], dryRun: false, ids };

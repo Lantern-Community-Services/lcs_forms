@@ -30,6 +30,7 @@ import { buildExport } from "../apps/exports.js";
 import type { ExportDocument } from "../apps/exportDocuments.js";
 import { deviceLabel, fillMeta, fillMinutes } from "./fillMeta.js";
 import { entryTenantId } from "./entryTenant.js";
+import { noteResidents } from "../services/entryResidents.js";
 import { CLINICAL_REFUSAL, PART2_NOTICE, PART2_NOTICE_SHORT, auditClinicalExport, clinicalBlocked, isClinicalForm } from "./clinical.js";
 import type { Actor } from "../services/audit.js";
 
@@ -430,6 +431,8 @@ export async function submitEntry(input: SubmitInput) {
     if (dup) return { entry: dup, duplicate: true, doc, mine: mine(dup) };
     throw e;
   }
+  // Who else it names, for their pages.
+  const noted = noteResidents(entry.id, entry.data, { fresh: true });
   const fileIds = filled.doc.fields.filter((f) => f.type === "file").flatMap((f) => ((values[f.id] as { id: string }[] | undefined) ?? []).map((x) => x.id));
   if (fileIds.length) await prisma.formFile.updateMany({ where: { id: { in: fileIds } }, data: { entryId: entry.id } });
   // Tracked for follow-up when the form asks for it: open until someone it's for marks it done.
@@ -448,6 +451,7 @@ export async function submitEntry(input: SubmitInput) {
       await completeForForm({ tenantId: r.id, formSlug: form.slug, entryId: entry.id, at: entry.createdAt, byName: actorName, answers: values });
     }
   }
+  await noted;
 
   // Notifications go out after the response; their outcome is noted on the entry.
   // Today's notification settings, with the fields the answers belong to.
@@ -917,6 +921,7 @@ async function saveEdit(form: BuiltForm, doc: FormDoc, entry: FormEntry, incomin
     },
   });
   if (!saved.count) return null;
+  await noteResidents(entry.id, JSON.stringify(values));
   if (attach.length) await prisma.formFile.updateMany({ where: { id: { in: attach }, entryId: null }, data: { entryId: entry.id } });
 
   const headings = headingsOf(doc);

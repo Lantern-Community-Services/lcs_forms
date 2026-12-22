@@ -28,6 +28,7 @@ import { roleFor } from "../services/permissions.js";
 import { enqueueJob, jobsFor, retryJob } from "./jobs.js";
 import { canUseBuiltForm, entryReach } from "../services/staffGroups.js";
 import { fillMeta } from "../forms/fillMeta.js";
+import { noteResidents } from "../services/entryResidents.js";
 import { caseloadApplicants, caseloadAssignLead, caseloadLeadChoices, caseloadLeads, caseloadResidents, caseloadSettleTask, caseloadSignOffs, caseloadTenant, caseloadTimeline, caseloadUnassigned } from "./caseload.js";
 
 /**
@@ -244,6 +245,82 @@ function jsonValue(v: string | undefined, t: number): unknown {
 }
 
 /**
+ * Entries read lately, without their big values, so a list that's opened again only asks the
+ * database for the ones that changed: picking fields out of a thousand big entries took it a
+ * second or more on prod, for every Wellness list, Hot Foods screen and dashboard card.
+ * An entry's updatedAt moves with every save of its answers, so a kept copy is used only while
+ * it's exactly the entry as it is now. Which entries someone gets is still asked every time.
+ */
+type LightEntry = { at: number; size: number; fields: Record<string, unknown>; /** Fields too big to keep: read when asked for. */ big: Set<string> };
+const light = new Map<string, LightEntry>();
+let lightSize = 0;
+/** All the kept entries together, in characters. The least recently read go first. */
+const LIGHT_MAX = 16_000_000;
+/** A longer value (a signature, a photo) isn't kept. */
+const LIGHT_VALUE = 4000;
+/** Entries asked about in one query, and how many such queries go at once. */
+const LIGHT_BATCH = 500;
+const LIGHT_AT_ONCE = 3;
+
+function keepLight(id: string, e: LightEntry) {
+  const old = light.get(id);
+  if (old) lightSize -= old.size;
+  light.delete(id);
+  light.set(id, e);
+  lightSize += e.size;
+  for (const [k, v] of light) {
+    if (lightSize <= LIGHT_MAX) break;
+    light.delete(k);
+    lightSize -= v.size;
+  }
+}
+
+/** For the checks: start from nothing kept. */
+export function forgetLightEntries() {
+  light.clear();
+  lightSize = 0;
+}
+
+/** These entries (id → updatedAt) with their small fields, from what's kept or the database. */
+async function lightEntries(rows: { id: string; updatedAt: Date }[]): Promise<Map<string, LightEntry>> {
+  const out = new Map<string, LightEntry>();
+  const ask: { id: string; updatedAt: Date }[] = [];
+  for (const r of rows) {
+    const kept = light.get(r.id);
+    if (kept?.at === r.updatedAt.getTime()) {
+      out.set(r.id, kept);
+      // Read just now: last to be dropped.
+      light.delete(r.id);
+      light.set(r.id, kept);
+    } else ask.push(r);
+  }
+  const batches: (typeof ask)[] = [];
+  for (let i = 0; i < ask.length; i += LIGHT_BATCH) batches.push(ask.slice(i, i + LIGHT_BATCH));
+  const work = async () => {
+    for (let batch = batches.shift(); batch; batch = batches.shift()) {
+      const at = new Map(batch.map((r) => [r.id, r.updatedAt.getTime()]));
+      // Small entries come back whole (cheaper than parsing them in the database); only big ones are picked apart there.
+      const got = await prisma.$queryRaw<{ id: string; d: string | null; p: string | null }[]>`
+        SELECT id,
+          CASE WHEN DATALENGTH(data) <= ${SMALL_ENTRY_BYTES} THEN data END AS d,
+          CASE WHEN DATALENGTH(data) > ${SMALL_ENTRY_BYTES} AND ISJSON(data) = 1
+            THEN (SELECT [key] AS k, CASE WHEN LEN([value]) <= ${LIGHT_VALUE} THEN [value] END AS v, [type] AS t, CASE WHEN LEN([value]) > ${LIGHT_VALUE} THEN 1 END AS b FROM OPENJSON(data) FOR JSON PATH) END AS p
+        FROM FormEntry WHERE id IN (${Prisma.join(batch.map((r) => r.id))})`;
+      for (const g of got) {
+        const text = g.d ?? g.p ?? "";
+        const e: LightEntry = { at: at.get(g.id)!, size: text.length + 200, fields: {}, big: new Set() };
+        if (g.d !== null) e.fields = JSON.parse(g.d) as Record<string, unknown>;
+        else for (const { k, v, t, b } of JSON.parse(g.p ?? "[]") as { k: string; v?: string; t: number; b?: number }[]) b ? e.big.add(k) : (e.fields[k] = jsonValue(v, t));
+        out.set(g.id, e);
+        keepLight(g.id, e);
+      }
+    }
+  };
+  await Promise.all(Array.from({ length: LIGHT_AT_ONCE }, work));
+  return out;
+}
+
+/**
  * Entries with only some top-level `data` fields, picked out by the database
  * (OPENJSON) so the rest of each entry — a signature, a photo, a long list —
  * never leaves it. Same rows and order as findMany(args); `data` holds just
@@ -254,29 +331,23 @@ async function findEntriesWith(formId: string, args: { where: Prisma.FormEntryWh
   if (!(await hasBigEntries(formId))) return prisma.formEntry.findMany(args);
   const rows = await prisma.formEntry.findMany({ ...args, select: ENTRY_META });
   const wanted = [...new Set(keys)].slice(0, 100);
-  const data = new Map<string, string>();
-  if (wanted.length) {
-    for (let i = 0; i < rows.length; i += 1000) {
-      const ids = rows.slice(i, i + 1000).map((r) => r.id);
-      // Small entries come back whole (cheaper than parsing them in the database); only big ones are picked apart there.
-      const got = await prisma.$queryRaw<{ id: string; d: string | null; p: string | null }[]>`
-        SELECT id,
-          CASE WHEN DATALENGTH(data) <= ${SMALL_ENTRY_BYTES} THEN data END AS d,
-          CASE WHEN DATALENGTH(data) > ${SMALL_ENTRY_BYTES} AND ISJSON(data) = 1
-            THEN (SELECT [key] AS k, [value] AS v, [type] AS t FROM OPENJSON(data) WHERE [key] IN (${Prisma.join(wanted)}) FOR JSON PATH) END AS p
-        FROM FormEntry WHERE id IN (${Prisma.join(ids)})`;
-      for (const g of got) {
-        if (g.d !== null) {
-          data.set(g.id, g.d);
-          continue;
-        }
-        const obj: Record<string, unknown> = {};
-        for (const { k, v, t } of JSON.parse(g.p ?? "[]") as { k: string; v?: string; t: number }[]) if (wanted.includes(k)) obj[k] = jsonValue(v, t);
-        data.set(g.id, JSON.stringify(obj));
-      }
-    }
+  if (!wanted.length) return rows.map((r) => ({ ...r, data: "{}" }));
+  const kept = await lightEntries(rows);
+  // Asked for something too big to keep (a signature, for an export): those values are read now.
+  const bigIds = rows.filter((r) => wanted.some((k) => kept.get(r.id)?.big.has(k))).map((r) => r.id);
+  const bigKeys = wanted.filter((k) => bigIds.some((id) => kept.get(id)!.big.has(k)));
+  const big = new Map<string, Record<string, unknown>>();
+  for (let i = 0; i < bigIds.length; i += 1000) {
+    const got = await prisma.$queryRaw<{ id: string; p: string | null }[]>`
+      SELECT id, CASE WHEN ISJSON(data) = 1
+        THEN (SELECT [key] AS k, [value] AS v, [type] AS t FROM OPENJSON(data) WHERE [key] IN (${Prisma.join(bigKeys)}) FOR JSON PATH) END AS p
+      FROM FormEntry WHERE id IN (${Prisma.join(bigIds.slice(i, i + 1000))})`;
+    for (const g of got) big.set(g.id, Object.fromEntries((JSON.parse(g.p ?? "[]") as { k: string; v?: string; t: number }[]).filter((x) => bigKeys.includes(x.k)).map((x) => [x.k, jsonValue(x.v, x.t)])));
   }
-  return rows.map((r) => ({ ...r, data: data.get(r.id) ?? "{}" }));
+  return rows.map((r) => {
+    const small = kept.get(r.id)?.fields ?? {};
+    return { ...r, data: JSON.stringify({ ...Object.fromEntries(wanted.filter((k) => k in small).map((k) => [k, small[k]])), ...big.get(r.id) }) };
+  });
 }
 
 export function dateWhere(from?: string, to?: string): Prisma.DateTimeFilter | undefined {
@@ -477,6 +548,8 @@ export async function createEntry(app: LoadedApp, user: CurrentUser | null, inpu
     if (dup) return { status: "saved", entry: user?.guest ? guestReceipt(dup) : entryOut(dup, await siteMap()), logs };
     throw e;
   }
+  // Who else it names, for their pages; alongside the steps below, and waited for before answering.
+  const noted = noteResidents(entry.id, entry.data, { fresh: true });
   await attachFiles(entry.id, attach);
   if (tenant && app.manifest.entries?.rosterActivity !== false && !app.draft) {
     await recordActivity({ tenantId: tenant.id, source: "form", label: app.form.title, externalRef: entry.id, occurredAt, recordedBy: entry.createdByName }).catch((err) =>
@@ -485,6 +558,7 @@ export async function createEntry(app: LoadedApp, user: CurrentUser | null, inpu
   }
   // The move-in checklist: this form's task for them is done (services/checklist.ts).
   if (tenant && !app.draft) await completeForForm({ tenantId: tenant.id, formSlug: app.form.slug, entryId: entry.id, at: occurredAt, byName: entry.createdByName ?? "Someone", answers: data });
+  await noted;
   const out = entryOut(entry, await siteMap());
   if (app.build.server) {
     void runHook(app, user, "afterCreate", out).then((r) => {
@@ -603,7 +677,7 @@ export async function updateEntry(app: LoadedApp, user: CurrentUser, id: string,
   if (!changes.length) return { status: "saved", entry: entryOut(e, await siteMap()), logs };
   const attach = await filesToAttach(app, user, data, e.id);
   const saved = await prisma.formEntry.update({ where: { id: e.id }, data: { data: JSON.stringify(data), updatedByName: user.name } });
-  await attachFiles(e.id, attach);
+  await Promise.all([attachFiles(e.id, attach), noteResidents(e.id, saved.data)]);
   await historyNote(e.id, user.name, { kind: "edit", reason: input.reason?.trim().slice(0, 500) || null, changes });
   return { status: "saved", entry: entryOut(saved, await siteMap()), logs };
 }
@@ -732,7 +806,7 @@ async function serverUpdate(app: LoadedApp, user: CurrentUser | null, args: { id
     data: { data: json, updatedByName: by },
   });
   if (!res.count) throw new Error("CONFLICT: someone else changed this entry a moment ago. Read it again and retry.");
-  await attachFiles(e.id, attach);
+  await Promise.all([attachFiles(e.id, attach), noteResidents(e.id, json)]);
   const reason = typeof args.opts?.reason === "string" ? args.opts.reason.trim().slice(0, 500) || null : null;
   await historyNote(e.id, by, { kind: "edit", reason, changes });
   return serverEntry((await prisma.formEntry.findUnique({ where: { id: e.id } }))!);

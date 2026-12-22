@@ -1030,6 +1030,8 @@ model FormEntry {
 
   notes FormEntryNote[]
   files FormFile[]
+  /// Every resident its answers name (services/entryResidents.ts).
+  residents FormEntryResident[]
 
   /// Follow-up (services/followUp.ts): "open" until someone it's for marks it done; null when the form doesn't track it.
   followUp           String?   @db.NVarChar(16)
@@ -1076,6 +1078,19 @@ model FormEntry {
   @@index([formId, followUp])
   @@index([formId, signOff])
   @@index([signOff, signOffBackupAt])
+}
+
+/// Which residents an entry's answers name: its own (FormEntry.tenantId) and anyone else in
+/// them, like an Encounter's attendees. Kept by services/entryResidents.ts whenever answers are
+/// saved, so a resident's page finds these entries by index instead of reading every answer at
+/// their site. Like FormEntry.tenantId, no foreign key to Tenant.
+model FormEntryResident {
+  entry    FormEntry @relation(fields: [entryId], references: [id], onDelete: Cascade)
+  entryId  String    @db.NVarChar(64)
+  tenantId String    @db.NVarChar(64)
+
+  @@id([entryId, tenantId])
+  @@index([tenantId])
 }
 
 /// A basic form's unfinished answers, kept on the server so they can be picked

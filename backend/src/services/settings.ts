@@ -46,6 +46,8 @@ export const SETTING_DEFAULTS = {
   calendarCategoriesSeeded: "",
   /** Set once older basic-form entries were given the resident they're about (FormEntry.tenantId); see clientTimeline.ts. */
   entryTenantsFilled: "",
+  /** When the last full pass over entries for the residents they name began (ISO); empty until the first one is done. See entryResidents.ts. */
+  entryResidentsUpTo: "",
   /** Test sites only: the made-up programs for their made-up sites (JSON); see testDataSites.ts. */
   testPrograms: "",
 } as const;
