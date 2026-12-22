@@ -2,6 +2,7 @@ import type { Tenant } from "@prisma/client";
 import { prisma } from "../prisma.js";
 import type { CurrentUser } from "../auth/middleware.js";
 import { access, loadLiveApp } from "../apps/runtime.js";
+import { entryResidentsReady } from "./entryResidents.js";
 import { canUseBuiltForm } from "./staffGroups.js";
 
 /**
@@ -16,8 +17,10 @@ import { canUseBuiltForm } from "./staffGroups.js";
  *   1. entries about the resident (FormEntry.tenantId: code forms, and a basic
  *      form's first resident field);
  *   2. entries at their site that name them inside the answers (an Encounter's
- *      attendees, a basic form's second resident field) — their roster id is a
- *      cuid, so finding it in the JSON is exact;
+ *      attendees, a basic form's second resident field), noted when each entry is
+ *      saved (services/entryResidents.ts). Until older entries have been gone
+ *      through once, the answers are searched instead: a roster id is a cuid, so
+ *      finding it in the JSON is exact, but slow;
  *   3. the activity log, for what isn't an entry here: old-site (Gravity Forms)
  *      submissions, API check-ins, server code's roster.logActivity.
  *
@@ -51,11 +54,12 @@ const SAME_ENTRY_MS = 15 * 60 * 1000;
 export async function residentActivity(t: Pick<Tenant, "id" | "siteId">, user: CurrentUser | undefined, take = 25): Promise<{ activities: ResidentActivityItem[]; formSummary: ResidentFormSummary[] }> {
   const live = { status: "active", source: { not: "preview" } } as const;
   const select = { id: true, formId: true, occurredAt: true, createdByName: true } as const;
+  const namesThem = (await entryResidentsReady()) ? { residents: { some: { tenantId: t.id } } } : { data: { contains: `"${t.id}"` } };
   const [direct, counts, mentions, log] = await Promise.all([
     prisma.formEntry.findMany({ where: { tenantId: t.id, ...live }, orderBy: { occurredAt: "desc" }, take, select }),
     prisma.formEntry.groupBy({ by: ["formId"], where: { tenantId: t.id, ...live }, _count: { _all: true }, _max: { occurredAt: true } }),
     prisma.formEntry.findMany({
-      where: { siteId: t.siteId, ...live, data: { contains: `"${t.id}"` }, OR: [{ tenantId: null }, { tenantId: { not: t.id } }] },
+      where: { siteId: t.siteId, ...live, ...namesThem, OR: [{ tenantId: null }, { tenantId: { not: t.id } }] },
       orderBy: { occurredAt: "desc" },
       take: MENTION_CAP,
       select,

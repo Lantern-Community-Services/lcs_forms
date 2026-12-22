@@ -12,6 +12,7 @@ import { FORMAT, FORMAT_VERSION, emptyForm, type FormDoc } from "./engine.js";
 import { parseFormDoc, type DocProblem } from "./schema.js";
 import { convertGravityForms, looksLikeGravityForms } from "./gravityImport.js";
 import { CLINICAL_REFUSAL, auditClinicalExport, isClinicalForm } from "./clinical.js";
+import { noteFormResidents } from "../services/entryResidents.js";
 
 /**
  * Built forms: create, save, publish, version, duplicate, import and export.
@@ -451,6 +452,7 @@ export async function importPayload(payload: unknown, actor: Actor, opts: { with
         createdAt: e.createdAt ? new Date(e.createdAt) : new Date(),
       }));
       for (let i = 0; i < data.length; i += 500) await prisma.formEntry.createMany({ data: data.slice(i, i + 500) });
+      await noteFormResidents(row.id);
       entryCount = data.length;
     }
     result.created.push({ id: row.id, slug: row.slug, title: row.title, entries: entryCount });

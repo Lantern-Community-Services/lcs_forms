@@ -7,6 +7,7 @@ import { migrateSettingKeys } from "./services/settings.js";
 import { backfillFormerNames } from "./services/nameHistory.js";
 import { encryptStoredSsns, ssnEncryptionAvailable } from "./services/ssnCrypto.js";
 import { backfillEntryTenants } from "./services/clientTimeline.js";
+import { startEntryResidents } from "./services/entryResidents.js";
 import { startGeoip } from "./services/geoip.js";
 import { syncSuperAdmins } from "./services/superAdmins.js";
 import { ensureSiteLocations } from "./services/siteLocations.js";
@@ -98,6 +99,9 @@ backfillFormerNames()
 backfillEntryTenants()
   .then((n) => n && console.log(`  Forms: linked ${n} older entries to the resident they're about.`))
   .catch((err) => console.error("[forms] could not link older entries to residents:", err));
+
+// Which residents each entry names (their pages): every entry once, then what changed since.
+startEntryResidents();
 
 // Staff groups (which limited forms each person sees): the starting set on an
 // empty table, then the in-memory copy, kept fresh once a minute.
