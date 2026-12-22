@@ -15,7 +15,7 @@ import { isLocalFile, saveLocalFile } from "@/lib/fillQueue";
 import { isOnline } from "@/lib/offline";
 import { cn, errorMessage } from "@/lib/utils";
 import {
-  ADDRESS_PARTS, DEFAULT_ADDRESS_PARTS, DEFAULT_NAME_PARTS, NAME_PARTS, applyCalculations, formatValue, initialValues, isInputField,
+  ADDRESS_PARTS, DEFAULT_ADDRESS_PARTS, DEFAULT_NAME_PARTS, NAME_PARTS, applyCalculations, fillFromResident, filerSigns, formatValue, initialValues, isInputField,
   pagesOf, renderTemplate, resolveDate, signOffFieldIds, validateValues, visibleFieldIds,
   type Errors, type Field, type FormDoc, type PageInfo, type Values,
 } from "@/lib/formEngine";
@@ -113,7 +113,12 @@ export function FormRenderer({
   initialSiteCode?: string | null;
 }) {
   const saveDrafts = mode === "fill" && doc.settings.saveDrafts !== false && Boolean(draftKey);
-  const fresh = () => ({ ...initialValues(doc, { user }), ...(initial ?? {}) });
+  const fresh = () => {
+    let start: Values = { ...initialValues(doc, { user }), ...(initial ?? {}) };
+    // Opened for a resident: what's filled in from them (fillFrom) is there from the start.
+    for (const f of doc.fields) if (f.type === "resident" && start[f.id]) start = fillFromResident(doc, f.id, { ...start, [f.id]: undefined }, start);
+    return start;
+  };
   // What it opens with: the draft picked, or else this device's copy. A copy of only
   // auto-filled answers (no startedAt) isn't "unfinished answers" (lib: readLocalDraft).
   const [opened] = useState<StartDraft | null>(() => {
@@ -187,7 +192,7 @@ export function FormRenderer({
   /** auto: filled in by the form itself (the only site, the site you're at, a repeater's first row), not by the person. */
   const set = (id: string, v: unknown, auto?: boolean) => {
     if (!auto) touched();
-    setValues((prev) => ({ ...prev, [id]: v }));
+    setValues((prev) => fillFromResident(doc, id, prev, { ...prev, [id]: v }));
     setErrors((prev) => {
       if (!Object.keys(prev).some((k) => k === id || k.startsWith(`${id}.`))) return prev;
       const next = { ...prev };
@@ -358,7 +363,7 @@ export function FormRenderer({
             </div>
           ) : f.signOff && signedLater?.has(f.id) ? (
             <div key={f.id} className={cn(widthClass(f), paired(f) && "md:row-span-2", f.cssClass)} data-field={f.id}>
-              <SignOffSlot field={f} doc={doc} value={computed[f.id]} editing={mode === "edit"} />
+              <SignOffSlot field={f} doc={doc} needed={signedLater} value={computed[f.id]} editing={mode === "edit"} />
             </div>
           ) : null
         )}
@@ -1005,6 +1010,7 @@ function signersInWords(by: { kind: string; [key: string]: unknown }[]): string 
       case "person": return String(r.name || r.email);
       case "group": return "a staff group";
       case "field": return "the person the form names";
+      case "submitter": return "whoever filed it";
       default: return "";
     }
   });
@@ -1016,9 +1022,19 @@ function signersInWords(by: { kind: string; [key: string]: unknown }[]): string 
  * whoever fills the form in sees it's coming and who signs it. Its signer's own questions (the
  * date signed) go with it. Reopening an entry, it shows the signature once signed.
  */
-function SignOffSlot({ field: f, doc, value, editing }: { field: Field; doc: FormDoc; value: unknown; editing: boolean }) {
+function SignOffSlot({ field: f, doc, needed, value, editing }: { field: Field; doc: FormDoc; needed: Set<string>; value: unknown; editing: boolean }) {
   const who = signersInWords(f.signOff?.by ?? []);
-  const also = (f.signOff?.fields ?? []).map((id) => doc.fields.find((x) => x.id === id)?.label || id);
+  // Staff signing their own once the others have: "You sign it", not "someone is asked to".
+  const own = filerSigns(f) && f.signOff!.by.length === 1;
+  // The one it waits for: the nearest up its chain that these answers call for (services/signOff.ts waitsFor).
+  const seen = new Set([f.id]);
+  let first = doc.fields.find((x) => x.id === f.signOff?.after);
+  while (first && !needed.has(first.id) && !seen.has(first.id)) {
+    seen.add(first.id);
+    first = doc.fields.find((x) => x.id === first!.signOff?.after);
+  }
+  const before = first && needed.has(first.id) ? first.label || first.id : null;
+  const also = (f.signOff?.fields ?? []).filter((id) => needed.has(id)).map((id) => doc.fields.find((x) => x.id === id)?.label || id);
   const signed = typeof value === "string" && value !== "";
   return (
     <div>
@@ -1030,8 +1046,8 @@ function SignOffSlot({ field: f, doc, value, editing }: { field: Field; doc: For
           <PenLine className="mt-0.5 h-4 w-4 shrink-0" aria-hidden />
           <span>
             {editing ? "Not signed yet. " : "Signed after this is filed. "}
-            {who ? `${who.charAt(0).toUpperCase()}${who.slice(1)} ${editing ? "signs it on the entry" : "is asked to sign it on the entry"}` : "It's signed on the entry"}
-            {also.length ? `, and fills in ${also.join(" and ")}` : ""}.
+            {own ? `${editing ? "Whoever filed it signs" : "You sign"} it on the entry${before ? `, once “${before}” is signed` : ""}` : who ? `${who.charAt(0).toUpperCase()}${who.slice(1)} ${editing ? "signs it on the entry" : "is asked to sign it on the entry"}` : "It's signed on the entry"}
+            {also.length ? `, and ${own && !editing ? "fill" : "fills"} in ${also.join(" and ")}` : ""}.
           </span>
         </p>
       )}

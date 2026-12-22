@@ -17,7 +17,7 @@ import { VACANCY_READY, VACANCY_STATUSES } from "./vacancies.js";
  * each with a program and a type, a few vacant (the people who moved out left
  * them, with their stays) at different standings, a recent move-in with its
  * first-month checklist, someone away, someone on the roster without a unit,
- * families at two household sites, last month's housing assessments done, client
+ * families at two household sites, the last benefits checks done, client
  * information for most residents, and a few applicants at each site for its
  * vacant units (the recent move-in among them). Nothing when case management is off.
  */
@@ -204,14 +204,14 @@ export async function addCaseManagementData(ctx: Ctx): Promise<CaseManagementSum
       summary.away++;
     }
 
-    // Last month's housing assessments: most done, a few not.
-    const lastMonth = await prisma.tenant.findMany({ where: { siteId: site.id, status: "active", movedIn: true, unitId: { not: null } }, select: { id: true, stays: { where: { moveOutDate: null }, select: { id: true }, take: 1 } } });
+    // The benefits check before the one that's open: most done, a few not.
+    const living = await prisma.tenant.findMany({ where: { siteId: site.id, status: "active", movedIn: true, unitId: { not: null } }, select: { id: true, stays: { where: { moveOutDate: null }, select: { id: true }, take: 1 } } });
     const done: Prisma.TenantTaskCreateManyInput[] = [];
-    for (const t of lastMonth) {
+    for (const t of living) {
       const due = addDays(today, -(20 + crypto.randomInt(10)));
       const doneOn = chance(0.85) ? addDays(due, crypto.randomInt(9) - 4) : null;
       done.push({
-        tenantId: t.id, siteId: site.id, stayId: t.stays[0]?.id ?? null, key: "housing_assessment", label: "Housing Assessment", dueOn: new Date(`${due}T00:00:00Z`),
+        tenantId: t.id, siteId: site.id, stayId: t.stays[0]?.id ?? null, key: "benefits_check", label: "Benefits Check", dueOn: new Date(`${due}T00:00:00Z`),
         status: doneOn ? "done" : "skipped", doneOn: doneOn ? new Date(`${doneOn}T00:00:00Z`) : null, doneByName: doneOn ? "Made-up staff" : null, note: doneOn ? null : "Made-up: resident unavailable",
       });
     }

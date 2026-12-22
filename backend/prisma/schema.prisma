@@ -494,8 +494,8 @@ model TenantAbsence {
 }
 
 /// The move-in checklist (services/checklist.ts): paperwork due by a date — the
-/// Initial Assessment within 3 days of moving in, a Housing Assessment every
-/// month, and so on. Open until done (or skipped); a recurring one makes the next.
+/// Initial Assessment within 3 days of moving in, Benefits every 90 days,
+/// and so on. Open until done (or skipped); a recurring one makes the next.
 model TenantTask {
   id         String    @id @default(cuid()) @db.NVarChar(64)
   tenant     Tenant    @relation(fields: [tenantId], references: [id], onDelete: Cascade)
@@ -685,6 +685,12 @@ model CalendarEvent {
   sourceFormId  String?           @db.NVarChar(64)
   /// The form's own reference for it, e.g. the entry id of the request.
   sourceRef     String?           @db.NVarChar(255)
+  /// Only this person sees it (User id), on the calendar and in their own Outlook: a date
+  /// they put on a form, such as a client's next appointment (services/entryDates.ts).
+  /// Nobody else does, Admins and shared mailboxes included. Null: seen by its sites.
+  privateToId   String?           @db.NVarChar(64)
+  /// The question of the entry (sourceRef) the date is from ("appointments.date.0" in a repeater's row).
+  sourceField   String?           @db.NVarChar(160)
   /// People the form invites by name (ctx.calendar.form `invitees`), as JSON
   /// [{ email, name }]. They get the Outlook invite whatever their calendar
   /// choices, besides anyone following its sites. A form's event may have no
@@ -740,6 +746,7 @@ model CalendarEvent {
   @@index([lastDate])
   @@index([sourceFormId, sourceRef])
   @@index([roomId])
+  @@index([privateToId, startDate])
 }
 
 /// A room at a site that calendar events book, e.g. the Main Office's small and

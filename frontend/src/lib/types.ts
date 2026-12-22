@@ -509,6 +509,8 @@ export interface CalendarOccurrence {
   pending: boolean;
   /** The code form that owns it (changes happen there) and its reference, e.g. a request's entry id. */
   source: { slug: string; title: string; ref: string | null } | null;
+  /** Only the signed-in person sees it: a date they put on the form in `source` (its `ref` is the entry). */
+  onlyMe: boolean;
   /** The room it books (the Main Office's conference rooms), if any. */
   room: { id: string; name: string; siteName: string } | null;
 }
