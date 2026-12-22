@@ -18,7 +18,7 @@ import { caseManagementLink } from "./caseManagementHome.js";
  * Dates are calendar days ("YYYY-MM-DD", stored as @db.Date), counted in New York.
  */
 
-export type Every = "month" | "year";
+export type Every = "month" | "year" | "90days";
 export interface ScheduleItem {
   key: string;
   label: string;
@@ -26,7 +26,7 @@ export interface ScheduleItem {
   forms: string[];
   /** Due this many days after moving in. */
   afterMoveIn?: number;
-  /** Due every month / year from moving in (the first one a month / year in). */
+  /** Due every month / year / 90 days from moving in (the first one a month / year / 90 days in). */
   every?: Every;
   /** Due this many days after moving out (made by the move-out). */
   afterMoveOut?: number;
@@ -47,7 +47,8 @@ export const SCHEDULE: readonly ScheduleItem[] = [
   { key: "face_sheet", label: "Face Sheet", forms: ["face-sheet"], afterMoveIn: 3 },
   { key: "hmis_project_start", label: "HMIS Project Start Assessment", forms: ["hmis-assessment"], afterMoveIn: 30, when: { field: HMIS_STAGE, values: ["1"] } },
   { key: "psychosocial", label: "Psychosocial", forms: ["psychosocial"], afterMoveIn: 30, when: PSYCHOSOCIAL_DONE },
-  { key: "housing_assessment", label: "Housing Assessment", forms: ["housing-assessment"], every: "month" },
+  { key: "benefits", label: "Benefits", forms: ["benefits"], afterMoveIn: 30 },
+  { key: "benefits_check", label: "Benefits Check", forms: ["benefits"], every: "90days" },
   { key: "hmis_annual", label: "HMIS Annual Assessment", forms: ["hmis-assessment"], every: "year", when: { field: HMIS_STAGE, values: ["5"] } },
   { key: "psychosocial_annual", label: "Annual Psychosocial", forms: ["psychosocial"], every: "year", when: PSYCHOSOCIAL_DONE },
   { key: "face_sheet_annual", label: "Annual Face Sheet", forms: ["face-sheet"], every: "year" },
@@ -96,7 +97,7 @@ export function addMonths(ymdStr: string, n: number): string {
   return ymd(first);
 }
 
-const step = (ymdStr: string, every: Every, n = 1) => (every === "month" ? addMonths(ymdStr, n) : addMonths(ymdStr, 12 * n));
+const step = (ymdStr: string, every: Every, n = 1) => (every === "90days" ? addDays(ymdStr, 90 * n) : addMonths(ymdStr, every === "month" ? n : 12 * n));
 
 /** The first occurrence of a recurring task on or after `from`, counting from `anchor` (their move-in). */
 function nextOccurrence(anchor: string, every: Every, from: string): string {
@@ -112,8 +113,8 @@ type Tx = Prisma.TransactionClient;
 
 /**
  * The checklist for a stay that just began. `fresh`: a real move-in (or
- * transfer) — the 3- and 30-day paperwork plus the first monthly and yearly
- * ones. Not fresh: someone who already lived here when units were set up —
+ * transfer) — the 3- and 30-day paperwork plus the first of each recurring
+ * one. Not fresh: someone who already lived here when units were set up —
  * only the recurring ones, from the next one due, so nobody starts with years
  * of overdue paperwork.
  */

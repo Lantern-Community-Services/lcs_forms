@@ -8,7 +8,7 @@ import { canAccessSite, requireAuth, requirePermission } from "../auth/middlewar
 import { resolveSite, sitesInScope } from "../services/siteScope.js";
 import { loadRoster } from "../services/rosterQuery.js";
 import { filterRoster, parseSearchParam } from "../services/rosterFilter.js";
-import { residentPrograms } from "../services/residentProgram.js";
+import { residentProgram, residentPrograms } from "../services/residentProgram.js";
 import { exportFilename, scopeLabel, toCsv, toPdf, toXlsx, type ExportContext } from "../services/rosterExport.js";
 import { actorOf, audit, auditView, diff } from "../services/audit.js";
 import { attentionHours, caseManagementEnabled, clientInfoEnabled } from "../services/settings.js";
@@ -235,7 +235,7 @@ tenantsRouter.get(
       ...(seesClientInfo ? [] : PROFILE_AUDIT_ACTIONS.filter((a) => !(a === "tenant.ssn_viewed" && perms.includes("clients.sensitive")))),
       ...(perms.includes("roster.intake") ? [] : INTAKE_AUDIT_ACTIONS),
     ];
-    const [{ activities, formSummary }, history, names] = await Promise.all([
+    const [{ activities, formSummary }, history, names, program] = await Promise.all([
       // Every form's entries about them, plus the activity log (services/residentActivity.ts).
       residentActivity(t, req.user),
       prisma.auditEvent.findMany({
@@ -245,9 +245,12 @@ tenantsRouter.get(
       }),
       // Every rename, however long ago: History above stops at 40 events.
       nameHistory(t),
+      // For a form opened for them (?tenant=): the same program the roster list gives.
+      residentProgram(t),
     ]);
     res.json({
       ...serializeTenant(t, await attentionHours()),
+      ...(program ? { program } : {}),
       activities,
       formSummary,
       history: history.map((h) => auditView(h, req.user?.permissions.includes("audit.view") ?? false)),

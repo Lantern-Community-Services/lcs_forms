@@ -16,6 +16,7 @@ import { isInternalAddress } from "../services/emailTemplate.js";
 import { notify } from "../services/notifications.js";
 import { emailValues, entryInput, outcomeNote, routeEmail, routeQuietly } from "../services/routing.js";
 import { canFollowUp, checklistCount, checklistFor, loadFollowUp, openFollowUp, parseDoneValues, type FollowUpSettings } from "../services/followUp.js";
+import { syncEntryDates } from "../services/entryDates.js";
 import { askAfterEdit, isSignerOn, keepSignOffAnswers, openSignOffs, parseSigned, signOffsAfterEdit } from "../services/signOff.js";
 import { movedRuleCheck } from "../services/ruleConversion.js";
 import { TZ, stamp } from "../services/exportCommon.js";
@@ -439,6 +440,8 @@ export async function submitEntry(input: SubmitInput) {
   await openFollowUp(form, entry.id);
   // Waits for its sign-offs (a supervisor's signature) when it needs any.
   await openSignOffs(form, filled.doc, entry);
+  // Its dates marked for the calendar (a next appointment) go on theirs.
+  await syncEntryDates(form, filled.doc, entry);
 
   // The roster hears that these residents were seen.
   for (const f of filled.doc.fields) {
@@ -936,6 +939,7 @@ async function saveEdit(form: BuiltForm, doc: FormDoc, entry: FormEntry, incomin
 
   const updated = (await prisma.formEntry.findUnique({ where: { id: entry.id } }))!;
   if (signOff?.opened.length) askAfterEdit(form, updated, signOff.opened);
+  await syncEntryDates(form, doc, updated);
   return updated;
 }
 
