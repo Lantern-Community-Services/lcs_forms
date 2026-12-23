@@ -4,10 +4,9 @@ import { badRequest, HttpError } from "../http.js";
 import { audit, type Actor } from "./audit.js";
 import { caseManagementEnabled } from "./settings.js";
 import { clockAfterHold, displayName, HOLD_CLOCK, isOnHold, publicTenant } from "./roster.js";
-import { MOVE_OUT_REASONS, programs, UNIT_TYPES, US_STATES } from "./clientFields.js";
+import { MOVE_OUT_REASONS, programs, US_STATES } from "./clientFields.js";
 import { addExitTask, cancelOpenTasks, day, SCHEDULE, tasksForStay, todayNY, ymd } from "./checklist.js";
 import { notifyQuietly } from "./notifications.js";
-import { occupied, VACANCY_STATUSES, vacancyOut, vacatedOn } from "./vacancies.js";
 
 /**
  * Where residents live (case management): units, moving in and out, being away.
@@ -94,6 +93,8 @@ export const EXIT_DESTINATIONS = [
   "Worker unable to determine",
 ] as const;
 
+export const UNIT_TYPES = ["Studio", "1-Bedroom", "2-Bedrooms", "3-Bedrooms", "SRO"] as const;
+
 export function residencyMeta() {
   return {
     relations: HOUSEHOLD_RELATIONS,
@@ -103,7 +104,6 @@ export function residencyMeta() {
     awayReasons: AWAY_REASONS,
     exitDestinations: EXIT_DESTINATIONS,
     unitTypes: UNIT_TYPES,
-    vacancyStatuses: VACANCY_STATUSES,
     states: US_STATES,
     programs: programs(),
     schedule: SCHEDULE.map(({ key, label, afterMoveIn, every, afterMoveOut }) => ({ key, label, afterMoveIn, every, afterMoveOut })),
@@ -182,8 +182,6 @@ export function unitOut(u: Unit, occupants: OccupantRow[]) {
     active: u.active,
     vacant: occupants.length === 0,
     vacantSince: occupants.length === 0 && u.vacantSince ? ymd(u.vacantSince) : null,
-    /** Vacant (and in use): its status, estimated ready date and notes (services/vacancies.ts). */
-    vacancy: occupants.length === 0 && u.active ? vacancyOut(u) : null,
     occupants: occupantsOut(occupants),
   };
 }
@@ -311,7 +309,7 @@ export async function seedUnits(ctx: Ctx, site: SiteRow) {
         await tasksForStay(tx, { tenantId: p.id, siteId: site.id, stayId: stay.id, moveIn, fresh: false, today });
         linked++;
       }
-      await tx.unit.update({ where: { id: unit.id }, data: occupied });
+      await tx.unit.update({ where: { id: unit.id }, data: { vacantSince: null } });
     }, CASE_TX);
   }
   await audit({ actor: ctx.actor, action: "units.seeded", siteId: site.id, summary: `Set up units at ${site.name} from the roster: ${added} new ${added === 1 ? "unit" : "units"}, ${linked} ${linked === 1 ? "person" : "people"} linked` });
@@ -396,7 +394,7 @@ export async function moveIn(ctx: Ctx, opts: { unitId: string; date: unknown; pe
       });
       await tasksForStay(tx, { tenantId: t.id, siteId: unit.siteId, stayId: stay.id, moveIn: date, fresh: true });
     }
-    await tx.unit.update({ where: { id: unit.id }, data: occupied });
+    await tx.unit.update({ where: { id: unit.id }, data: { vacantSince: null } });
   }, CASE_TX);
 
   const names = plan.map((p) => displayName(byId.get(p.tenantId)!));
@@ -482,9 +480,9 @@ export async function transfer(ctx: Ctx, opts: { tenantIds: string[]; toUnitId: 
       });
       if (t.siteId !== unit.siteId) await tx.tenantTask.updateMany({ where: { tenantId: t.id, status: "open" }, data: { siteId: unit.siteId } });
     }
-    await tx.unit.update({ where: { id: unit.id }, data: occupied });
+    await tx.unit.update({ where: { id: unit.id }, data: { vacantSince: null } });
     for (const u of fromUnits) {
-      if (!(await tx.tenant.count({ where: { unitId: u, status: "active" } }))) await tx.unit.update({ where: { id: u }, data: vacatedOn(date) });
+      if (!(await tx.tenant.count({ where: { unitId: u, status: "active" } }))) await tx.unit.update({ where: { id: u }, data: { vacantSince: day(date) } });
     }
   }, CASE_TX);
   for (const t of tenants) {
@@ -591,7 +589,7 @@ export async function moveOut(
       await tx.tenant.updateMany({ where: { id: { in: promote.members.map((m) => m.id) } }, data: { householdHeadId: promote.newHead.id } });
     }
     for (const u of units) {
-      if (!(await tx.tenant.count({ where: { unitId: u, status: "active" } }))) await tx.unit.update({ where: { id: u }, data: vacatedOn(date) });
+      if (!(await tx.tenant.count({ where: { unitId: u, status: "active" } }))) await tx.unit.update({ where: { id: u }, data: { vacantSince: day(date) } });
     }
   }, CASE_TX);
 
@@ -653,7 +651,7 @@ export async function releaseForRemoval(ctx: Ctx, t: Tenant, reason: string) {
     }
     await tx.tenant.update({ where: { id: t.id }, data: { unitId: null, householdHeadId: null, awaySince: null, awayReason: null } });
     if (t.unitId && !(await tx.tenant.count({ where: { unitId: t.unitId, status: "active" } }))) {
-      await tx.unit.update({ where: { id: t.unitId }, data: vacatedOn(date) });
+      await tx.unit.update({ where: { id: t.unitId }, data: { vacantSince: day(date) } });
     }
   }, CASE_TX);
 }
@@ -699,7 +697,7 @@ export async function afterRestore(ctx: Ctx, t: Tenant, undo: boolean) {
           });
         }
       }
-      await tx.unit.update({ where: { id: unit.id }, data: occupied });
+      await tx.unit.update({ where: { id: unit.id }, data: { vacantSince: null } });
       await tx.tenantTask.deleteMany({ where: { tenantId: t.id, key: "hmis_project_exit", status: "open", stayId: last.id } });
       await tx.tenantTask.updateMany({ where: { tenantId: t.id, status: "cancelled", updatedAt: { gte: new Date(last.updatedAt.getTime() - 60_000) } }, data: { status: "open" } });
     }, CASE_TX);

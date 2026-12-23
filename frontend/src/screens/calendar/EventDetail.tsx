@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import { useNavigate } from "react-router-dom";
-import { AlignLeft, Building2, DoorOpen, ExternalLink, Hourglass, Lock, MapPin, Pencil, Repeat, Tag as TagIcon, Trash2, Video } from "lucide-react";
+import { AlignLeft, Building2, DoorOpen, ExternalLink, Hourglass, MapPin, Pencil, Repeat, Tag as TagIcon, Trash2, Video } from "lucide-react";
 import { ResponsiveDialog } from "@/components/ui/responsive-dialog";
 import { Button } from "@/components/ui/button";
 import { relativeDayName, whenText } from "@/lib/calendar";
@@ -11,11 +11,9 @@ import { colorOf, type ColorOf } from "./colors";
 
 /**
  * A code form's own event opens there: the form's first page, with ?ref= (its
- * reference, e.g. a request's entry id) for the form to show. A date the person
- * put on a form (onlyMe) opens the entry it's on.
+ * reference, e.g. a request's entry id) for the form to show.
  */
-const sourceLink = (s: { slug: string; ref: string | null }, onlyMe: boolean) =>
-  onlyMe && s.ref ? `/f/${encodeURIComponent(s.slug)}/entries/${encodeURIComponent(s.ref)}` : `/apps/${encodeURIComponent(s.slug)}${s.ref ? `?ref=${encodeURIComponent(s.ref)}` : ""}`;
+const sourceLink = (s: { slug: string; ref: string | null }) => `/apps/${encodeURIComponent(s.slug)}${s.ref ? `?ref=${encodeURIComponent(s.ref)}` : ""}`;
 
 /**
  * One occurrence: when, how it repeats, who it's for, where, and the notes.
@@ -44,7 +42,7 @@ export function EventDetail({
       title={occ?.title ?? ""}
       footer={
         occ?.source ? (
-          <Button variant="secondary" onClick={() => navigate(sourceLink(occ.source!, occ.onlyMe))} className="min-h-[44px] flex-1 md:min-h-0 md:flex-none">
+          <Button variant="secondary" onClick={() => navigate(sourceLink(occ.source!))} className="min-h-[44px] flex-1 md:min-h-0 md:flex-none">
             <ExternalLink className="h-4 w-4" /> {t("Open in {form}", { form: occ.source.title })}
           </Button>
         ) : occ?.canEdit ? (
@@ -87,8 +85,7 @@ export function EventDetail({
               {occ.changed && <span className="mt-0.5 block text-label text-muted">{t("This one was changed on its own.")}</span>}
             </Row>
           )}
-          {(occ.allSites || occ.sites.length > 0) && <Row icon={<Building2 className="h-4 w-4" />}>{occ.allSites ? t("Every site") : occ.sites.map((s) => s.name).join(", ")}</Row>}
-          {occ.onlyMe && <Row icon={<Lock className="h-4 w-4" />}>{t("Only you see this. It follows the date on the form you filed.")}</Row>}
+          <Row icon={<Building2 className="h-4 w-4" />}>{occ.allSites ? t("Every site") : occ.sites.map((s) => s.name).join(", ")}</Row>
           {color.name && <Row icon={<TagIcon className="h-4 w-4" />}>{color.name}</Row>}
           {occ.teamsJoinUrl && (
             <Row icon={<Video className="h-4 w-4" />}>

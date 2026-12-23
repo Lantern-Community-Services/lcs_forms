@@ -10,7 +10,7 @@ import { Button } from "@/components/ui/button";
 import { Input, Textarea } from "@/components/ui/input";
 import { Field } from "@/components/ui/label";
 import { Avatar } from "@/components/ui/avatar";
-import { rosterWords, TenantStatusBadge } from "@/components/ui/badge";
+import { TenantStatusBadge } from "@/components/ui/badge";
 import { LoadingState, EmptyState } from "@/components/ui/misc";
 import { useToast } from "@/components/ui/toast";
 import { RemoveDialog } from "@/components/roster/RemoveDialog";
@@ -301,8 +301,7 @@ export function TenantDetailPage() {
           )}
           {tenant.status === "archived" && (
             <p className="mt-4 rounded-input bg-subtle px-3 py-2 text-label text-ink">
-              {/* rosterWords is English marked with tKey; archive reasons are the fixed list in RemoveDialog (REASON_WORDS). */}
-              {t(rosterWords(caseManagement).off)} {formatDate(tenant.archivedAt)} — {tenant.archiveReason ? t(tenant.archiveReason) : null}
+              {t("Removed")} {formatDate(tenant.archivedAt)} — {tenant.archiveReason ? t(tenant.archiveReason) : null}
             </p>
           )}
         </Card>

@@ -47,7 +47,7 @@ function prefillFor(doc: FormDoc, person: TenantDetail): { values: Values; siteC
   const values: Values = {};
   const rf = residentField(doc);
   if (rf) {
-    values[rf.id] = { id: person.id, name: person.displayName, unit: person.unit ?? undefined, ...(person.program ? { program: person.program } : {}) };
+    values[rf.id] = { id: person.id, name: person.displayName, unit: person.unit ?? undefined };
     if (rf.siteField && siteCode) values[rf.siteField] = siteCode;
   }
   return { values, siteCode: doc.settings.requireSite ? siteCode : null };
