@@ -78,7 +78,7 @@ export function printPdf(blob: Blob): Promise<void> {
  * The URL is expected to come from the server, so the file always matches
  * what's on screen, and the export is audited there.
  */
-export function useFileExport(buildUrl: (format: ExportFormat, inline?: boolean) => string) {
+export function useFileExport(buildUrl: (format: ExportFormat, inline?: boolean) => string, opts: { /** The server says what's on screen is out of date (409). */ onStale?: () => void } = {}) {
   const toast = useToast();
   const [busy, setBusy] = useState<ExportFormat | "print" | null>(null);
 
@@ -95,7 +95,8 @@ export function useFileExport(buildUrl: (format: ExportFormat, inline?: boolean)
       a.remove();
       setTimeout(() => URL.revokeObjectURL(url), 30_000);
     } catch (e) {
-      toast(errorMessage(e, "Export failed."), "error");
+      if (opts.onStale && e instanceof ApiError && e.status === 409) opts.onStale();
+      else toast(errorMessage(e, "Export failed."), "error");
     } finally {
       setBusy(null);
     }

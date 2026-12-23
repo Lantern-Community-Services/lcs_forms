@@ -34,7 +34,7 @@ export function registerNotificationTools(tool: ToolRegistrar, need: (scope: str
       types: Object.entries(NOTIFICATION_TYPES).map(([k, t]) => ({ key: k, label: t.label, description: t.description, defaultInApp: t.inApp, defaultEmail: t.email })),
       sendableByApiKey: API_NOTIFY_TYPES,
       sendableByForms: ["forms.message", "forms.entry"],
-      roles: ROLES.map((r) => ({ key: r.key, name: r.name, everySite: r.allSites })),
+      roles: ROLES.filter((r) => !r.summaryOnly).map((r) => ({ key: r.key, name: r.name, everySite: r.allSites })),
       rules: [
         "Only people with an active account are notified. Addresses that aren't one come back in `unknown`.",
         "Everything is sent as a notification type: the site's own (types below), each route of each form, or a form's follow-up. On Profile → Notifications each person sees every type that could reach them and chooses: in the app or not, and email as it comes, in their daily summary (at an hour they pick), or not at all. A type set \"required\" always shows in the app; \"locked\" can't be changed. See get_notification_types. Pass `form` so people can tell your notifications apart.",

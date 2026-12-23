@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useNavigate } from "react-router-dom";
-import { Bell, CalendarDays, ClipboardCheck, Contact, CornerDownLeft, Home, LayoutGrid, Search, UserRound } from "lucide-react";
+import { BarChart3, Bell, CalendarDays, ClipboardCheck, Contact, CornerDownLeft, Home, LayoutGrid, Search, UserRound } from "lucide-react";
 import { useAuth } from "@/lib/auth";
 import { cn } from "@/lib/utils";
 import { Avatar } from "@/components/ui/avatar";
@@ -71,6 +71,7 @@ export function CommandPalette() {
         ...(can("roster.view") ? [{ key: "roster", group: goTo, label: t("Roster"), Icon: Contact, to: ROSTER_URL }] : []),
         ...(can("roster.view") && can("roster.archive") ? [{ key: "review", group: goTo, label: t("Check in residents"), meta: t("Roster review"), Icon: ClipboardCheck, to: "/roster/review" }] : []),
         ...(can("calendar.view") ? [{ key: "cal", group: goTo, label: t("Calendar"), Icon: CalendarDays, to: "/calendar" }] : []),
+        ...(can("reports.summary") ? [{ key: "reports", group: goTo, label: t("Reports"), Icon: BarChart3, to: "/reports" }] : []),
         { key: "forms", group: goTo, label: t("All forms"), Icon: LayoutGrid, to: "/forms" },
         { key: "notes", group: goTo, label: t("Notifications"), Icon: Bell, to: "/notifications" },
         { key: "profile", group: goTo, label: t("Profile & settings"), Icon: UserRound, to: "/profile" },

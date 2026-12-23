@@ -103,7 +103,7 @@ export function CatalogCardPage() {
       ? [...a.groupIds.map(groupName), ...(a.titles ?? []), ...(a.siteTypes ?? []).map(siteTypeWords), ...(a.userIds.length ? [`${a.userIds.length} ${a.userIds.length === 1 ? "person" : "people"}`] : [])].join(", ")
       : null;
   // Admins see every form regardless, so they aren't offered as a choice.
-  const limitable = (allRoles ?? []).filter((r) => r.key !== "admin");
+  const limitable = (allRoles ?? []).filter((r) => r.key !== "admin" && !r.summaryOnly);
 
   // Start once the catalog (and, for an existing card, the built forms) are in.
   useEffect(() => {

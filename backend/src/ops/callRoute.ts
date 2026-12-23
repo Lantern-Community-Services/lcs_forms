@@ -2,6 +2,7 @@ import crypto from "node:crypto";
 import type { Router } from "express";
 import { HttpError } from "../http.js";
 import type { CurrentUser } from "../auth/middleware.js";
+import { isSummaryOnly } from "../services/permissions.js";
 import type { ResolvedKey } from "../services/apiKeys.js";
 
 export interface RouteCall {
@@ -39,6 +40,8 @@ export interface RouteResult {
  * Nothing here is logged: the bodies can hold resident details.
  */
 export function callRoute(router: Router, call: RouteCall, as: { user: CurrentUser; apiKey?: ResolvedKey; from?: CallFrom }): Promise<RouteResult> {
+  // Run in-process, so app.ts's gate (auth/summaryOnly.ts) never sees it: someone who only has the Reports page gets nothing here.
+  if (isSummaryOnly(as.user.roleKey)) return Promise.reject(new HttpError(403, "Your account only opens the Reports page."));
   const query = Object.fromEntries(Object.entries(call.query ?? {}).filter(([, v]) => v !== undefined && v !== "")) as Record<string, string>;
   const qs = new URLSearchParams(query).toString();
   const url = call.path + (qs ? `?${qs}` : "");

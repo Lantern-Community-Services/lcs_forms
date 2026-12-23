@@ -98,6 +98,11 @@ export const PERMISSIONS = [
    * turns on. Never Arete Staff. See permissionsFor().
    */
   "clients.sensitive",
+  /**
+   * The Reports page (services/summaryReports.ts): totals for every site, with small
+   * numbers hidden, never a name or a record. All a Board Viewer has; Admins have it too.
+   */
+  "reports.summary",
 ] as const;
 
 export type PermissionKey = (typeof PERMISSIONS)[number];
@@ -116,6 +121,13 @@ export interface RoleDef {
    * every form the person's groups and each form's limits allow.
    */
   forms?: string[];
+  /**
+   * Totals only (Board Viewer): the Reports page and nothing else. No per-person
+   * switch, staff group, job title or given form adds anything; every other API
+   * address is refused (auth/summaryOnly.ts); no Claude connection; and nothing
+   * about a form or a resident is ever sent to them. Ask isSummaryOnly().
+   */
+  summaryOnly?: true;
 }
 
 /**
@@ -186,6 +198,18 @@ export const ROLES: RoleDef[] = [
     allSites: false,
     forms: ["supportive-incidents", "shelter-incidents"],
   },
+  {
+    // A board member (Steven Pena, 2026-12-23): oversight reports without seeing anyone's
+    // information. Set on the person, never worked out from their email address: other
+    // aretenyc.com accounts stay Arete Staff. Only an Admin gives it out (not in SITE_ROLE_KEYS).
+    key: "board_viewer",
+    name: "Board Viewer",
+    description: "Board members: runs the summary reports (totals for every site, with small numbers hidden) and nothing else. No residents, forms, entries, calendar or notifications.",
+    permissions: ["reports.summary"],
+    allSites: true,
+    forms: [],
+    summaryOnly: true,
+  },
 ];
 
 export const DEFAULT_ROLE_KEY = "site_staff";
@@ -219,6 +243,15 @@ export const RETIRED_ROLES: Record<string, string> = {
  */
 export const SITE_ROLE_KEYS = ["site_manager", "site_staff", "main_office"];
 
+/** The roles that see totals only (RoleDef.summaryOnly), for database filters. */
+export const SUMMARY_ONLY_ROLE_KEYS = ROLES.filter((r) => r.summaryOnly).map((r) => r.key);
+
+/** Whether this role sees totals only (Board Viewer). Everything that must leave them out asks this. */
+export const isSummaryOnly = (roleKey: string | null | undefined) => Boolean(roleKey && SUMMARY_ONLY_ROLE_KEYS.includes(roleKey));
+
+/** Said wherever something is refused because of it. */
+export const SUMMARY_ONLY_REFUSAL = "A Board Viewer only sees the Reports page, so they can't be given anything else.";
+
 export function roleFor(key: string): RoleDef {
   const k = LEGACY_ROLES[key] ?? RETIRED_ROLES[key] ?? key;
   return ROLES.find((r) => r.key === k) ?? ROLES.find((r) => r.key === DEFAULT_ROLE_KEY)!;
@@ -237,6 +270,8 @@ export function permissionsFor(
   role: RoleDef,
   person: { calendarEditor?: boolean | null; rosterEditor?: boolean | null; clientInfoAccess?: boolean | null; sensitiveInfoAccess?: boolean | null; globalAdmin?: boolean | null; viewAsEnabled?: boolean | null }
 ): PermissionKey[] {
+  // Totals only: no switch adds to it, whatever was left on from another role.
+  if (role.summaryOnly) return role.permissions;
   const extra: PermissionKey[] = [];
   // Editing needs a role that reads the calendar at all (not Arete Staff).
   if (person.calendarEditor && role.permissions.includes("calendar.view") && !role.permissions.includes("calendar.edit")) extra.push("calendar.edit");

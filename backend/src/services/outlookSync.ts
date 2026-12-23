@@ -1,8 +1,8 @@
 import crypto from "node:crypto";
 import { prisma } from "../prisma.js";
 import { appBaseUrl, env, ssoConfigured } from "../env.js";
-import { roleFor } from "./permissions.js";
-import { NoGraphToken, graphAccessTokenFor, graphTokensEnabled, useTokensForTests, withGraphToken } from "./graphTokens.js";
+import { SUMMARY_ONLY_ROLE_KEYS, roleFor } from "./permissions.js";
+import { NoGraphToken, dropGraphToken, graphAccessTokenFor, graphTokensEnabled, useTokensForTests, withGraphToken } from "./graphTokens.js";
 import { graphToken as appGraphToken } from "./mailer.js";
 import { addDays, toGraphRecurrence, type Recurrence } from "../calendar/recurrence.js";
 import { isStaffDomain } from "../auth/entra.js";
@@ -394,7 +394,8 @@ function jsonList(text: string | null | undefined): unknown[] {
 /**
  * The people a code form invited by name (ctx.calendar.form invitees), as
  * recipients. They're always sent the invite, so they never get a quiet copy.
- * Someone without an account here is invited by address alone.
+ * Someone without an account here is invited by address alone. A Board Viewer
+ * has no calendar, so isn't invited (and an invite they had is taken back).
  */
 async function namedRecipients(text: string | null | undefined): Promise<Recipient[]> {
   const list = jsonList(text)
@@ -405,7 +406,10 @@ async function namedRecipients(text: string | null | undefined): Promise<Recipie
     where: { email: { in: list.map((p) => p.email) }, status: { in: ["active", "invited"] } },
     select: { id: true, email: true, name: true, calendarReminderMinutes: true, calendarAllDayFree: true },
   });
-  return list.map((p) => {
+  const boardViewers = new Set(
+    (await prisma.user.findMany({ where: { email: { in: list.map((p) => p.email) }, roleKey: { in: SUMMARY_ONLY_ROLE_KEYS } }, select: { email: true } })).map((u) => u.email.toLowerCase())
+  );
+  return list.filter((p) => !boardViewers.has(p.email)).map((p) => {
     const u = users.find((x) => x.email.toLowerCase() === p.email);
     return {
       userId: u?.id ?? `invitee:${p.email}`,
@@ -540,16 +544,21 @@ export async function syncEvent(id: string): Promise<void> {
   const namedSenders = jsonList(ev.sendFromIds).filter((x): x is string => typeof x === "string");
   const senders = [...new Set((namedSenders.length ? namedSenders : [ev.updatedById, ev.createdById]).filter((x): x is string => Boolean(x)))];
   const holders = await withGraphToken([...people.map((p) => p.userId), ...senders, ...(ev.outlookOrganizerId ? [ev.outlookOrganizerId] : [])]);
+  // A Board Viewer has no calendar: a meeting sent from their Outlook before is handed on as if they'd
+  // signed out. With nobody to hand it to it stays theirs, so changes still reach the people invited.
+  const leaving = new Set(
+    (await prisma.user.findMany({ where: { id: { in: [...senders, ...(ev.outlookOrganizerId ? [ev.outlookOrganizerId] : [])] }, roleKey: { in: SUMMARY_ONLY_ROLE_KEYS } }, select: { id: true } })).map((u) => u.id)
+  );
 
   // The organizer: whoever's calendar already holds the meeting.
   let outlookId = ev.outlookEventId;
   let joinUrl = ev.teamsJoinUrl;
   let organizerId = outlookId ? ev.outlookOrganizerId : null;
   let stuck = false;
-  if (outlookId && (!organizerId || !holders.has(organizerId))) {
+  if (outlookId && (!organizerId || !holders.has(organizerId) || leaving.has(organizerId))) {
     // They've signed out (or left): their meeting can't be reached. The next
     // sender takes over with a new one; theirs is cancelled when they're back.
-    const next = senders.find((s) => s !== organizerId && holders.has(s));
+    const next = senders.find((s) => s !== organizerId && holders.has(s) && !leaving.has(s));
     if (next) {
       if (organizerId) await toTrash(organizerId, true, outlookId, ev.title);
       outlookId = null;
@@ -557,10 +566,10 @@ export async function syncEvent(id: string): Promise<void> {
       organizerId = next;
       await prisma.calendarEvent.update({ where: { id }, data: { outlookEventId: null, outlookOrganizerId: null, teamsJoinUrl: null, outlookHash: null } });
     } else {
-      stuck = true;
+      stuck = !organizerId || !holders.has(organizerId);
     }
   }
-  if (!outlookId) organizerId = senders.find((s) => holders.has(s)) ?? null;
+  if (!outlookId) organizerId = senders.find((s) => holders.has(s) && !leaving.has(s)) ?? null;
 
   const fallback = new Set(copies.filter((c) => c.fallbackInvite).map((c) => c.userId));
   const hasCopy = new Set(copies.filter((c) => c.outlookEventId).map((c) => c.userId));
@@ -1284,7 +1293,7 @@ export async function sweepOutlook(userId: string): Promise<{ copies: number; in
   for (const r of rows) {
     const ev = r.event;
     if (ev.lastDate === null || ev.lastDate >= yesterday) continue;
-    const still = ev.privateToId ? ev.privateToId === userId : !ev.pending && (ev.allSites || ev.sites.length > 0) && (await recipientsFor(ev, userId)).length > 0;
+    const still = ev.privateToId ? ev.privateToId === userId && (await ownerOf(userId)).length > 0 : !ev.pending && (ev.allSites || ev.sites.length > 0) && (await recipientsFor(ev, userId)).length > 0;
     if (!still) unwanted.add(r.id);
   }
 
@@ -1388,11 +1397,42 @@ export async function queueOutlookCancel(ev: { id: string; outlookEventId: strin
   kick();
 }
 
+const upcoming = () => ({ OR: [{ lastDate: null }, { lastDate: { gte: addDays(new Date().toISOString().slice(0, 10), -1) } }] });
+
 /** Who wants what changed (the popup, a person's sites): every upcoming event's invite list is checked again. */
 export async function markUpcomingDirty() {
-  const yesterday = addDays(new Date().toISOString().slice(0, 10), -1);
-  await prisma.calendarEvent.updateMany({ where: { OR: [{ lastDate: null }, { lastDate: { gte: yesterday } }] }, data: { outlookDirty: true } });
+  await prisma.calendarEvent.updateMany({ where: upcoming(), data: { outlookDirty: true } });
   kick();
+}
+
+/** Whether the app still has something to take out of this person's Outlook: copies, meetings sent from it, a clean-up that's due. */
+export async function leftInOutlook(userId: string): Promise<boolean> {
+  const user = await prisma.user.findUnique({ where: { id: userId }, select: { calendarSweepAt: true } });
+  if (user?.calendarSweepAt) return true;
+  const counts = await Promise.all([
+    prisma.calendarCopy.count({ where: { userId, outlookEventId: { not: null } } }),
+    prisma.calendarOutlookTrash.count({ where: { ownerId: userId } }),
+    prisma.calendarEvent.count({ where: { outlookOrganizerId: userId, outlookEventId: { not: null }, ...upcoming() } }),
+  ]);
+  return counts.some(Boolean);
+}
+
+/**
+ * Someone became a Board Viewer, who has no calendar. What the app put in their Outlook comes out
+ * (the queue does it: call markUpcomingDirty after). Only their own Microsoft sign-in can do that,
+ * so it's kept until nothing is left there, then dropped (letGoOfBoardViewers); with nothing there, now.
+ */
+export async function leaveOutlook(userId: string) {
+  const user = await prisma.user.findUnique({ where: { id: userId }, select: { calendarSyncSetAt: true } });
+  if (!configured() || !user || !(user.calendarSyncSetAt || (await leftInOutlook(userId)))) return dropGraphToken(userId);
+  // A little later, like the popup's: the cancellations of invites they had arrive first.
+  await prisma.user.update({ where: { id: userId }, data: { calendarSweepAt: new Date(Date.now() + SWEEP_DELAY_MS) } });
+}
+
+/** Board Viewers whose Outlook has nothing of the app's any more: their sign-in isn't kept. */
+async function letGoOfBoardViewers() {
+  const kept = await prisma.userGraphToken.findMany({ where: { user: { roleKey: { in: SUMMARY_ONLY_ROLE_KEYS } } }, select: { userId: true } });
+  for (const { userId } of kept) if (!(await leftInOutlook(userId))) await dropGraphToken(userId);
 }
 
 /**
@@ -1482,6 +1522,7 @@ export async function runQueue(): Promise<{ sent: number; failed: number; waitin
       const swept = await runSweeps();
       failed += swept.failed;
       waiting += swept.waiting;
+      await letGoOfBoardViewers();
     }
   })();
   try {

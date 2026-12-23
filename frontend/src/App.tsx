@@ -1,7 +1,7 @@
 import { Suspense } from "react";
 import { Link, Navigate, Outlet, Route, Routes, useLocation, useParams } from "react-router-dom";
 import { Monitor } from "lucide-react";
-import { ADMIN_AREA, useAuth, useCaseManagement } from "./lib/auth";
+import { ADMIN_AREA, isReportsOnly, useAuth, useCaseManagement } from "./lib/auth";
 import type { PermissionKey } from "./lib/types";
 import { AppShell } from "./components/shell/AppShell";
 import { SectionTabsLayout } from "./components/shell/SectionTabs";
@@ -52,6 +52,7 @@ import { landingPath } from "./lib/types";
  * of the app's weight): DesktopOnly and RequirePermission decide before any
  * of these is rendered, and nothing outside admin imports them.
  */
+const ReportsPage = lazyScreen(() => import("./screens/Reports"), "ReportsPage");
 const ConfigLayout = lazyScreen(() => import("./components/shell/ConfigLayout"), "ConfigLayout");
 const AdminSites = lazyScreen(() => import("./screens/admin/Sites"), "AdminSites");
 const AdminImport = lazyScreen(() => import("./screens/admin/Import"), "AdminImport");
@@ -163,9 +164,11 @@ function PeopleFrame() {
  * person would bounce between "/" and a screen that sends them back to "/".
  * "/forms" was Home's address before the forms got a page of their own, so a
  * landing page saved as "/forms" (everyone's default) still means Home.
+ * A Board Viewer has the Reports page and no other.
  */
 function HomeRedirect() {
   const { user, can } = useAuth();
+  if (isReportsOnly(user)) return <Navigate to="/reports" replace />;
   const chosen = landingPath(user?.defaultLandingPage);
   // Review is only for people who can act on it; anyone else saved on it lands on the Residents tab.
   const allowed = chosen === "/roster/review" && !can("roster.archive") ? "/roster" : chosen;
@@ -305,6 +308,10 @@ export function App() {
         {/* Every role reads the calendar but Arete Staff; the screen offers changes to calendar.manage only. */}
         <Route element={<RequirePermission anyOf={["calendar.view"]} />}>
           <Route path="/calendar" element={<CalendarPage />} />
+        </Route>
+        {/* Totals for every site: Board Viewers, whose only page it is, and Admins. Its own download, so nobody else fetches it. */}
+        <Route element={<RequirePermission anyOf={["reports.summary"]} />}>
+          <Route path="/reports" element={<Suspense fallback={<div className="grid h-full place-items-center"><LoadingState /></div>}><ReportsPage /></Suspense>} />
         </Route>
         {/* Built forms. Each screen checks access itself (the form's own settings decide). */}
         <Route path="/f/:slug" element={<FillPage />} />

@@ -9,6 +9,7 @@ import { fromRequest, type Actor } from "../services/audit.js";
 import type { CallFrom } from "../ops/callRoute.js";
 import type { ResolvedKey } from "../services/apiKeys.js";
 import { currentUserById, type CurrentUser } from "../auth/middleware.js";
+import { isSummaryOnly } from "../services/permissions.js";
 import type { ResolvedGrant } from "../oauth/provider.js";
 import { formJsonSchema } from "../routes/builder.js";
 import {
@@ -511,6 +512,12 @@ export async function handleMcp(req: Request, res: Response) {
       .status(401)
       .set("WWW-Authenticate", `Bearer resource_metadata="${resourceMetadataUrl()}"`)
       .json({ jsonrpc: "2.0", error: { code: -32001, message: "Sign in to connect Lantern Forms, or send an API key: Authorization: Bearer lrk_… (Admin → API keys, scope forms:build)." }, id: null });
+    return;
+  }
+  // A Board Viewer sees totals on the Reports page only. Checked on every call, so a connection
+  // made under an earlier role stops too. 403, not 401: signing in again wouldn't change it.
+  if (person && isSummaryOnly(person.roleKey)) {
+    res.status(403).json({ jsonrpc: "2.0", error: { code: -32001, message: "This account only opens the Reports page on Lantern Forms, so it can't be connected to Claude." }, id: null });
     return;
   }
   const principal = req.apiKey ? await keyPrincipal(req.apiKey) : null;

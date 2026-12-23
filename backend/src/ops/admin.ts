@@ -173,18 +173,18 @@ export const adminOps = [
     http: { method: "PATCH", path: "/people/:id" },
     shape: {
       id: z.string().describe("The person's id (list_people)"),
-      roleKey: z.string().optional(),
+      roleKey: z.string().optional().describe("A role key from list_roles. board_viewer (the Reports page only) takes off their sites, switches, given forms, staff group changes and Claude connections, for good"),
       status: z.enum(["active", "invited", "denied", "deactivated"]).optional(),
       siteIds: z.array(z.string()).optional().describe("The sites they have (replaces them); giving a requested site settles that request"),
       name: z.string().max(120).optional(),
       title: z.string().max(120).nullable().optional().describe("Job title (e.g. Assistant Program Director). Their Microsoft profile's replaces it when they sign in, if it has one"),
       calendarEditor: z.boolean().optional(),
-      rosterEditor: z.boolean().optional().describe("Can manage the roster (add, edit, keep, remove, restore residents) whatever their role"),
+      rosterEditor: z.boolean().optional().describe("Can manage the roster (add, edit, keep, remove, restore residents) whatever their role; never a Board Viewer"),
       clientInfoAccess: z.boolean().optional().describe("Can see and edit residents' client information (DOB, demographics, program, referral, household) at their sites. Admin keys only"),
       sensitiveInfoAccess: z
         .boolean()
         .optional()
-        .describe("Can see shelter residents' sensitive client information (SSN, citizenship, homelessness, income, health) at their sites. Admins and Site Managers always can; never Arete Staff. Admin keys only"),
+        .describe("Can see shelter residents' sensitive client information (SSN, citizenship, homelessness, income, health) at their sites. Admins and Site Managers always can; never Arete Staff or a Board Viewer. Admin keys only"),
     },
     confirm: (a) =>
       a.roleKey !== undefined || a.status !== undefined || a.siteIds !== undefined || a.calendarEditor !== undefined || a.rosterEditor !== undefined || a.clientInfoAccess !== undefined || a.sensitiveInfoAccess !== undefined,

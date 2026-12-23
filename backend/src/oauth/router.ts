@@ -11,6 +11,7 @@ import { appBaseUrl } from "../env.js";
 import { asyncHandler, badRequest, forbidden, notFound } from "../http.js";
 import { refuseWhileActingAs, requireAuth } from "../auth/middleware.js";
 import { audit, actorOf } from "../services/audit.js";
+import { isSummaryOnly } from "../services/permissions.js";
 import { OAUTH_SCOPES, clientsStore, issueCode, provider, readConnectRequest, redirectWith } from "./provider.js";
 
 /**
@@ -82,11 +83,17 @@ async function connectRequestOf(raw: unknown) {
   return { request, client };
 }
 
+/** A Board Viewer has the Reports page and nothing to connect (auth/summaryOnly.ts closes this to them too). */
+function refuseSummaryOnly(req: Request) {
+  if (isSummaryOnly(req.user!.roleKey)) throw forbidden("Your account only opens the Reports page, so it can't be connected to Claude.");
+}
+
 /** What the Allow screen shows: who is asking, and where the answer goes. */
 oauthRouter.get(
   "/request",
   requireAuth,
   asyncHandler(async (req, res) => {
+    refuseSummaryOnly(req);
     const { request, client } = await connectRequestOf(req.query.req);
     res.json({
       client: client.name,
@@ -106,6 +113,7 @@ oauthRouter.post(
     const body = z.object({ req: z.string().min(1), allow: z.boolean() }).parse(req.body);
     const { request, client } = await connectRequestOf(body.req);
     if (body.allow) refuseWhileActingAs(req);
+    if (body.allow) refuseSummaryOnly(req);
     if (!body.allow) {
       res.json({ redirect: redirectWith(request.redirectUri, { error: "access_denied", error_description: "The person cancelled.", state: request.state }) });
       return;

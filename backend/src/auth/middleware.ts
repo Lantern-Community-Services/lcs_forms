@@ -2,7 +2,7 @@ import type { NextFunction, Request, Response } from "express";
 import { AUTH_COOKIE, VIEW_AS_COOKIE, verifySession, verifyViewAs, type SessionPayload } from "./auth.js";
 import { prisma } from "../prisma.js";
 import { forbidden, unauthorized } from "../http.js";
-import { permissionsFor, roleFor, roleNameFor, type PermissionKey } from "../services/permissions.js";
+import { isSummaryOnly, permissionsFor, roleFor, roleNameFor, type PermissionKey } from "../services/permissions.js";
 import { looksLikeApiKey, resolveApiKey, type ApiScope, type ResolvedKey } from "../services/apiKeys.js";
 import { looksLikeAccessToken, resolveAccessToken, type ResolvedGrant } from "../oauth/provider.js";
 import { accessReady, effectiveGroups } from "../services/staffGroups.js";
@@ -110,8 +110,9 @@ export async function currentUserById(id: string): Promise<CurrentUser | null> {
     roleName: roleNameFor(role, user),
     permissions: permissionsFor(role, user),
     siteIds: role.allSites ? null : user.sites.map((s) => s.siteId),
-    groupIds: effectiveGroups(user.title, user.groupOverrides),
-    title: user.title,
+    // A Board Viewer is on no team: a job title or a group (IT sees everything) must not open anything.
+    groupIds: isSummaryOnly(role.key) ? [] : effectiveGroups(user.title, user.groupOverrides),
+    title: isSummaryOnly(role.key) ? null : user.title,
   } as CurrentUser;
 }
 

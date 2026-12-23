@@ -870,13 +870,35 @@ every email **Sent**. The MCP has the same: `get_routing`, `save_route`, `set_ro
 - **Storage.** FormRecord's private `__routing` (the routes) and `__routing_log` collections: no table,
   no migration.
 
+## Reports for the board
+
+**Reports** (`/reports`, permission `reports.summary`: Board Viewers and Admins) has five fixed reports for all
+sites or one, by whole finished months from January 2025: occupancy, move-ins and move-outs, length of stay,
+checklist completion, and incidents. The first four need the units and moves (`caseManagement`); without them
+only Incidents is offered. Each can be downloaded as a PDF or CSV of what's on the page.
+
+- **Totals only.** `services/summaryReports.ts` makes them; nothing it sends may hold a name, an id, a unit, a day
+  something happened, or anything typed. There's no fuller version behind it.
+- **Small numbers** (`services/smallNumbers.ts`): a count under 5, none included, is "fewer than 5". Every other one
+  is rounded up or down to a multiple of 5 by a chance drawn once per number from `JWT_SECRET`, so asking again
+  gives the same answer and a hidden count can't be worked out from the rest. Changing `JWT_SECRET` redraws them
+  all; two downloads from before and after would say a little more than either.
+- **The role** (`auth/summaryOnly.ts`): every address is refused unless it's on a short list, so a route added later
+  is closed to Board Viewers by default. `services/summaryOnly.ts` keeps them out of notifications, emails and
+  calendar invites, and clears what an earlier role left when someone is given this one.
+- **The audit log** has a line for every run and download (`reports.viewed`, `reports.exported`): who, which report,
+  which months and sites.
+- **Checks:** `npx tsx scripts/small-numbers-check.ts` tries to work the hidden numbers out;
+  `scripts/board-viewer-check.ts` (a throwaway database) signs in as one and asks for every address there is.
+- **Made-up history** for a test site: Settings → **Add made-up history** (Super Admins; never on the live site).
+
 ## Help
 
 **Help** (`/help`, in the sidebar, the phone's account menu and More, and site search) explains what
 people can do and where to go. The words are in `frontend/src/lib/help/content.ts`, written with the
 features: change them there when a feature changes.
 
-- **A guide for each role** (Site Staff, Site Manager, Main Office Staff, Arete Staff, Admin, Super Admin):
+- **A guide for each role** (Site Staff, Site Manager, Main Office Staff, Arete Staff, Board Viewer, Admin, Super Admin):
   what you can do, **Start here** buttons to the screens, and what to read first. Help opens on yours
   (Super Admin if you are one); every role's is at `/help/role/<key>`.
 - **An article for each feature** (`/help/<id>`): getting around, notifications, filling in forms,
@@ -1155,10 +1177,12 @@ pipeline and infrastructure live in `infra/` and `.github/workflows/`.
 | Main Office Staff | Same as Site Staff for now, at the sites they're approved for (it no longer sees every site); its own role so it can get main-office duties later. |
 | Site Staff | Submit and read forms, look at the roster, read the calendar, at their approved sites. Events are asked for through Event Requests. |
 | Arete Staff | Arete, the security partner (aretenyc.com accounts, an admitted domain). Sees **only** the forms its role names (`RoleDef.forms`: the two incident report forms), at its assigned sites: files reports and reads their sites' reports and Reports. No roster screen; the incident forms look residents up for them. An Admin can still give one person another form. |
+| Board Viewer | **Only the Reports page** (below): totals for every site. No residents, forms, entries, calendar, notifications or Claude. Only an Admin can give it, to one person at a time; signing in with an Arete address never does. |
 
 Two per-person switches add to a role: **Can manage the roster** (Site Managers or Admins turn it on)
 and **Can edit the calendar** (Admins only). The old Site Admin role was folded into Site Manager
-on 2026-10-21; stored `site_admin` keys are rewritten at start-up.
+on 2026-10-21; stored `site_admin` keys are rewritten at start-up. Neither switch, nor a group or a given
+form, adds anything to a Board Viewer.
 
 **Every first sign-in is a request.** The person lands on `/welcome` (an onboarding cookie, not a
 session), says where they work (sites and/or Main Office) and which sites they want to see, and

@@ -50,6 +50,42 @@ export interface HelpArticle {
 }
 
 export const ARTICLES: HelpArticle[] = [
+  // ── Reports ────────────────────────────────────────────────────────────
+  {
+    id: "reports",
+    area: "start",
+    title: tKey("Reports for the board"),
+    summary: tKey("Totals for our sites, with nothing about any one person."),
+    needs: ["reports.summary"],
+    where: [{ label: tKey("Reports"), to: "/reports" }],
+    words: tKey("board viewer totals occupancy move-ins move-outs length of stay checklist incidents pdf csv download months"),
+    sections: [
+      {
+        heading: tKey("What it's for"),
+        points: [
+          tKey("Pick a report, the months, and one site or all of them. Look at it on the page, or download the same thing as a PDF or CSV."),
+          tKey("Occupancy is as of the end of last month. The others count finished months only, back to January 2025."),
+          tKey("Admins and Board Viewers have it. It's the only page a Board Viewer has."),
+        ],
+      },
+      {
+        heading: tKey("Why the numbers are rounded"),
+        points: [
+          tKey("A count under 5, none included, is shown as “fewer than 5”, so nobody can be picked out."),
+          tKey("Every other count is rounded up or down to a multiple of 5, so a small one can't be worked out from the rest. It's never off by more than 4."),
+          tKey("The parts may not add up to the total. That's the rounding, not a mistake."),
+          tKey("Months that aren't a whole quarter, or the year so far, are added up from rounded counts, and some come out as a range."),
+        ],
+      },
+      {
+        heading: tKey("Good to know"),
+        points: [
+          tKey("The audit log keeps who ran or downloaded which report, for which months and sites."),
+          tKey("A report filed late, or put right later, can change a past month."),
+        ],
+      },
+    ],
+  },
   // ── Getting started ────────────────────────────────────────────────────
   {
     id: "getting-around",
@@ -455,6 +491,7 @@ export const ARTICLES: HelpArticle[] = [
         points: [
           tKey("Site Staff: fills in and reads forms, looks up residents, at their sites. Site Manager: also manages the roster and the people at their sites."),
           tKey("Main Office Staff: like Site Staff, at the sites they're approved for."),
+          tKey("Board Viewer: only the Reports page, with totals for every site. No residents, forms, entries, calendar or notifications, and no switch, group or form can add any. Give it to one person at a time: signing in with an Arete address doesn't."),
           tKey("Admin: everything, every site. Super Admin: an Admin who also makes Admins, reads person records and owns email templates."),
           tKey("Switches add to a role for one person: “Can manage the roster” and “Can edit the calendar”."),
         ],
@@ -534,7 +571,7 @@ export const ARTICLES: HelpArticle[] = [
   },
 ];
 
-export type RoleGuideKey = "site_staff" | "site_manager" | "main_office" | "arete_staff" | "admin" | "super_admin";
+export type RoleGuideKey = "site_staff" | "site_manager" | "main_office" | "arete_staff" | "board_viewer" | "admin" | "super_admin";
 
 export interface RoleGuide {
   key: RoleGuideKey;
@@ -608,6 +645,18 @@ export const ROLE_GUIDES: RoleGuide[] = [
       { label: tKey("Notifications"), to: "/notifications" },
     ],
     read: ["getting-around", "filling-forms", "entries", "roster", "your-notifications"],
+  },
+  {
+    key: "board_viewer",
+    name: "Board Viewer",
+    intro: tKey("You see summary reports: totals for every site, and nothing about any one person."),
+    can: [
+      tKey("Run the reports for one site or all of them, by month: occupancy, move-ins and move-outs, length of stay, checklists and incidents."),
+      tKey("Download a report as a PDF or CSV."),
+      tKey("Nothing else: no residents, forms, entries, calendar or notifications."),
+    ],
+    startHere: [{ label: tKey("Reports"), to: "/reports", needs: ["reports.summary"] }],
+    read: ["reports"],
   },
   {
     key: "admin",
@@ -708,15 +757,26 @@ export interface AccessRow {
  * what the site lets them do. `switched` names the per-person switches that
  * are on (People & roles), so the page can say where a power came from.
  * `forms` is a role limited to some forms (Arete Staff's incident reports).
+ * `summaryOnly` is a Board Viewer: the Reports page, whatever else is on.
  */
 export function accessFor(
   perms: readonly string[],
-  o: { everySite: boolean; forms?: string[] | null; switched?: { roster?: boolean; calendar?: boolean } }
+  o: { everySite: boolean; forms?: string[] | null; summaryOnly?: boolean; switched?: { roster?: boolean; calendar?: boolean } }
 ): { rows: AccessRow[]; not: string[] } {
   const has = (p: PermissionKey) => perms.includes(p);
   const rows: AccessRow[] = [];
   const not: string[] = [];
   const add = (show: boolean, row: AccessRow, missing?: string) => (show ? rows.push(row) : missing && not.push(missing));
+
+  const reports: AccessRow = {
+    id: "reports",
+    title: tKey("Reports"),
+    to: "/reports",
+    needs: ["reports.summary"],
+    see: tKey("Totals for every site: occupancy, move-ins and move-outs, length of stay, checklists and incidents. Counts are rounded, and small ones hidden."),
+    change: [],
+  };
+  if (o.summaryOnly) return { rows: [reports], not: [tKey("Forms"), tKey("Entries"), tKey("The roster"), tKey("The calendar"), tKey("Your notifications"), tKey("Settings")] };
 
   add(true, {
     id: "forms",
@@ -804,6 +864,7 @@ export function accessFor(
     },
     tKey("People & roles")
   );
+  add(has("reports.summary"), reports);
   add(has("people.records"), {
     id: "records",
     title: tKey("A person's records"),

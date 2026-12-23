@@ -18,6 +18,16 @@ export function setSessionLostHandler(fn: (() => void) | null) {
   onSessionLost = fn;
 }
 
+/**
+ * Called when the server refuses something because this account only opens Reports (backend
+ * auth/summaryOnly.ts). An app opened before the role changed still shows, and keeps, what the old
+ * role could see; AuthProvider starts it again.
+ */
+let onReportsOnly: (() => void) | null = null;
+export function setReportsOnlyHandler(fn: (() => void) | null) {
+  onReportsOnly = fn;
+}
+
 /** Endpoints where a 401 is an answer, not a surprise. */
 function expectsUnauthenticated(path: string) {
   return path.startsWith("/auth/me") || path.startsWith("/auth/logout");
@@ -107,6 +117,7 @@ async function send<T>(method: string, path: string, body?: unknown): Promise<{ 
       // ignore
     }
     if (res.status === 401) noteUnauthorized(path);
+    if (res.status === 403 && payload?.details?.reportsOnly) onReportsOnly?.();
     // requestId comes back on server faults — carried so the message can quote
     // something the logs can be searched for.
     throw new ApiError(res.status, payload?.error ?? res.statusText, payload?.details, payload?.requestId);

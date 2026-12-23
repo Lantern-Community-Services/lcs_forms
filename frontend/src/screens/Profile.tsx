@@ -16,7 +16,7 @@ import { Switch } from "@/components/ui/switch";
 import { Field } from "@/components/ui/label";
 import { Card } from "@/components/ui/card";
 import { Avatar } from "@/components/ui/avatar";
-import { useAuth } from "@/lib/auth";
+import { isReportsOnly, useAuth } from "@/lib/auth";
 import { api } from "@/lib/api";
 import { useToast } from "@/components/ui/toast";
 import { usePrefs, type ThemeName } from "@/lib/prefs";
@@ -47,6 +47,8 @@ function currentLanding(saved: string | undefined): LandingPage {
 
 export function ProfilePage() {
   const { user, logout, refresh, can } = useAuth();
+  // A Board Viewer's profile: who they are, how the site looks, its language, and signing out. The rest is about things they don't have.
+  const reportsOnly = isReportsOnly(user);
   const { dark, setDark, theme, setTheme, customThemeColor, setCustomThemeColor, drift, setDrift, driftPaused } = usePrefs();
   const toast = useToast();
   const [avatarColor, setAvatarColor] = useState(user?.avatarColor ?? "#2c3453");
@@ -146,8 +148,8 @@ export function ProfilePage() {
       {/* Artboard 1i. Reached through More on a phone, so it carries the way
           back; the desktop sidebar is always on screen and needs none. */}
       <div className="page-list-item-enter">
-        <MobileBackLink to="/home" label={t("Home")} />
-        <PageHeader title={t("Profile & settings")} help={{ article: "your-notifications", text: t("Your details, how the site looks, what you're told and how, and the tour.") }} />
+        <MobileBackLink to={reportsOnly ? "/reports" : "/home"} label={reportsOnly ? t("Reports") : t("Home")} />
+        <PageHeader title={t("Profile & settings")} help={reportsOnly ? undefined : { article: "your-notifications", text: t("Your details, how the site looks, what you're told and how, and the tour.") }} />
       </div>
 
       <Card className="page-list-item-enter mb-4 p-5" style={{ animationDelay: "35ms" }}>
@@ -251,7 +253,9 @@ export function ProfilePage() {
       {languages && languages.length > 1 && (
         <Card className="page-list-item-enter mb-4 p-5" style={{ animationDelay: "65ms" }}>
           <p className="kicker">{t("Language")}</p>
-          <p className="mt-1 text-label text-muted">{t("Lantern Forms is shown in this language. Forms open in it when they have it, and you can switch any form from its header.")}</p>
+          <p className="mt-1 text-label text-muted">
+            {reportsOnly ? t("Lantern Forms is shown in this language. Downloads are in English.") : t("Lantern Forms is shown in this language. Forms open in it when they have it, and you can switch any form from its header.")}
+          </p>
           <div className="mt-3">
             <Select
               value={language}
@@ -264,6 +268,7 @@ export function ProfilePage() {
         </Card>
       )}
 
+      {!reportsOnly && <>
       <Card className="page-list-item-enter mb-4 p-5" style={{ animationDelay: "70ms" }}>
         <div className="flex min-h-4 items-center justify-between gap-3">
           <p className="kicker">{t("Default landing page")}</p>
@@ -308,6 +313,7 @@ export function ProfilePage() {
       </Card>
 
       <ClaudeProfileCard delay="86ms" />
+      </>}
 
       <ViewAsCard delay="88ms" />
 

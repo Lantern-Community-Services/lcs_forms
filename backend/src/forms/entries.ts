@@ -21,6 +21,7 @@ import { askAfterEdit, isSignerOn, keepSignOffAnswers, openSignOffs, parseSigned
 import { movedRuleCheck } from "../services/ruleConversion.js";
 import { TZ, stamp } from "../services/exportCommon.js";
 import { canUseBuiltForm, entryReach, isBuiltFormLimited, notifiedCanOpen } from "../services/staffGroups.js";
+import { isSummaryOnly } from "../services/permissions.js";
 import { formIncludesOffice, isOffice } from "../services/officeSites.js";
 import {
   baseLanguage, cleanValues, conditionPasses, editLocks, formatValue, isEmptyValue, isInputField, renderTemplate, translator, validateValues, visibleFieldIds,
@@ -93,6 +94,8 @@ function outsideRoleLimit(doc: FormDoc, user: NonNullable<Viewer>): boolean {
 
 export function fillBlocker(form: BuiltForm, doc: FormDoc, user: Viewer, shared = false): { status: number; message: string } | null {
   if (form.status === "archived" || form.status === "draft" || !form.liveSchema) return { status: 404, message: "This form isn't available." };
+  // A Board Viewer fills in no forms, not even one anybody can through a link.
+  if (isSummaryOnly(user?.roleKey)) return { status: 403, message: "Your account only opens the Reports page, so it can't fill in forms." };
   const mode = doc.settings.access?.mode ?? "signed_in";
   if (mode === "link" && shared) return null;
   if (mode === "link" && !user) return { status: 401, message: "This form is shared by link. Ask the person who told you about it for theirs, or sign in." };
@@ -203,6 +206,8 @@ async function notifiedEntryIds(form: BuiltForm, userId: string): Promise<string
 export async function visibleWhere(form: BuiltForm, user: Viewer, reach: "all" | "site" | "own"): Promise<Prisma.FormEntryWhereInput> {
   // A clinical record (forms/clinical.ts): none at all without clients.view, not even their own.
   if (clinicalBlocked(form, user)) return { id: { in: [] } };
+  // A Board Viewer: none either, not what they filed or were told about in an earlier role.
+  if (isSummaryOnly(user?.roleKey)) return { id: { in: [] } };
   if (!user || reach === "all") return {};
   // Their own, and what came through their share link.
   const mine: Prisma.FormEntryWhereInput[] = [{ createdById: user.userId }, { sharedById: user.userId }];
@@ -223,6 +228,7 @@ export async function canSeeEntry(
   if (!user) return false;
   // A clinical record (forms/clinical.ts): only Admins and people with clients.view, whatever else would let them in.
   if (clinicalBlocked(form, user)) return false;
+  if (isSummaryOnly(user.roleKey)) return false;
   if (reach === "all" || entry.createdById === user.userId || (entry.sharedById && entry.sharedById === user.userId)) return true;
   if (reach === "site" && (!user.siteIds || (entry.siteId && user.siteIds.includes(entry.siteId)))) return true;
   if ((await notifiedEntryIds(form, user.userId)).includes(entry.id)) return true;
@@ -545,12 +551,19 @@ async function runNotifications(form: BuiltForm, doc: FormDoc, entry: FormEntry,
           const intro = `There's a new entry in “${form.title}”${site ? ` for ${site.name}` : ""}.`;
           const inside = to.filter(isInternalAddress);
           const outside = to.filter((a) => !isInternalAddress(a));
+          const reached: string[] = [];
           for (const group of [inside, outside]) {
             if (!group.length) continue;
             const mail = routeEmail(form, { whatToDo: n.whatToDo, urgent: Boolean(n.urgent) }, { subject, to: group[0], intro, url: ctx.entryUrl, fields });
-            await sendLogged({ to: group, subject, html: mail.html, replyTo: user?.email, kind: "rule", formId: form.id, withAnswers: mail.withAnswers });
+            reached.push(...(await sendLogged({ to: group, subject, html: mail.html, replyTo: user?.email, kind: "rule", formId: form.id, withAnswers: mail.withAnswers })));
           }
-          note = `Email “${n.name}” sent to ${to.join(", ")}${fields.length && outside.length ? ` (without answers to ${outside.join(", ")})` : ""}.`;
+          // A Board Viewer's address is left out (sendLogged).
+          const held = to.filter((a) => !reached.includes(a));
+          const bare = outside.filter((a) => reached.includes(a));
+          note = [
+            reached.length ? `Email “${n.name}” sent to ${reached.join(", ")}${fields.length && bare.length ? ` (without answers to ${bare.join(", ")})` : ""}.` : null,
+            held.length ? `Email “${n.name}” not sent to ${held.join(", ")}: Board Viewers aren't told about forms.` : null,
+          ].filter(Boolean).join(" ");
         }
       }
     } catch (err) {

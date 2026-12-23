@@ -1,10 +1,10 @@
 import { Router } from "express";
 import { z } from "zod";
 import { prisma } from "../prisma.js";
-import { asyncHandler, notFound } from "../http.js";
+import { asyncHandler, badRequest, notFound } from "../http.js";
 import { requireAuth, requirePermission } from "../auth/middleware.js";
 import { actorOf, audit } from "../services/audit.js";
-import { permissionsFor, roleFor } from "../services/permissions.js";
+import { SUMMARY_ONLY_REFUSAL, SUMMARY_ONLY_ROLE_KEYS, isSummaryOnly, permissionsFor, roleFor } from "../services/permissions.js";
 import {
   allGroups,
   canSeeFormKey,
@@ -50,7 +50,8 @@ groupsRouter.get(
   requirePermission("users.manage", "forms.manage"),
   asyncHandler(async (_req, res) => {
     const people = await prisma.user.findMany({
-      where: { status: { in: ["active", "invited"] } },
+      // Board Viewers are on no team, whatever their job title says.
+      where: { status: { in: ["active", "invited"] }, roleKey: { notIn: SUMMARY_ONLY_ROLE_KEYS } },
       select: { id: true, name: true, email: true, title: true, groupOverrides: { select: { groupId: true, include: true } } },
       orderBy: { name: "asc" },
     });
@@ -141,9 +142,10 @@ groupsRouter.get(
       select: { id: true, title: true, roleKey: true, calendarEditor: true, rosterEditor: true, clientInfoAccess: true, globalAdmin: true, viewAsEnabled: true, groupOverrides: { select: { groupId: true, include: true } }, sites: { where: { approved: true }, select: { siteId: true } } },
     });
     if (!u) throw notFound();
-    const groupIds = effectiveGroups(u.title, u.groupOverrides);
     const role = roleFor(u.roleKey);
-    const viewer = { userId: u.id, permissions: permissionsFor(role, u), groupIds, title: u.title, siteIds: role.allSites ? null : u.sites.map((s) => s.siteId) };
+    // A Board Viewer is on no team, as when they sign in (auth/middleware.ts).
+    const groupIds = role.summaryOnly ? [] : effectiveGroups(u.title, u.groupOverrides);
+    const viewer = { userId: u.id, roleKey: role.key, permissions: permissionsFor(role, u), groupIds, title: u.title, siteIds: role.allSites ? null : u.sites.map((s) => s.siteId) };
     const own = personFormKeys(u.id);
     const added = new Set(own.added);
     const hidden = new Set(own.hidden);
@@ -179,8 +181,9 @@ groupsRouter.put(
   requirePermission("users.manage"),
   asyncHandler(async (req, res) => {
     const body = z.object({ added: formKeys, hidden: formKeys }).parse(req.body);
-    const u = await prisma.user.findUnique({ where: { id: req.params.userId }, select: { id: true, name: true } });
+    const u = await prisma.user.findUnique({ where: { id: req.params.userId }, select: { id: true, name: true, roleKey: true } });
     if (!u) throw notFound();
+    if (body.added.length && isSummaryOnly(u.roleKey)) throw badRequest(SUMMARY_ONLY_REFUSAL);
     const before = personFormKeys(u.id);
     await setPersonForms(u.id, body.added, body.hidden);
     const after = personFormKeys(u.id);
@@ -280,15 +283,16 @@ groupsRouter.put(
     const { include } = z.object({ include: z.boolean().nullable() }).parse(req.body);
     const [g, u] = await Promise.all([
       prisma.staffGroup.findUnique({ where: { id: req.params.id } }),
-      prisma.user.findUnique({ where: { id: req.params.userId }, select: { id: true, name: true, title: true } }),
+      prisma.user.findUnique({ where: { id: req.params.userId }, select: { id: true, name: true, title: true, roleKey: true } }),
     ]);
     if (!g || !u) throw notFound();
+    if (include && isSummaryOnly(u.roleKey)) throw badRequest(SUMMARY_ONLY_REFUSAL);
     const key = { userId: u.id, groupId: g.id };
     if (include === null) await prisma.staffGroupMember.deleteMany({ where: key });
     else await prisma.staffGroupMember.upsert({ where: { userId_groupId: key }, create: { ...key, include }, update: { include } });
     await reloadAccess();
     const after = await prisma.staffGroupMember.findMany({ where: { userId: u.id }, select: { groupId: true, include: true } });
-    const inIt = effectiveGroups(u.title, after).includes(g.id);
+    const inIt = !isSummaryOnly(u.roleKey) && effectiveGroups(u.title, after).includes(g.id);
     await audit({
       actor: actorOf(req),
       action: "groups.member_changed",

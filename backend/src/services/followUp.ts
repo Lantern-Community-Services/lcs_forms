@@ -9,6 +9,7 @@ import { timeLabel, type Field, type Values } from "../forms/engine.js";
 import { notify, type TypeRule } from "./notifications.js";
 import { FOLLOW_UP_DONE_TEMPLATE, REMINDER_TEMPLATE, messageTags, messageWording, templateByKey } from "./emailTemplates.js";
 import { audit, type Actor } from "./audit.js";
+import { isSummaryOnly } from "./permissions.js";
 import { appBaseUrl } from "../env.js";
 import { mailConfigured, sendLogged } from "./mailer.js";
 import { brandedEmail, isInternalAddress } from "./emailTemplate.js";
@@ -480,12 +481,14 @@ export async function setFollowUp(
 
   // Whoever filed it, when they're someone to tell.
   const tell = Boolean(input.done && !quiet && s.tellSubmitter && entry.createdById && entry.createdById !== actor.userId);
-  const filer = tell ? await prisma.user.findUnique({ where: { id: entry.createdById! }, select: { id: true, email: true, status: true } }) : null;
-  const reachable = Boolean(filer && filer.status === "active" && isInternalAddress(filer.email));
+  const filer = tell ? await prisma.user.findUnique({ where: { id: entry.createdById! }, select: { id: true, email: true, status: true, roleKey: true } }) : null;
+  // Someone who filed it and is a Board Viewer now isn't told about it any more.
+  const canTell = Boolean(filer && filer.status === "active" && !isSummaryOnly(filer.roleKey));
+  const reachable = Boolean(filer && canTell && isInternalAddress(filer.email));
   const site = input.done ? await siteOf(entry.siteId) : null;
 
   if (done.secrets.size) {
-    if (!filer || filer.status !== "active") {
+    if (!filer || !canTell) {
       throw badRequest("There's nobody to email the password to: whoever filed this can't be told (they filed it through a link, no longer have access, or it's you). Leave the password blank and give it to them another way.");
     }
     if (!isInternalAddress(filer.email)) throw badRequest("A password is only emailed to a Lantern address, and whoever filed this doesn't have one. Leave it blank and give it to them another way.");

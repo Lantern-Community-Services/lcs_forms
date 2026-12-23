@@ -2,6 +2,7 @@ import { ConfidentialClientApplication } from "@azure/msal-node";
 import { env } from "../env.js";
 import { prisma } from "../prisma.js";
 import { brandedEmail } from "./emailTemplate.js";
+import { SUMMARY_ONLY_ROLE_KEYS } from "./permissions.js";
 
 /**
  * Outbound email for form notifications, through Microsoft Graph sendMail with
@@ -70,11 +71,34 @@ export async function logEmail(e: { to: string; subject: string; kind: EmailKind
     .catch((err) => console.error("[mail] couldn't log an email:", err));
 }
 
-/** sendMail, logged once per address (sent or failed). Throws like sendMail. */
-export async function sendLogged(opts: { to: string[]; subject: string; html: string; replyTo?: string; kind: EmailKind; formId?: string | null; withAnswers?: boolean }) {
+/** The addresses among these that are a Board Viewer's, whatever their account's status (one not signed in yet too). */
+async function boardViewerAddresses(emails: string[]): Promise<Set<string>> {
+  const want = [...new Set(emails.map((e) => e.trim().toLowerCase()).filter(Boolean))];
+  if (!want.length) return new Set();
+  const rows = await prisma.user.findMany({ where: { roleKey: { in: SUMMARY_ONLY_ROLE_KEYS }, email: { in: want } }, select: { email: true } });
+  return new Set(rows.map((r) => r.email.toLowerCase()));
+}
+
+/**
+ * sendMail, logged once per address (sent or failed). Throws like sendMail.
+ * A Board Viewer only ever hears about their own account (`account`): their
+ * address is dropped from anything else here, the one place every email goes
+ * through, so an address typed into a form's rule doesn't reach them either.
+ * Returns the addresses it went to.
+ */
+export async function sendLogged(sending: { to: string[]; subject: string; html: string; replyTo?: string; kind: EmailKind; formId?: string | null; withAnswers?: boolean; account?: boolean }): Promise<string[]> {
+  const { account, ...opts } = sending;
   try {
+    // Asked twice before giving up: an email to someone else shouldn't be lost to one slow moment of the database.
+    const held = account ? new Set<string>() : await boardViewerAddresses(opts.to).catch(() => boardViewerAddresses(opts.to));
+    for (const to of opts.to.filter((a) => held.has(a.trim().toLowerCase()))) {
+      await logEmail({ to, subject: opts.subject, kind: opts.kind, status: "skipped", formId: opts.formId, error: "A Board Viewer isn't told about forms or residents." });
+    }
+    opts.to = opts.to.filter((a) => !held.has(a.trim().toLowerCase()));
+    if (!opts.to.length) return [];
     await sendMail(opts);
     for (const to of opts.to) await logEmail({ to, subject: opts.subject, kind: opts.kind, status: "sent", formId: opts.formId, withAnswers: opts.withAnswers });
+    return opts.to;
   } catch (err) {
     const error = err instanceof Error ? err.message : String(err);
     for (const to of opts.to) await logEmail({ to, subject: opts.subject, kind: opts.kind, status: mailConfigured() ? "failed" : "skipped", formId: opts.formId, error, withAnswers: opts.withAnswers });

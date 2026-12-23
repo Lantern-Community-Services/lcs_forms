@@ -1,9 +1,9 @@
 import { useEffect, useRef, useState } from "react";
 import { NavLink, useLocation } from "react-router-dom";
-import { CalendarDays, ChevronRight, ClipboardList, ExternalLink, Home, LayoutGrid, LogOut, Contact, Pin, X } from "lucide-react";
+import { BarChart3, CalendarDays, ChevronRight, ClipboardList, ExternalLink, Home, LayoutGrid, LogOut, Contact, Pin, X } from "lucide-react";
 import { useCaseManagementNav, useShowCaseload } from "@/lib/caseload";
 import { cn } from "@/lib/utils";
-import { isSiteSettingsOnly, useAuth } from "@/lib/auth";
+import { isReportsOnly, isSiteSettingsOnly, useAuth } from "@/lib/auth";
 import { Avatar } from "@/components/ui/avatar";
 import { CountBadge, UnreadBubble } from "@/components/ui/badge";
 import { SearchInput } from "@/components/ui/input";
@@ -30,7 +30,9 @@ export function Dock({ device, launcherOpen, onToggleLauncher, onCloseLauncher }
   onToggleLauncher: () => void;
   onCloseLauncher: () => void;
 }) {
-  const { can } = useAuth();
+  const { can, user } = useAuth();
+  // A Board Viewer's dock is Reports and the account slot.
+  const reportsOnly = isReportsOnly(user);
   const reviewCount = useReviewCount();
   const { pinned } = useNavCatalog();
   const lit = useIsLit();
@@ -76,7 +78,9 @@ export function Dock({ device, launcherOpen, onToggleLauncher, onCloseLauncher }
   const pinLit = pins.some((p) => isInternalForm(p.form.url) && lit(p.form.url));
 
   // With the launcher or the account menu open, that is the lit item: the page under it steps back.
-  const home = <DockLink key="home" tour="dock-home" to="/home" end label={t("Home")} Icon={Home} active={!launcherOpen && !menuOpen && pathname === "/home"} phone={phone} onClick={onCloseLauncher} />;
+  const home = reportsOnly ? (
+    <DockLink key="reports" to="/reports" label={t("Reports")} Icon={BarChart3} active={!menuOpen && pathname.startsWith("/reports")} phone={phone} onClick={onCloseLauncher} />
+  ) : <DockLink key="home" tour="dock-home" to="/home" end label={t("Home")} Icon={Home} active={!launcherOpen && !menuOpen && pathname === "/home"} phone={phone} onClick={onCloseLauncher} />;
   const rosterItem = roster && (
     <DockLink key="roster" tour="dock-roster" to={ROSTER_URL} label={t("Roster")} Icon={Contact} active={!launcherOpen && !menuOpen && lit(ROSTER_URL)} count={reviewCount} phone={phone} onClick={onCloseLauncher} />
   );
@@ -86,7 +90,7 @@ export function Dock({ device, launcherOpen, onToggleLauncher, onCloseLauncher }
   const calendarItem = calendar && (
     <DockLink key="calendar" tour="dock-calendar" to="/calendar" label={t("Calendar")} Icon={CalendarDays} active={!launcherOpen && !menuOpen && pathname.startsWith("/calendar")} phone={phone} onClick={onCloseLauncher} />
   );
-  const all = (
+  const all = !reportsOnly && (
     // In a form (or on Forms) "All forms" is where you are, unless that form has its own pin.
     <DockButton key="all" tour="dock-all" label={t("All forms")} Icon={LayoutGrid} active={launcherOpen || (inForms && !pinLit)} onClick={onToggleLauncher} phone={phone} expanded={launcherOpen} />
   );
@@ -144,7 +148,7 @@ export function Dock({ device, launcherOpen, onToggleLauncher, onCloseLauncher }
           {calendarItem}
           {pinItems.length > 0 && <span className="mx-1 h-9 w-px bg-ink/10" />}
           {pinItems}
-          <span className="mx-1 h-9 w-px bg-ink/10" />
+          {all && <span className="mx-1 h-9 w-px bg-ink/10" />}
           {all}
           <span className="mx-1 h-9 w-px bg-ink/10" />
           {account}
@@ -256,6 +260,7 @@ function AccountMenu({ phone, onClose }: { phone: boolean; onClose: () => void }
   const unread = useUnreadCount();
   // The one admin screen offered on a touch screen: approving people for your sites.
   const people = can("users.manage") || can("users.manageSite");
+  const reportsOnly = isReportsOnly(user);
   return (
     <>
       <button type="button" tabIndex={-1} aria-label={t("Close")} onClick={onClose} className="fixed inset-0 z-40 cursor-default" />
@@ -274,15 +279,21 @@ function AccountMenu({ phone, onClose }: { phone: boolean; onClose: () => void }
             <span className="block truncate text-micro text-muted">{user?.role?.name}</span>
           </span>
         </div>
-        <NavLink to="/notifications" onClick={onClose} className="flex min-h-[50px] items-center gap-3 border-b border-hairline px-4 text-body font-semibold text-ink active:bg-rowhover">
+        {!reportsOnly && <NavLink to="/notifications" onClick={onClose} className="flex min-h-[50px] items-center gap-3 border-b border-hairline px-4 text-body font-semibold text-ink active:bg-rowhover">
           <span className="flex-1">{t("Notifications")}</span>
           {unread > 0 && <CountBadge count={unread} max={99} label={t("{n} unread", { n: unread })} />}
           <ChevronRight className="h-4 w-4 text-muted" />
-        </NavLink>
-        <NavLink to="/help" onClick={onClose} className="flex min-h-[50px] items-center gap-3 border-b border-hairline px-4 text-body font-semibold text-ink active:bg-rowhover">
+        </NavLink>}
+        {!reportsOnly && <NavLink to="/help" onClick={onClose} className="flex min-h-[50px] items-center gap-3 border-b border-hairline px-4 text-body font-semibold text-ink active:bg-rowhover">
           <span className="flex-1">{t("Help")}</span>
           <ChevronRight className="h-4 w-4 text-muted" />
-        </NavLink>
+        </NavLink>}
+        {can("reports.summary") && !reportsOnly && (
+          <NavLink to="/reports" onClick={onClose} className="flex min-h-[50px] items-center gap-3 border-b border-hairline px-4 text-body font-semibold text-ink active:bg-rowhover">
+            <span className="flex-1">{t("Reports")}</span>
+            <ChevronRight className="h-4 w-4 text-muted" />
+          </NavLink>
+        )}
         {people && (
           <NavLink to="/admin/people" onClick={onClose} className="flex min-h-[50px] items-center gap-3 border-b border-hairline px-4 text-body font-semibold text-ink active:bg-rowhover">
             <span className="flex-1">{isSiteSettingsOnly(can) ? t("Site settings") : t("People & roles")}</span>

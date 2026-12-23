@@ -183,6 +183,13 @@ export async function discardFill(clientId: string) {
   await reload();
 }
 
+/** Kept here by someone who is now a Board Viewer, so it will never upload (as apps/queue.ts). */
+export const leftBehind = async (userId: string) => (await allRows().catch(() => [] as QueuedFill[])).filter((r) => r.userId === userId).map((r) => r.clientId);
+export async function dropLeftBehind(userId: string) {
+  await reload();
+  for (const id of await leftBehind(userId)) await discardFill(id);
+}
+
 export async function retryFills() {
   for (const r of state.rows) if (r.error) await putRow({ ...r, error: undefined, attempts: 0 });
   await reload();

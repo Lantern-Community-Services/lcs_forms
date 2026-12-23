@@ -8,7 +8,7 @@ import { PullToRefresh } from "./PullToRefresh";
 import { useDeviceKind } from "@/lib/device";
 import { useAppFocus } from "@/lib/appFocus";
 import { useInSectionTabs } from "./SectionTabs";
-import { useAuth } from "@/lib/auth";
+import { isReportsOnly, useAuth } from "@/lib/auth";
 import { startAppQueue, syncNow as syncAppQueue } from "@/apps/queue";
 import { startFillQueue, syncFills } from "@/lib/fillQueue";
 import { startRosterSync } from "@/lib/rosterStore";
@@ -18,7 +18,7 @@ import { useOfflineBarVisible } from "./OfflineBar";
 import { useCascade } from "@/lib/cascade";
 import { useNewNotificationToast } from "@/lib/notifications";
 import { SiteTourStarter } from "@/lib/tour/SiteTourStarter";
-import { inLock } from "@/lib/formLock";
+import { inLock, unlockForm } from "@/lib/formLock";
 import { useLocked } from "./FormLock";
 import { useTestSite } from "./TestSiteBar";
 import { StatusPill, StatusProvider } from "./StatusPill";
@@ -45,12 +45,18 @@ const DEVICE_FIRST_KEYS: [string, readonly unknown[]][] = [
   ["/auth/roles", ["meta", "roles"]],
 ];
 
+/** All a Board Viewer can open: anything else (an old link, a typed address) goes to Reports. */
+const REPORTS_ONLY_PAGES = ["/reports", "/profile"];
+
 export function AppShell() {
   // Entries saved on this device keep uploading whichever screen is open,
   // not only while their form is.
   const qc = useQueryClient();
   const { user } = useAuth();
+  // A Board Viewer: nothing to upload, no roster or site to keep on the device, no notifications, no tour.
+  const reportsOnly = isReportsOnly(user);
   useEffect(() => {
+    if (reportsOnly) return;
     // Only viewing as someone, nothing of theirs uploads: the server would refuse it anyway.
     const uploader = user?.viewAs && !user.viewAs.act ? null : user?.id ?? null;
     startAppQueue(uploader);
@@ -62,15 +68,15 @@ export function AppShell() {
       startFillQueue(null);
       startRosterSync(qc, null);
     };
-  }, [qc, user?.id, user?.viewAs?.act]);
+  }, [qc, user?.id, user?.viewAs?.act, reportsOnly]);
 
   // Offline mode (lib/offline.ts). While there's a connection, a copy of the
   // whole site is built up in the background (lib/snapshot.ts). When the
   // connection comes back: upload what was kept, and refresh the screen from
   // stored copies to the real thing.
   useEffect(() => {
-    startSnapshot(user);
-  }, [user]);
+    startSnapshot(reportsOnly ? null : user);
+  }, [user, reportsOnly]);
   useEffect(() => () => startSnapshot(null), []);
   useEffect(
     () =>
@@ -91,13 +97,19 @@ export function AppShell() {
       }),
     [qc]
   );
-  const offlineBar = useOfflineBarVisible();
+  const offlineStatus = useOfflineBarVisible();
+  const offlineBar = reportsOnly ? { ...offlineStatus, visible: false } : offlineStatus;
   // Locked to one form for a resident (lib/formLock.ts): no way to anywhere else.
-  const lock = useLocked();
+  const locked = useLocked();
+  const lock = reportsOnly ? null : locked;
+  // Locked before their role changed: that form isn't theirs to open now, so the lock goes.
+  useEffect(() => {
+    if (reportsOnly && locked) unlockForm();
+  }, [reportsOnly, locked]);
   // Made-up residents only (backend env.ts testSite): the status pill says so on every screen.
   const testSite = useTestSite();
   // A toast when a notification arrives while the app is open — not over a resident's form.
-  useNewNotificationToast(!lock);
+  useNewNotificationToast(!lock && !reportsOnly);
 
   const device = useDeviceKind();
   const touch = device !== "desktop";
@@ -151,6 +163,7 @@ export function AppShell() {
     return () => window.clearTimeout(t);
   }, [keyboard]);
 
+  if (reportsOnly && !REPORTS_ONLY_PAGES.includes(pathname.replace(/\/+$/, "").toLowerCase())) return <Navigate to="/reports" replace />;
   if (lock && !inLock(lock, pathname)) return <Navigate to={lock.base} replace />;
 
   // No sidebar and no dock on screen (locked to a form, a form with the whole screen, the keyboard up).
@@ -198,14 +211,14 @@ export function AppShell() {
         {touch && nav && <PullToRefresh scrollRef={mainRef} />}
       </div>
       {/* The welcome tour, the first time someone reaches their home screen. */}
-      {nav && <SiteTourStarter />}
+      {nav && !reportsOnly && <SiteTourStarter />}
       {/* In an iPad or iPhone browser tab: how to add the site to the home screen (after the tour, if one runs). */}
       {/* Not tied to the dock: an iPad with a trackpad keyboard can get the sidebar. */}
-      <HomeScreenPrompt enabled={nav} />
-      {touch && nav && <Launcher device={device} open={launcher} onClose={closeLauncher} />}
+      <HomeScreenPrompt enabled={nav && !reportsOnly} />
+      {touch && nav && !reportsOnly && <Launcher device={device} open={launcher} onClose={closeLauncher} />}
       {touch && nav && !keyboard && <Dock device={device} launcherOpen={launcher} onToggleLauncher={() => setLauncher((o) => !o)} onCloseLauncher={closeLauncher} />}
       {/* Search and jump: Ctrl K, or the sidebar's search box. */}
-      {nav && <CommandPalette />}
+      {nav && !reportsOnly && <CommandPalette />}
     </div>
     </StatusProvider>
   );

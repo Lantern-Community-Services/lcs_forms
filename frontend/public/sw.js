@@ -74,6 +74,8 @@ function bypassApi(url) {
     p.startsWith("/api/health") ||
     // The roster's change feed: the app keeps its own copy (lib/rosterStore.ts), and a stored delta would only be stale.
     p === "/api/tenants/sync" ||
+    // Reports for the board: each run is logged, and nothing of them is kept on a device.
+    p.startsWith("/api/summary-reports") ||
     // Downloads and stored files: big, and only useful online.
     /export/.test(p) ||
     /\/files\//.test(p) ||

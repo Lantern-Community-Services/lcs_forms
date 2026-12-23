@@ -10,6 +10,7 @@ import { prisma } from "../prisma.js";
 import { appBaseUrl, env } from "../env.js";
 import { hashKey } from "../services/apiKeys.js";
 import { currentUserById } from "../auth/middleware.js";
+import { isSummaryOnly } from "../services/permissions.js";
 
 /**
  * The site as an OAuth 2.1 authorization server for MCP clients (Claude).
@@ -127,7 +128,9 @@ async function liveCode(client: OAuthClientInformationFull, code: string) {
 }
 
 async function requireActive(userId: string) {
-  if (!(await currentUserById(userId))) throw new InvalidGrantError("This account is no longer active on Lantern Forms.");
+  const user = await currentUserById(userId);
+  if (!user) throw new InvalidGrantError("This account is no longer active on Lantern Forms.");
+  if (isSummaryOnly(user.roleKey)) throw new InvalidGrantError("This account only opens the Reports page on Lantern Forms, so it can't be connected to Claude.");
 }
 
 /** Fresh access + refresh tokens: their hashes for the grant row, the tokens for the client. */

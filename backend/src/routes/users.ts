@@ -5,7 +5,8 @@ import { personRecords } from "../services/personRecords.js";
 import { asyncHandler, badRequest, forbidden, notFound } from "../http.js";
 import { requireAuth, requirePermission } from "../auth/middleware.js";
 import { actorOf, audit } from "../services/audit.js";
-import { SITE_ROLE_KEYS, isRoleKey, roleFor, roleNameFor } from "../services/permissions.js";
+import { SITE_ROLE_KEYS, SUMMARY_ONLY_REFUSAL, isRoleKey, isSummaryOnly, roleFor, roleNameFor } from "../services/permissions.js";
+import { afterTakingOff, takeEverythingOff } from "../services/summaryOnly.js";
 import { markUpcomingDirty } from "../services/outlookSync.js";
 import { dropGraphToken } from "../services/graphTokens.js";
 import { notifyQuietly } from "../services/notifications.js";
@@ -60,7 +61,8 @@ usersRouter.get(
     const lang = (await siteLanguages()).find((l) => l.code === req.params.code.toLowerCase() && l.enabled);
     if (!lang) throw notFound("That language isn't one this site offers.");
     // content: form titles and the catalog's cards and categories, as written → this language (lib/i18n tc()).
-    res.json({ code: lang.code, dir: lang.dir, site: siteWords(lang), content: lang.content });
+    // A Board Viewer sees no forms, so not their names either.
+    res.json({ code: lang.code, dir: lang.dir, site: siteWords(lang), content: isSummaryOnly(req.user!.roleKey) ? {} : lang.content });
   })
 );
 
@@ -151,7 +153,8 @@ usersRouter.get(
         ...shape(u),
         locationNames: parseLocations(u.locations).map(locationName),
         // Staff groups: from the job title, plus an admin's changes (groupOverrides).
-        groupIds: effectiveGroups(u.title, u.groupOverrides),
+        // A Board Viewer is on no team, whatever their job title says.
+        groupIds: isSummaryOnly(u.roleKey) ? [] : effectiveGroups(u.title, u.groupOverrides),
         groupsByTitle: groupsForTitle(u.title),
         groupOverrides: u.groupOverrides,
         // What this caller may do to the row, so the editor can say so up front.
@@ -169,6 +172,16 @@ function assertAssignable(req: Request, roleKey: string | undefined, siteIds: st
   if (roleKey && !SITE_ROLE_KEYS.includes(roleKey)) throw forbidden("Only an Admin can give out that role.");
   if (siteIds?.some((id) => !mine.includes(id))) throw forbidden("You can only assign people to your own sites.");
 }
+
+/** Turned on for someone, or sites given to them, while they're (becoming) a Board Viewer: refused, not quietly dropped. */
+function refuseExtras(roleKey: string, asked: { siteIds?: string[]; switches?: (boolean | undefined)[] }) {
+  if (!isSummaryOnly(roleFor(roleKey).key)) return;
+  if (asked.switches?.some(Boolean)) throw badRequest(SUMMARY_ONLY_REFUSAL);
+  if (asked.siteIds?.length) throw badRequest("A Board Viewer isn't put at a site: the reports cover all of them. Leave the sites empty.");
+}
+
+/** Where a person starts: the Reports page for a Board Viewer, Home for everyone else. */
+const startPage = (roleKey: string) => (isSummaryOnly(roleKey) ? "/reports" : "/home");
 
 const userBody = z.object({
   /** Optional: a pending account is just its email until Microsoft fills in the name. */
@@ -205,6 +218,7 @@ usersRouter.post(
     if (body.calendarEditor && !managesEveryone(req)) throw forbidden(CALENDAR_SWITCH_ADMIN_ONLY);
     if (body.title && !managesEveryone(req)) throw forbidden(TITLE_ADMIN_ONLY);
     if (body.roleKey === "admin" && !managesAdmins(req)) throw forbidden(SUPER_ONLY);
+    refuseExtras(body.roleKey, { siteIds: body.siteIds, switches: [body.calendarEditor] });
     if (await prisma.user.findUnique({ where: { email: body.email } })) throw badRequest("Someone with that email already exists.");
     const user = await prisma.user.create({
       data: {
@@ -260,6 +274,9 @@ usersRouter.patch(
     if (before.id === req.user!.userId && (roleChange || statusChange)) {
       throw forbidden("You can't change your own role or status.");
     }
+    // A Board Viewer has the Reports page and nothing else: no switch, no sites (services/summaryOnly.ts takes off what they had).
+    const nextRole = roleFor(body.roleKey ?? before.roleKey);
+    refuseExtras(nextRole.key, { siteIds: body.siteIds, switches: [body.calendarEditor, body.rosterEditor, body.clientInfoAccess, body.sensitiveInfoAccess, body.viewAsEnabled] });
     const calendarChange = body.calendarEditor !== undefined && body.calendarEditor !== before.calendarEditor;
     if (calendarChange && !managesEveryone(req)) throw forbidden(CALENDAR_SWITCH_ADMIN_ONLY);
     const rosterChange = body.rosterEditor !== undefined && body.rosterEditor !== before.rosterEditor;
@@ -270,8 +287,8 @@ usersRouter.patch(
     if (clientChange && !managesEveryone(req)) throw forbidden(CLIENT_SWITCH_ADMIN_ONLY);
     const sensitiveChange = body.sensitiveInfoAccess !== undefined && body.sensitiveInfoAccess !== before.sensitiveInfoAccess;
     if (sensitiveChange && !managesEveryone(req)) throw forbidden(SENSITIVE_SWITCH_ADMIN_ONLY);
-    if (sensitiveChange && body.sensitiveInfoAccess && !roleFor(body.roleKey ?? before.roleKey).permissions.includes("roster.intake")) {
-      throw badRequest("Arete Staff can't be given sensitive client information.");
+    if (sensitiveChange && body.sensitiveInfoAccess && !nextRole.permissions.includes("roster.intake")) {
+      throw badRequest(`${nextRole.name} can't be given sensitive client information.`);
     }
     // View as is a Super Admin's to hand out, to an Admin only (it never outlives their being one).
     const viewAsChange = body.viewAsEnabled !== undefined && body.viewAsEnabled !== before.viewAsEnabled;
@@ -309,13 +326,14 @@ usersRouter.patch(
       if (admins <= 1) throw badRequest("This is the only active administrator. Make someone else an admin first.");
     }
 
+    const takenOff: string[] = [];
     const user = await prisma.$transaction(async (tx) => {
       if (body.siteIds) {
         // Giving someone a site they'd asked for settles that request too.
         await tx.userSite.deleteMany({ where: { userId: before.id, OR: [{ approved: true }, { siteId: { in: body.siteIds } }] } });
         if (body.siteIds.length) await tx.userSite.createMany({ data: body.siteIds.map((siteId) => ({ userId: before.id, siteId })) });
       }
-      return tx.user.update({
+      const save = () => tx.user.update({
         where: { id: before.id },
         data: {
           roleKey: body.roleKey,
@@ -330,7 +348,11 @@ usersRouter.patch(
         },
         include: SITES_INCLUDE,
       });
+      // On every save while they're a Board Viewer, not only the one that made them one.
+      if (nextRole.summaryOnly) takenOff.push(...(await takeEverythingOff(tx, before.id)));
+      return save();
     });
+    if (nextRole.summaryOnly) await afterTakingOff(before.id);
     const bits = [
       body.roleKey && body.roleKey !== before.roleKey ? `role → ${roleFor(body.roleKey).name}` : null,
       body.status && body.status !== before.status ? `status → ${body.status}` : null,
@@ -340,7 +362,8 @@ usersRouter.patch(
       rosterChange ? `roster management ${body.rosterEditor ? "on" : "off"}` : null,
       clientChange ? `client information ${body.clientInfoAccess ? "on" : "off"}` : null,
       sensitiveChange ? `sensitive client information ${body.sensitiveInfoAccess ? "on" : "off"}` : null,
-      dropsViewAs ? "View as off (no longer an Admin)" : viewAsChange ? `View as ${body.viewAsEnabled ? "on" : "off"}` : null,
+      takenOff.length ? `taken off: ${takenOff.join(", ")}` : null,
+      dropsViewAs && !takenOff.length ? "View as off (no longer an Admin)" : viewAsChange ? `View as ${body.viewAsEnabled ? "on" : "off"}` : null,
     ].filter(Boolean);
     await audit({ actor: actorOf(req), action: "user.updated", summary: `Updated ${user.name}${bits.length ? `: ${bits.join(", ")}` : ""}` });
     // Tell them, if they can sign in: let in, or given a different role or sites.
@@ -363,7 +386,7 @@ usersRouter.patch(
           urgent: mail.urgent,
           email: mail.email,
           body: `${req.user!.name} ${letIn ? "let you in" : "changed your access"}. You're ${/^[aeiou]/i.test(role) ? "an" : "a"} ${role}, at ${where}.`,
-          link: "/home",
+          link: startPage(user.roleKey),
           sourceLabel: "People & roles",
         });
       }
@@ -398,6 +421,7 @@ usersRouter.post(
 );
 
 function whereText(user: { roleKey: string; sites: SiteRow[] }) {
+  if (isSummaryOnly(user.roleKey)) return "every site, totals only";
   const have = user.sites.filter((s) => s.approved).map((s) => s.site.name);
   return have.length ? have.join(", ") : roleFor(user.roleKey).allSites ? "every site" : "no sites yet";
 }
@@ -456,6 +480,8 @@ usersRouter.post(
         throw forbidden("This person also works at a site you don't manage. Approve the site; an Admin has to change their role.");
       }
     }
+    refuseExtras(roleKey ?? u.roleKey, { siteIds: body.siteIds });
+    const sealed = isSummaryOnly(roleFor(roleKey ?? u.roleKey).key);
 
     const user = await prisma.$transaction(async (tx) => {
       if (letIn) {
@@ -465,8 +491,10 @@ usersRouter.post(
       } else {
         await tx.userSite.updateMany({ where: { userId: u.id, siteId: { in: body.siteIds } }, data: { approved: true } });
       }
+      if (sealed) await takeEverythingOff(tx, u.id);
       return tx.user.update({ where: { id: u.id }, data: { roleKey, status: letIn ? "active" : undefined }, include: SITES_INCLUDE });
     });
+    if (sealed) await afterTakingOff(u.id);
     const names = user.sites.filter((s) => body.siteIds.includes(s.siteId)).map((s) => s.site.name);
     const role = roleNameFor(roleFor(user.roleKey), user);
     await audit({
@@ -488,7 +516,7 @@ usersRouter.post(
       urgent: mail.urgent,
       email: mail.email,
       body: `${req.user!.name} ${letIn ? "let you in" : `approved ${names.join(", ")}`}. You're ${/^[aeiou]/i.test(role) ? "an" : "a"} ${role}, at ${whereText(user)}.`,
-      link: "/home",
+      link: startPage(user.roleKey),
       sourceLabel: "People & roles",
     });
     await markUpcomingDirty();

@@ -35,7 +35,9 @@ export type PermissionKey =
   /** A shelter resident's intake (contact, demographics, emergency contact…): every role but Arete Staff. */
   | "roster.intake"
   /** Sensitive client information (SSN, citizenship, homelessness, income, health): Admins, Site Managers, or the "sensitive" switch. */
-  | "clients.sensitive";
+  | "clients.sensitive"
+  /** The Reports page: totals for every site. All a Board Viewer has; Admins open it too. */
+  | "reports.summary";
 
 export type UserStatus = "active" | "invited" | "requested" | "denied" | "deactivated";
 /** "/forms" is Home saved before Home moved to /home; it's read as Home. */
@@ -66,6 +68,8 @@ export interface RoleSummary {
   name: string;
   description?: string;
   allSites: boolean;
+  /** Totals only (Board Viewer): the Reports page and nothing else, whatever else is set on the person. */
+  summaryOnly?: boolean;
 }
 
 export interface User {

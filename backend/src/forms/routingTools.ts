@@ -85,7 +85,7 @@ export function registerRoutingTools(tool: ToolRegistrar, need: (scope: string) 
       return {
         form: { id: f.id, slug: f.slug, title: f.title, kind: f.kind },
         events: eventsOf(f),
-        roles: ROLES.map((r) => ({ key: r.key, name: r.name, everySite: r.allSites })),
+        roles: ROLES.filter((r) => !r.summaryOnly).map((r) => ({ key: r.key, name: r.name, everySite: r.allSites })),
         ...(await loadRouting(f)),
         recent: await routingLog(f.id, { limit: 10 }),
         howItWorks: [

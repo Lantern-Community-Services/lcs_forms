@@ -80,7 +80,8 @@ export function queueEmail(app: LoadedApp, user: CurrentUser | null, args: { to?
 
   const actor = user ? { id: user.userId, name: user.name } : { id: null, name: `Code form “${app.manifest.title}”` };
   void sendLogged({ to, subject, html: linkOnlyHtml(`You have something to look at in “${app.manifest.title}”.`, link, { kicker: app.manifest.title }), replyTo, kind: "code", formId: app.form.id })
-    .then(() => audit({ actor, action: "apps.email_sent", summary: `“${app.manifest.title}” emailed ${to.join(", ")}: ${subject}` }))
+    // Not to a Board Viewer (sendLogged leaves them out).
+    .then((sent) => (sent.length ? audit({ actor, action: "apps.email_sent", summary: `“${app.manifest.title}” emailed ${sent.join(", ")}: ${subject}` }) : undefined))
     .catch((err) => {
       console.error(`[apps] ${app.form.slug} email to ${to.join(", ")} failed:`, err);
       return audit({ actor, action: "apps.email_failed", summary: `“${app.manifest.title}” couldn't email ${to.join(", ")}: ${subject} (${err instanceof Error ? err.message : err})` });

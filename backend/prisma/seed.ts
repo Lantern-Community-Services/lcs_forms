@@ -25,6 +25,7 @@ const DEMO_USERS = [
   { name: "Avery Site Manager", email: "siteadmin.demo@lanterncommunity.org", roleKey: "site_manager", avatarColor: "#0369a1" },
   { name: "Morgan Site Manager", email: "manager.demo@lanterncommunity.org", roleKey: "site_manager", avatarColor: "#7c3aed" },
   { name: "Riley Case Worker", email: "staff.demo@lanterncommunity.org", roleKey: "site_staff", avatarColor: "#0f766e" },
+  { name: "Blair Board Viewer", email: "board.demo@partnerorg.org", roleKey: "board_viewer", avatarColor: "#4d7c0f", title: "Board member" },
   { name: "Pat Partner", title: "Partner org (Google Workspace)", email: "partner.demo@partnerorg.org", roleKey: "site_staff", avatarColor: "#c2410c", identityProvider: "google.com" },
 ];
 

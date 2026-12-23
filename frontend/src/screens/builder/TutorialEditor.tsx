@@ -171,7 +171,7 @@ export function TutorialEditor({
   const cards = useRef(new Map<number, HTMLDivElement>());
   const freshTitle = useRef(false);
   const { data: roleList } = useRoles();
-  const roles = useMemo(() => (roleList ?? []).filter((r) => r.key !== "admin").map((r) => ({ value: r.key, label: r.name })), [roleList]);
+  const roles = useMemo(() => (roleList ?? []).filter((r) => r.key !== "admin" && !r.summaryOnly).map((r) => ({ value: r.key, label: r.name })), [roleList]);
   const kind = targets.kind;
   const liveV = live ? (live.version ?? 1) : 0;
   const stats = useQuery({

@@ -12,7 +12,7 @@ import { readManifest, type Files, type Manifest } from "../apps/project.js";
 import { audit, type Actor } from "./audit.js";
 import { mailConfigured, sendLogged } from "./mailer.js";
 import { notify, resolveAudience, sitePath, type TypeRule } from "./notifications.js";
-import { isRoleKey, ROLES } from "./permissions.js";
+import { isRoleKey, isSummaryOnly, ROLES } from "./permissions.js";
 import { isClinicalForm } from "../forms/clinical.js";
 
 /**
@@ -343,7 +343,8 @@ export async function checkRoutes(form: BuiltForm, input: unknown[]): Promise<Ro
     const badSite = [...(r.sites ?? []), ...r.to.flatMap((t) => (t.kind === "person" ? t.sites ?? [] : []))].find((s) => !siteCodes.has(s));
     if (badSite) throw badRequest(`${where}: no site with the code "${badSite}".`);
     for (const t of r.to) {
-      if (t.kind === "role" && !isRoleKey(t.role)) throw badRequest(`${where}: "${t.role}" isn't a role. Roles: ${ROLES.map((x) => x.key).join(", ")}.`);
+      if (t.kind === "role" && !isRoleKey(t.role)) throw badRequest(`${where}: "${t.role}" isn't a role. Roles: ${ROLES.filter((x) => !x.summaryOnly).map((x) => x.key).join(", ")}.`);
+      if (t.kind === "role" && isSummaryOnly(t.role)) throw badRequest(`${where}: Board Viewers aren't told about entries. Pick another role.`);
       if (t.kind === "group" && !allGroups().some((g) => g.id === t.group)) {
         throw badRequest(`${where}: no staff group with the id "${t.group}". Groups: ${allGroups().map((g) => `${g.name} (${g.id})`).join(", ") || "none yet"}.`);
       }

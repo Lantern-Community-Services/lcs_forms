@@ -2,7 +2,7 @@ import { z } from "zod";
 import { prisma } from "../prisma.js";
 import { badRequest } from "../http.js";
 import type { CurrentUser } from "../auth/middleware.js";
-import { ROLES, roleFor } from "./permissions.js";
+import { ROLES, SUMMARY_ONLY_ROLE_KEYS, isSummaryOnly, roleFor } from "./permissions.js";
 
 /**
  * Staff groups and who can see which form.
@@ -180,14 +180,14 @@ export function groupsForTitle(title: string | null | undefined): string[] {
 /**
  * Active people in any of these groups or holding any of these positions
  * (exact job titles, any case): their user ids. Membership is worked out the
- * same way as for form access, overrides included.
+ * same way as for form access, overrides included. Board Viewers are on no team.
  */
 export async function peopleInGroupsOrPositions(groupIds: string[], titles: string[]): Promise<Set<string>> {
   const wantGroups = new Set(groupIds);
   const wantTitles = new Set(titles.map(normTitle).filter(Boolean));
   if (!wantGroups.size && !wantTitles.size) return new Set();
   const rows = await prisma.user.findMany({
-    where: { status: "active", OR: [{ title: { not: null } }, { groupOverrides: { some: {} } }] },
+    where: { status: "active", roleKey: { notIn: SUMMARY_ONLY_ROLE_KEYS }, OR: [{ title: { not: null } }, { groupOverrides: { some: {} } }] },
     select: { id: true, title: true, groupOverrides: { select: { groupId: true, include: true } } },
   });
   const ids = new Set<string>();
@@ -316,6 +316,8 @@ function siteTypesAllow(user: FormViewer, key: string): boolean {
  * ignoreOwn leaves out the person's own changes: what their groups alone give them.
  */
 export function canSeeFormKey(user: FormViewer, formKey: string, categoryId: string | null | undefined, opts: { ignoreOwn?: boolean } = {}): boolean {
+  // A Board Viewer has no forms: not through a group that sees everything, nor one given to them by name.
+  if (isSummaryOnly(user.roleKey)) return false;
   if (user.permissions.includes("forms.manage") || seesEverything(user)) return true;
   // A role that names its forms (Arete Staff) sees those, and whatever an Admin gave this one person.
   const only = user.roleKey ? roleForms.get(roleFor(user.roleKey).key) : undefined;
@@ -409,6 +411,8 @@ type Viewer = Pick<CurrentUser, "userId" | "permissions" | "groupIds" | "roleKey
  * `legacyReaders` are the form's old reader roles, used until it's reviewed.
  */
 export function entryReach(formId: string, legacyReaders: string[], user: Viewer): "all" | "site" | "own" {
+  // A Board Viewer reads no entries (forms/entries.ts keeps even old ones of their own from them).
+  if (isSummaryOnly(user.roleKey)) return "own";
   if (user.permissions.includes("forms.manage") || seesEverything(user)) return "all";
   const s = entryAccess.get(formId);
   if (!s) return legacyReaders.includes(user.roleKey) ? "all" : "own";

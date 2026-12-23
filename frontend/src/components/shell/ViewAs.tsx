@@ -11,7 +11,7 @@ import { ResponsiveDialog } from "@/components/ui/responsive-dialog";
 import { Switch } from "@/components/ui/switch";
 import { useToast } from "@/components/ui/toast";
 import { api } from "@/lib/api";
-import { useAuth } from "@/lib/auth";
+import { isReportsOnly, useAuth } from "@/lib/auth";
 import { cn, errorMessage } from "@/lib/utils";
 import { t, tKey } from "@/lib/i18n";
 
@@ -214,7 +214,8 @@ export function useViewAsStatus() {
     byName: user.viewAs.name,
     acting,
     busy,
-    hasForms: Boolean(user.viewAs.drafts),
+    // A Board Viewer opens no forms, so there are none to look at as them.
+    hasForms: Boolean(user.viewAs.drafts) && !isReportsOnly(user),
     toggleActing: () => void toggleActing(),
     stop: () => void stop(),
     switchPerson: () => setPicking(true),

@@ -1,6 +1,6 @@
 import { createContext, useContext, useEffect, useRef, useState, type ReactNode } from "react";
-import { api, API_BASE, setSessionLostHandler } from "./api";
-import { noteSignedIn, noteSignedOut } from "./offline";
+import { api, API_BASE, setReportsOnlyHandler, setSessionLostHandler } from "./api";
+import { clearStoredReads, forgetSavedCopies, noteSignedIn, noteSignedOut } from "./offline";
 import { clearRoster } from "./rosterStore";
 import type { PermissionKey, User } from "./types";
 
@@ -15,6 +15,14 @@ export const ADMIN_AREA: PermissionKey[] = [
  */
 export function isSiteSettingsOnly(can: (p: PermissionKey) => boolean): boolean {
   return can("users.manageSite") && !ADMIN_AREA.filter((p) => p !== "users.manageSite").some(can);
+}
+
+/**
+ * A Board Viewer: the Reports page and their own profile, nothing else. The server refuses the
+ * rest (backend auth/summaryOnly.ts), so for them the app doesn't show it, ask for it or keep it.
+ */
+export function isReportsOnly(user: Pick<User, "roleKey"> | null | undefined): boolean {
+  return user?.roleKey === "board_viewer";
 }
 
 interface AuthContextValue {
@@ -92,6 +100,11 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       // Offline, this is the device's stored copy, so someone who signed in
       // here before still gets in (and their entries queue under them).
       noteSignedIn(me.id);
+      // Someone who used to have another role may have left the roster, forms and entries on this device.
+      if (isReportsOnly(me) && !me.viewAs) {
+        forgetSavedCopies(me.id);
+        void clearRoster();
+      }
       setUser(me);
     } catch {
       setUser(null);
@@ -126,6 +139,26 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       }, 2000);
     });
     return () => setSessionLostHandler(null);
+  }, []);
+
+  // Made a Board Viewer while the app was open: start it again, and refresh() above clears what the old role
+  // left here. Not twice in a minute, in case the answer to who they are is still an old one.
+  const known = useRef<User | null>(null);
+  known.current = user;
+  useEffect(() => {
+    const KEY = "lcs-role-reload";
+    setReportsOnlyHandler(() => {
+      if (!known.current || isReportsOnly(known.current)) return;
+      try {
+        if (Date.now() - Number(sessionStorage.getItem(KEY) ?? 0) < 60_000) return;
+        sessionStorage.setItem(KEY, String(Date.now()));
+      } catch {
+        return;
+      }
+      clearStoredReads();
+      setTimeout(() => window.location.reload(), 300);
+    });
+    return () => setReportsOnlyHandler(null);
   }, []);
 
   async function devSignIn(userId: string) {

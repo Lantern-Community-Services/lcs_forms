@@ -24,7 +24,7 @@ import { createEvent, deleteEvent, eventInput, feedsSchema, formEvents, invitees
 import { availabilityQuery, roomAvailability } from "../services/calendarRooms.js";
 import { noteCalendarChange } from "../services/outlookSync.js";
 import { OFFICE, formIncludesOffice, isOffice, notOffice } from "../services/officeSites.js";
-import { roleFor } from "../services/permissions.js";
+import { SUMMARY_ONLY_ROLE_KEYS, roleFor } from "../services/permissions.js";
 import { enqueueJob, jobsFor, retryJob } from "./jobs.js";
 import { canUseBuiltForm, entryReach } from "../services/staffGroups.js";
 import { fillMeta } from "../forms/fillMeta.js";
@@ -930,6 +930,8 @@ async function directory(q: { search?: unknown; roles?: unknown; site?: unknown;
   }
   if (Array.isArray(q.roles) && q.roles.length) and.push({ roleKey: { in: q.roles.map(String) } });
   if (Array.isArray(q.ids)) and.push({ id: { in: q.ids.map(String).slice(0, 500) } });
+  // Nobody picks a Board Viewer as an approver or a recipient. One already named on an old entry still shows by id.
+  else and.push({ roleKey: { notIn: SUMMARY_ONLY_ROLE_KEYS } });
   let siteId: string | null = null;
   if (typeof q.site === "string" && q.site) {
     const site = await prisma.site.findFirst({ where: { OR: [{ id: q.site }, { code: q.site }] }, select: { id: true } });

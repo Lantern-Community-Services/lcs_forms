@@ -293,7 +293,7 @@ function sendLoadedFiles() {
 
 const LAST_USER = "ln.offline.user";
 
-function clearStoredReads() {
+export function clearStoredReads() {
   navigator.serviceWorker?.controller?.postMessage({ type: "clear-api" });
   // Also when no worker controls this page yet.
   void (typeof caches !== "undefined" ? caches.delete("lcs-api") : undefined)?.catch(() => undefined);
@@ -330,6 +330,18 @@ export function noteSignedIn(userId: string | null) {
   if (last && last !== userId) clearStoredReads();
   clearFormDrafts(userId);
   writeStorage(LAST_USER, userId);
+}
+
+/** Their role no longer sees what this device kept for them (a Board Viewer): stored pages, unsent form answers and what code forms remembered go. */
+export function forgetSavedCopies(userId: string) {
+  clearStoredReads();
+  clearFormDrafts();
+  try {
+    // apps/AppFrame.tsx: `lcs.app.<form>.<userId>.<key>`.
+    for (const k of Object.keys(localStorage)) if (k.startsWith("lcs.app.") && k.includes(`.${userId}.`)) localStorage.removeItem(k);
+  } catch {
+    /* storage blocked: nothing was kept either */
+  }
 }
 
 /** Signing out: nothing of theirs is left to read on the device, unsent form answers included. Queued entries stay and upload when they sign in again. */

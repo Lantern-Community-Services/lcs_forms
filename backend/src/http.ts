@@ -34,7 +34,7 @@ export const notFound = (msg = "Not found") => new HttpError(404, msg);
 export const badRequest = (msg = "Bad request", details?: unknown) =>
   new HttpError(400, msg, details);
 export const unauthorized = (msg = "Unauthorized") => new HttpError(401, msg);
-export const forbidden = (msg = "Forbidden") => new HttpError(403, msg);
+export const forbidden = (msg = "Forbidden", details?: unknown) => new HttpError(403, msg, details);
 
 declare global {
   // eslint-disable-next-line @typescript-eslint/no-namespace

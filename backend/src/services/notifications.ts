@@ -4,7 +4,7 @@ import { prisma } from "../prisma.js";
 import { appBaseUrl } from "../env.js";
 import { mailConfigured, sendLogged } from "./mailer.js";
 import { brandedEmail, isInternalAddress } from "./emailTemplate.js";
-import { LEGACY_ROLES, PERMISSIONS, RETIRED_ROLES, isRoleKey, permissionsFor, roleFor, type PermissionKey } from "./permissions.js";
+import { LEGACY_ROLES, PERMISSIONS, RETIRED_ROLES, SUMMARY_ONLY_ROLE_KEYS, isRoleKey, isSummaryOnly, permissionsFor, roleFor, type PermissionKey } from "./permissions.js";
 import { partsOf, startOfDay, today } from "../apps/time.js";
 import { messageWording, templateByKey } from "./emailTemplates.js";
 
@@ -227,8 +227,16 @@ export function sitePath(raw: unknown): string | null {
 
 const clean = (s: string, max: number) => s.replace(/[\r\n\t]+/g, " ").replace(/\s{2,}/g, " ").trim().slice(0, max);
 
-/** Active people the audience names, with what they need for delivery. */
-export async function resolveAudience(to: Audience) {
+/**
+ * Active people the audience names, with what they need for delivery.
+ *
+ * Board Viewers are never among them (they see totals, and are told nothing
+ * about forms or residents), whoever names them: by address, by role, a group,
+ * a permission or "everyone". Only a notice about their own account reaches
+ * them (`account`). One who was named isn't `unknown` either: routing emails
+ * unknown addresses directly (services/routing.ts planRoutes).
+ */
+export async function resolveAudience(to: Audience, opts: { account?: boolean } = {}) {
   const select = { id: true, email: true, roleKey: true, calendarEditor: true, rosterEditor: true, clientInfoAccess: true, globalAdmin: true, viewAsEnabled: true, notifyEmailMode: true, sites: { where: { approved: true }, select: { siteId: true } } } as const;
   type Person = { id: string; email: string; roleKey: string; calendarEditor: boolean; rosterEditor: boolean; clientInfoAccess: boolean; globalAdmin: boolean; viewAsEnabled: boolean; notifyEmailMode: string; sites: { siteId: string }[] };
   const found = new Map<string, Person>();
@@ -238,9 +246,15 @@ export async function resolveAudience(to: Audience) {
   if (named.length) {
     const emails = named.filter((u) => u.includes("@")).map((u) => u.toLowerCase());
     const ids = named.filter((u) => !u.includes("@"));
-    const rows: Person[] = await prisma.user.findMany({ where: { status: "active", OR: [{ id: { in: ids } }, { email: { in: emails } }] }, select });
-    for (const r of rows) found.set(r.id, r);
+    const byName = { OR: [{ id: { in: ids } }, { email: { in: emails } }] };
+    const rows: Person[] = await prisma.user.findMany({ where: { status: "active", ...byName }, select });
+    for (const r of rows) if (opts.account || !isSummaryOnly(r.roleKey)) found.set(r.id, r);
     const hit = new Set(rows.flatMap((r) => [r.id, r.email.toLowerCase()]));
+    // One who hasn't signed in yet (or no longer can) is known here too, so nobody writes to the address instead.
+    if (!opts.account && rows.length < named.length) {
+      const quiet = await prisma.user.findMany({ where: { roleKey: { in: SUMMARY_ONLY_ROLE_KEYS }, ...byName }, select: { id: true, email: true } });
+      for (const r of quiet) hit.add(r.id).add(r.email.toLowerCase());
+    }
     unknown.push(...named.filter((u) => !hit.has(u.includes("@") ? u.toLowerCase() : u)));
   }
 
@@ -267,6 +281,7 @@ export async function resolveAudience(to: Audience) {
     const people: Person[] = await prisma.user.findMany({ where: { status: "active" }, select });
     for (const p of people) {
       const role = roleFor(p.roleKey);
+      if (role.summaryOnly && !opts.account) continue;
       const granted = permissionsFor(role, p);
       const fits = to.everyone || roles.includes(role.key) || perms.some((x) => granted.includes(x as PermissionKey)) || members.has(p.id);
       if (!fits) continue;
@@ -364,7 +379,7 @@ export async function notify(input: NotifyInput): Promise<NotifyResult> {
   const body = typeof input.body === "string" && input.body.trim() ? input.body.trim().slice(0, 4000) : null;
   const link = sitePath(input.link);
 
-  const { people: all, unknown } = await resolveAudience(input.to);
+  const { people: all, unknown } = await resolveAudience(input.to, { account: input.type === "account" });
   const exclude = new Set(input.exclude ?? []);
   const atSite = (p: (typeof all)[number]) => !input.onlySiteId || roleFor(p.roleKey).allSites || p.sites.some((s) => s.siteId === input.onlySiteId);
   const people = all.filter((p) => !exclude.has(p.id) && atSite(p));
@@ -534,7 +549,7 @@ let lastCleanup = 0;
  */
 export const openUrl = (id: string, link: string | null) => `${appBaseUrl}/notifications/${id}${link ? `?to=${encodeURIComponent(link)}` : ""}`;
 
-async function sendOne(n: Notification & { user: { email: string; status: string } }) {
+async function sendOne(n: Notification & { user: { email: string; status: string; roleKey: string } }) {
   // Claimed first, so another server (or an overlapping run) leaves it alone.
   const claimed = await prisma.notification.updateMany({ where: { id: n.id, emailStatus: "pending" }, data: { emailStatus: "sending", emailTries: { increment: 1 } } });
   if (!claimed.count) return;
@@ -542,10 +557,15 @@ async function sendOne(n: Notification & { user: { email: string; status: string
     await prisma.notification.update({ where: { id: n.id }, data: { emailStatus: "skipped", emailError: "They no longer have access." } });
     return;
   }
+  // Written before they became a Board Viewer.
+  if (isSummaryOnly(n.user.roleKey) && n.type !== "account") {
+    await prisma.notification.update({ where: { id: n.id }, data: { emailStatus: "skipped", emailError: "They only see the Reports page now." } });
+    return;
+  }
   try {
     if (!mailConfigured()) throw Object.assign(new Error("Email isn't set up on this server (MAIL_FROM)."), { final: true });
     const mail = notificationEmail(n, openUrl(n.id, n.link));
-    await sendLogged({ to: [n.user.email], subject: mail.subject, html: mail.html, kind: "notification", formId: n.formId, withAnswers: mail.withAnswers });
+    await sendLogged({ to: [n.user.email], subject: mail.subject, html: mail.html, kind: "notification", formId: n.formId, withAnswers: mail.withAnswers, account: n.type === "account" });
     await prisma.notification.update({ where: { id: n.id }, data: { emailStatus: "sent", emailedAt: new Date(), emailError: null } });
   } catch (err) {
     const message = err instanceof Error ? err.message : String(err);
@@ -570,8 +590,13 @@ async function sendDigests() {
   const midnight = startOfDay(today()).getTime();
   const waiting = await prisma.notification.groupBy({ by: ["userId"], where: { emailStatus: "digest", createdAt: { lt: now } } });
   for (const { userId } of waiting) {
-    const user = await prisma.user.findUnique({ where: { id: userId }, select: { email: true, status: true, notifyDigestAt: true, notifyDigestHour: true } });
+    const user = await prisma.user.findUnique({ where: { id: userId }, select: { email: true, status: true, roleKey: true, notifyDigestAt: true, notifyDigestHour: true } });
     if (!user) continue;
+    // Waiting since before they became a Board Viewer: only what's about their own account is left to send.
+    const accountOnly = isSummaryOnly(user.roleKey);
+    if (accountOnly) {
+      await prisma.notification.updateMany({ where: { userId, emailStatus: "digest", type: { not: "account" } }, data: { emailStatus: "skipped", emailError: "They only see the Reports page now." } });
+    }
     const at = user.notifyDigestHour ?? DIGEST_HOUR;
     if (hour < at) continue;
     const dueAfter = new Date(midnight + at * 3_600_000);
@@ -622,6 +647,7 @@ async function sendDigests() {
           urgent: shown.some((r) => r.urgent),
         }),
         kind: "digest",
+        account: accountOnly,
       });
       await prisma.notification.updateMany({ where: { id: { in: ids(unread) } }, data: { emailStatus: "sent", emailedAt: now } });
     } catch (err) {
@@ -644,7 +670,7 @@ export async function runNotificationMail(): Promise<number> {
         // Urgent ones first (an incident shouldn't wait behind a busy minute), then oldest first.
         orderBy: [{ urgent: "desc" }, { createdAt: "asc" }],
         take: 20,
-        include: { user: { select: { email: true, status: true } } },
+        include: { user: { select: { email: true, status: true, roleKey: true } } },
       });
       if (!batch.length) break;
       for (const row of batch) {

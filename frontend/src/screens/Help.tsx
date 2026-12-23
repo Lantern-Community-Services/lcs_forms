@@ -151,17 +151,17 @@ function AccessCard({ guideKey, yours }: { guideKey: string; yours: boolean }) {
       const role = roles?.find((r) => r.key === user.roleKey) as { forms?: string[] } | undefined;
       return accessFor(user.permissions, { everySite: user.allSites, forms: role?.forms, switched: { roster: user.rosterEditor, calendar: user.calendarEditor } });
     }
-    const role = roles?.find((r) => r.key === (guideKey === "super_admin" ? "admin" : guideKey)) as ({ permissions: string[]; allSites: boolean; forms?: string[] } | undefined);
+    const role = roles?.find((r) => r.key === (guideKey === "super_admin" ? "admin" : guideKey)) as ({ permissions: string[]; allSites: boolean; forms?: string[]; summaryOnly?: boolean } | undefined);
     if (!role) return null;
     const perms = guideKey === "super_admin" ? [...role.permissions, ...SUPER_ADMIN_EXTRA] : role.permissions;
-    return accessFor(perms, { everySite: role.allSites, forms: role.forms });
+    return accessFor(perms, { everySite: role.allSites, forms: role.forms, summaryOnly: role.summaryOnly });
   }, [yours, user, roles, guideKey]);
   if (!access) return null;
   return (
     <Card className="p-0">
       <div className="px-5 pb-2 pt-5">
         <h2 className="font-heading text-[16px] font-extrabold text-ink">{yours ? t("What you can see and change") : t("What this role can see and change")}</h2>
-        <p className="mt-1 text-label text-muted">{yours ? t("Worked out from your role and anything turned on for you, so it's exactly what the site lets you do.") : t("Worked out from the role itself. An Admin can turn on more for one person.")}</p>
+        <p className="mt-1 text-label text-muted">{yours ? t("Worked out from your role and anything turned on for you, so it's exactly what the site lets you do.") : guideKey === "board_viewer" ? t("Worked out from the role itself. Nothing can be added to it for one person.") : t("Worked out from the role itself. An Admin can turn on more for one person.")}</p>
       </div>
       <ul className="divide-y divide-hairline border-t border-hairline">
         {access.rows.map((r) => (

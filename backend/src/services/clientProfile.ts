@@ -13,6 +13,7 @@ import {
   type ClientValues,
 } from "./clientFields.js";
 import { displayName } from "./roster.js";
+import { SUMMARY_ONLY_ROLE_KEYS } from "./permissions.js";
 import { DOCUMENT_AUDIT_ACTIONS } from "./clientDocuments.js";
 import { ssnColumns, ssnDiffers, ssnLast4, ssnView } from "./ssnCrypto.js";
 
@@ -88,10 +89,13 @@ export async function profileView(tenant: TenantWithSite, p: TenantProfile | nul
 
 export type ProfileView = Awaited<ReturnType<typeof profileView>>;
 
+/** Roles that are never a resident's case lead: Arete's officers, and Board Viewers, who see no residents. */
+const NOT_CASE_LEADS = ["arete_staff", ...SUMMARY_ONLY_ROLE_KEYS];
+
 /** Staff who can be a resident's case lead: active people approved for that site (not Arete). */
 export async function caseLeadChoices(siteId: string) {
   return prisma.user.findMany({
-    where: { status: "active", roleKey: { not: "arete_staff" }, sites: { some: { siteId, approved: true } } },
+    where: { status: "active", roleKey: { notIn: NOT_CASE_LEADS }, sites: { some: { siteId, approved: true } } },
     select: { id: true, name: true, title: true },
     orderBy: { name: "asc" },
   });
@@ -101,7 +105,7 @@ export async function caseLeadChoices(siteId: string) {
 export async function caseLeadChoicesBySite(siteIds: string[]) {
   if (!siteIds.length) return [];
   const people = await prisma.user.findMany({
-    where: { status: "active", roleKey: { not: "arete_staff" }, sites: { some: { siteId: { in: siteIds }, approved: true } } },
+    where: { status: "active", roleKey: { notIn: NOT_CASE_LEADS }, sites: { some: { siteId: { in: siteIds }, approved: true } } },
     select: { id: true, name: true, title: true, sites: { where: { siteId: { in: siteIds }, approved: true }, select: { siteId: true } } },
     orderBy: { name: "asc" },
   });
@@ -172,7 +176,7 @@ export async function saveProfile(opts: {
   // Who they point at must make sense.
   if (next.caseLead !== undefined && next.caseLead !== prev.caseLead) {
     const lead = await prisma.user.findFirst({
-      where: { id: String(next.caseLead), status: "active", sites: { some: { siteId: tenant.siteId, approved: true } } },
+      where: { id: String(next.caseLead), status: "active", roleKey: { notIn: SUMMARY_ONLY_ROLE_KEYS }, sites: { some: { siteId: tenant.siteId, approved: true } } },
       select: { id: true },
     });
     if (!lead) throw badRequest(`Case lead: pick someone who works at ${tenant.site.name}.`);
