@@ -70,5 +70,33 @@ const words: Record<string, string> = {
 
   // toast.tsx
   "Dismiss": "Descartar",
+
+  // Code forms' own kit (frontend/app-runtime: pickers.tsx, ui.tsx, charts.tsx), shown in the form's language
+  "Choose a day": "Elija un día",
+  "In a week": "En una semana",
+  "Now": "Ahora",
+  "Type a time": "Escriba una hora",
+  "Type a time, e.g. 9:30am": "Escriba una hora, p. ej. 9:30am",
+  "Use {time}": "Usar {time}",
+  "Try 9:30am or 14:00": "Pruebe 9:30am o 14:00",
+  "1 hr": "1 h",
+  "{h} hrs": "{h} h",
+  "{h} hr {m} min": "{h} h {m} min",
+  "{m} min": "{m} min",
+  "1 file": "1 archivo",
+  "{n} files": "{n} archivos",
+  "No changes since it was made.": "Sin cambios desde que se creó.",
+  "{name} edited · {when}": "{name} lo editó · {when}",
+  "{name} voided · {when}": "{name} lo anuló · {when}",
+  "{name} restored · {when}": "{name} lo restauró · {when}",
+  "Reason: {reason}": "Motivo: {reason}",
+  "Photo": "Foto",
+  "Loading photo": "Cargando foto",
+  "Loading preview": "Cargando vista previa",
+  "Add photo": "Agregar foto",
+  "Remove photo": "Quitar foto",
+  "Attach a file": "Adjuntar un archivo",
+  "Total": "Total",
+  "Nothing to show.": "Nada que mostrar.",
 };
 export default words;

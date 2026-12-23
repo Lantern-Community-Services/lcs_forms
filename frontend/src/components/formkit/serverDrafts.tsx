@@ -2,7 +2,8 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { Loader2, Trash2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { API_BASE, ApiError, api } from "@/lib/api";
-import type { FormDoc, Values } from "@/lib/formEngine";
+import type { FormDoc, Tr, Values } from "@/lib/formEngine";
+import { t } from "@/lib/i18n";
 import { draftLabelOf, reconcileDrafts, valuesForAccount, type DraftChoice, type DraftSummary, type LocalDraft } from "./draftReconcile";
 
 /**
@@ -127,9 +128,10 @@ export interface DraftSnapshot {
 export type DraftStatus =
   | { state: "idle" }
   | { state: "saving" }
-  | { state: "saved"; at: number; dropped?: boolean; note?: string }
+  /** split: saved as a draft of its own, because it was also changed on another device. */
+  | { state: "saved"; at: number; dropped?: boolean; split?: boolean }
   /** Kept on this device only for now: offline, or the account refused it (note says why). */
-  | { state: "device"; note?: string };
+  | { state: "device"; note?: string; tooLong?: boolean };
 
 /**
  * Keeps the answers being filled in: on the device at once, and (with
@@ -216,7 +218,7 @@ export function useDraftKeeper({
       markSent(sentId);
       const at = Date.parse(res.updatedAt);
       // The server never sees the signatures and files (left out above), so whether any were is the page's to say.
-      show({ state: "saved", at, dropped: res.dropped || valuesForAccount(doc, snap.values).dropped, note: split.current ? `Saved ${savedWhen(at)} as a separate draft, because it was also changed on another device` : undefined });
+      show({ state: "saved", at, dropped: res.dropped || valuesForAccount(doc, snap.values).dropped, split: split.current });
     } catch (e) {
       if (id.current !== sentId) return;
       const reason = e instanceof ApiError ? (e.details as { reason?: string } | undefined)?.reason : undefined;
@@ -233,8 +235,7 @@ export function useDraftKeeper({
         // Refused for good (too many drafts, too long, or drafts aren't allowed here): the device keeps them.
         off.current = true;
         dirty.current = true;
-        const note = e.status === 409 ? e.message : e.status === 413 ? "These answers are too long to save to your account. They're kept on this device." : undefined;
-        show({ state: "device", note });
+        show({ state: "device", note: e.status === 409 ? e.message : undefined, tooLong: e.status === 413 });
       } else {
         // Offline or the server's trouble: kept on the device, tried again later.
         dirty.current = true;
@@ -428,11 +429,16 @@ export function savedWhen(at: number) {
   return sameDay(d, new Date()) ? time : `${d.toLocaleDateString([], { month: "short", day: "numeric" })}, ${time}`;
 }
 
-/** The quiet line under the form: whether the answers are saved, and where. */
-export function draftStatusText(s: DraftStatus): string | null {
-  if (s.state === "saving") return "Saving…";
-  if (s.state === "saved") return s.note ?? `Saved ${savedWhen(s.at)}${s.dropped ? " (signatures and files stay on this device)" : ""}`;
-  if (s.state === "device") return s.note ?? "Saved on this device";
+/** The quiet line under the form: whether the answers are saved, and where. tr: the form's words (FormRenderer). */
+export function draftStatusText(s: DraftStatus, tr: Tr): string | null {
+  if (s.state === "saving") return tr("Saving…");
+  if (s.state === "saved") {
+    const when = savedWhen(s.at);
+    if (s.split) return tr("Saved {when} as a separate draft, because it was also changed on another device", { when });
+    return s.dropped ? tr("Saved {when} (signatures and files stay on this device)", { when }) : tr("Saved {when}", { when });
+  }
+  // A note is the server's own reason (409), as it said it.
+  if (s.state === "device") return s.note ?? (s.tooLong ? tr("These answers are too long to save to your account. They're kept on this device.") : tr("Saved on this device"));
   return null;
 }
 
@@ -440,24 +446,30 @@ export function draftStatusText(s: DraftStatus): string | null {
 export function DraftChooser({ choices, opening, onResume, onStartNew, onDiscard }: { choices: DraftChoice[]; opening: string | null; onResume: (c: DraftChoice) => void; onStartNew: () => void; onDiscard: (c: DraftChoice) => void }) {
   return (
     <div data-tour="form-drafts">
-      <p className="font-heading text-lead font-extrabold text-ink">Carry on where you left off?</p>
-      <p className="mt-1 text-body text-muted">You have unfinished answers saved for this form.</p>
+      <p className="font-heading text-lead font-extrabold text-ink">{t("Carry on where you left off?")}</p>
+      <p className="mt-1 text-body text-muted">{t("You have unfinished answers saved for this form.")}</p>
       <ul className="mt-4 divide-y divide-hairline rounded-card border border-hairline">
         {choices.map((c) => (
           <li key={c.id} className="flex items-center gap-2 px-3 py-2.5">
             <div className="min-w-0 flex-1">
-              <p className="truncate text-body font-semibold text-ink">{c.label}</p>
-              <p className="text-micro text-muted">Saved {savedWhen(c.savedAt)}{c.fromDevice ? (c.summary ? " · last open on this device" : " on this device") : ""}</p>
+              <p className="truncate text-body font-semibold text-ink">{c.label === "Draft" ? t("Draft") : c.label}</p>
+              <p className="text-micro text-muted">
+                {c.fromDevice
+                  ? c.summary
+                    ? t("Saved {when} · last open on this device", { when: savedWhen(c.savedAt) })
+                    : t("Saved {when} on this device", { when: savedWhen(c.savedAt) })
+                  : t("Saved {when}", { when: savedWhen(c.savedAt) })}
+              </p>
             </div>
             <Button type="button" size="sm" onClick={() => onResume(c)} disabled={opening !== null}>
-              {opening === c.id && <Loader2 className="h-3.5 w-3.5 animate-spin" />} Resume
+              {opening === c.id && <Loader2 className="h-3.5 w-3.5 animate-spin" />} {t("Resume")}
             </Button>
             <button
               type="button"
-              onClick={() => window.confirm(`Discard the unfinished answers for “${c.label}”? They're removed from every device.`) && onDiscard(c)}
+              onClick={() => window.confirm(t("Discard the unfinished answers for “{name}”? They're removed from every device.", { name: c.label })) && onDiscard(c)}
               disabled={opening !== null}
               className="grid h-9 w-9 shrink-0 place-items-center rounded-input text-muted hover:bg-rowhover hover:text-status-redText touch:h-11 touch:w-11"
-              aria-label={`Discard ${c.label}`}
+              aria-label={t("Discard {name}", { name: c.label })}
             >
               <Trash2 className="h-4 w-4" />
             </button>
@@ -465,8 +477,8 @@ export function DraftChooser({ choices, opening, onResume, onStartNew, onDiscard
         ))}
       </ul>
       <div className="mt-4 flex flex-wrap items-center gap-3">
-        <Button type="button" variant="secondary" onClick={onStartNew} disabled={opening !== null}>Start new</Button>
-        <span className="text-micro text-muted">Unfinished answers are kept for 30 days.</span>
+        <Button type="button" variant="secondary" onClick={onStartNew} disabled={opening !== null}>{t("Start new")}</Button>
+        <span className="text-micro text-muted">{t("Unfinished answers are kept for 30 days.")}</span>
       </div>
     </div>
   );

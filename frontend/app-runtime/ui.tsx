@@ -25,8 +25,9 @@ import { SignaturePad } from "@/components/attendance/SignaturePad";
 import { DateRangeBar as AppDateRangeBar, PRESETS, presetRange, type Preset } from "@/components/charts/DateRange";
 import { useEffect, useState } from "react";
 import { Camera, FileText, Paperclip, X } from "lucide-react";
-import { dates, device, entries, files, useApp, useData, useFilePreview, useFileUrl, type FileRef } from "./sdk";
+import { device, entries, files, useApp, useData, useFilePreview, useFileUrl, type FileRef } from "./sdk";
 import { distanceMeters, formatDistance } from "@/lib/location";
+import { dateFormat, t, tx } from "@/lib/i18n";
 
 export function Page({ className, children }: { className?: string; children: React.ReactNode }) {
   return <div className={cn("mx-auto max-w-[1240px] px-4 py-4 md:px-7 md:py-7", className)}>{children}</div>;
@@ -125,7 +126,7 @@ type HistoryItem = { at: string; byName: string; kind: "edit" | "void" | "restor
 const shown = (v: unknown) => {
   if (v === null || v === undefined || v === "") return "—";
   if (typeof v === "object") {
-    if (Array.isArray(v) && v.every((x) => x && typeof x === "object" && "fileId" in x)) return `${v.length} file${v.length === 1 ? "" : "s"}`;
+    if (Array.isArray(v) && v.every((x) => x && typeof x === "object" && "fileId" in x)) return v.length === 1 ? t("1 file") : t("{n} files", { n: v.length });
     return JSON.stringify(v);
   }
   return String(v);
@@ -139,22 +140,26 @@ export function EntryHistory({ entryId, labels, className }: { entryId: string; 
   const { data, loading, error } = useData(() => entries.history(entryId) as Promise<HistoryItem[]>, [entryId]);
   if (loading && !data) return <Spinner />;
   if (error) return <p className="text-label text-status-redText">{error.message}</p>;
-  if (!data?.length) return <p className={cn("text-label text-muted", className)}>No changes since it was made.</p>;
+  if (!data?.length) return <p className={cn("text-label text-muted", className)}>{t("No changes since it was made.")}</p>;
   return (
     <ol className={cn("space-y-3", className)}>
-      {data.map((h, i) => (
+      {data.map((h, i) => {
+        // In the page's language; English reads as dates.format(at, "datetime") did.
+        const parts = { name: <span className="font-semibold text-ink">{h.byName}</span>, when: dateFormat({ timeZone: "America/New_York", dateStyle: "medium", timeStyle: "short" }).format(new Date(h.at)) };
+        return (
         <li key={i} className="border-l-2 border-hairline pl-3">
           <p className="text-label text-muted">
-            <span className="font-semibold text-ink">{h.byName}</span> {h.kind === "edit" ? "edited" : h.kind === "void" ? "voided" : "restored"} · {dates.format(h.at, "datetime")}
+            {h.kind === "edit" ? tx("{name} edited · {when}", parts) : h.kind === "void" ? tx("{name} voided · {when}", parts) : tx("{name} restored · {when}", parts)}
           </p>
-          {h.reason && <p className="text-label text-muted">Reason: {h.reason}</p>}
+          {h.reason && <p className="text-label text-muted">{t("Reason: {reason}", { reason: h.reason })}</p>}
           {h.changes?.map((c) => (
             <p key={c.field} className="text-label text-ink">
               <span className="font-semibold">{labels?.[c.field] ?? c.field}:</span> <span className="text-muted line-through">{shown(c.from)}</span> → {shown(c.to)}
             </p>
           ))}
         </li>
-      ))}
+        );
+      })}
     </ol>
   );
 }
@@ -164,8 +169,8 @@ export function EntryHistory({ entryId, labels, className }: { entryId: string; 
 /** A photo from a FileRef (or its fileId), fetched through the SDK. */
 export function Photo({ file, alt, className, onClick }: { file: FileRef | string | null | undefined; alt?: string; className?: string; onClick?: () => void }) {
   const url = useFileUrl(file);
-  if (!url) return <div className={cn("animate-pulse rounded-input bg-rowhover", className)} aria-label="Loading photo" />;
-  return <img src={url} alt={alt ?? (typeof file === "object" && file ? file.name : "Photo")} className={cn("rounded-input object-cover", className)} onClick={onClick} />;
+  if (!url) return <div className={cn("animate-pulse rounded-input bg-rowhover", className)} aria-label={t("Loading photo")} />;
+  return <img src={url} alt={alt ?? (typeof file === "object" && file ? file.name : t("Photo"))} className={cn("rounded-input object-cover", className)} onClick={onClick} />;
 }
 
 /**
@@ -182,7 +187,7 @@ export function FilePreview({ file, className, imgClassName }: { file: FileRef |
       <div className={cn("flex flex-col items-center justify-center gap-2 rounded-input border border-hairline bg-sidebar p-4 text-center text-label text-muted", className)}>
         <span className="font-semibold text-ink">{file.name}</span>
         <span>{error}</span>
-        <Button variant="secondary" size="sm" onClick={() => void files.download(file)}>Download</Button>
+        <Button variant="secondary" size="sm" onClick={() => void files.download(file)}>{t("Download")}</Button>
       </div>
     );
   return (
@@ -190,13 +195,13 @@ export function FilePreview({ file, className, imgClassName }: { file: FileRef |
       {preview ? (
         <img src={preview.url} alt={file.name} className={cn("block w-full object-contain", loading && "opacity-60", imgClassName)} />
       ) : (
-        <div className="aspect-[3/4] w-full animate-pulse bg-rowhover" aria-label="Loading preview" />
+        <div className="aspect-[3/4] w-full animate-pulse bg-rowhover" aria-label={t("Loading preview")} />
       )}
       {preview && preview.pages > 1 && (
         <div className="absolute inset-x-0 bottom-0 flex items-center justify-center gap-2 bg-surface/90 py-1.5 text-caption font-semibold text-ink">
-          <button type="button" aria-label="Previous page" disabled={page <= 1} onClick={() => setPage((p) => Math.max(1, p - 1))} className="grid h-7 w-7 place-items-center rounded-full hover:bg-rowhover disabled:opacity-40">‹</button>
-          Page {preview.page} of {preview.pages}
-          <button type="button" aria-label="Next page" disabled={page >= preview.pages} onClick={() => setPage((p) => Math.min(preview.pages, p + 1))} className="grid h-7 w-7 place-items-center rounded-full hover:bg-rowhover disabled:opacity-40">›</button>
+          <button type="button" aria-label={t("Previous page")} disabled={page <= 1} onClick={() => setPage((p) => Math.max(1, p - 1))} className="grid h-7 w-7 place-items-center rounded-full hover:bg-rowhover disabled:opacity-40">‹</button>
+          {t("Page {page} of {pages}", { page: preview.page, pages: preview.pages })}
+          <button type="button" aria-label={t("Next page")} disabled={page >= preview.pages} onClick={() => setPage((p) => Math.min(preview.pages, p + 1))} className="grid h-7 w-7 place-items-center rounded-full hover:bg-rowhover disabled:opacity-40">›</button>
         </div>
       )}
     </div>
@@ -208,7 +213,7 @@ export function FilePreview({ file, className, imgClassName }: { file: FileRef |
  * opens the camera (with a "Choose a photo" option). value/onChange hold FileRefs —
  * put them straight into the entry's data.
  */
-export function PhotoInput({ value, onChange, max = 5, label = "Add photo", fileLabel = "photo", disabled, className }: {
+export function PhotoInput({ value, onChange, max = 5, label = t("Add photo"), fileLabel = "photo", disabled, className }: {
   value: FileRef[]; onChange: (v: FileRef[]) => void; max?: number; label?: string; fileLabel?: string; disabled?: boolean; className?: string;
 }) {
   const [busy, setBusy] = useState(false);
@@ -233,7 +238,7 @@ export function PhotoInput({ value, onChange, max = 5, label = "Add photo", file
           <div key={f.fileId} className="relative">
             <Photo file={f} className="h-20 w-20 cursor-zoom-in border border-hairline" onClick={() => setBig(f)} />
             {!disabled && (
-              <button type="button" aria-label="Remove photo" onClick={() => onChange(value.filter((x) => x.fileId !== f.fileId))}
+              <button type="button" aria-label={t("Remove photo")} onClick={() => onChange(value.filter((x) => x.fileId !== f.fileId))}
                 className="absolute -right-1.5 -top-1.5 rounded-full bg-ink p-0.5 text-surface shadow">
                 <X className="h-3.5 w-3.5" />
               </button>
@@ -249,7 +254,7 @@ export function PhotoInput({ value, onChange, max = 5, label = "Add photo", file
         )}
       </div>
       {error && <p className="text-label text-status-redText">{error}</p>}
-      <Modal open={big !== null} onOpenChange={(o) => !o && setBig(null)} title={big?.name ?? "Photo"} wide>
+      <Modal open={big !== null} onOpenChange={(o) => !o && setBig(null)} title={big?.name ?? t("Photo")} wide>
         {big && <Photo file={big} className="max-h-[65vh] w-full object-contain" />}
       </Modal>
     </div>
@@ -257,7 +262,7 @@ export function PhotoInput({ value, onChange, max = 5, label = "Add photo", file
 }
 
 /** Files for an entry (documents, PDFs, photos from the library), as FileRefs. */
-export function FileInput({ value, onChange, accept, max = 5, label = "Attach a file", fileLabel = "file", disabled, className }: {
+export function FileInput({ value, onChange, accept, max = 5, label = t("Attach a file"), fileLabel = "file", disabled, className }: {
   value: FileRef[]; onChange: (v: FileRef[]) => void; accept?: string; max?: number; label?: string; fileLabel?: string; disabled?: boolean; className?: string;
 }) {
   const [busy, setBusy] = useState(false);
@@ -295,7 +300,7 @@ export function FileChip({ file, onRemove }: { file: FileRef; onRemove?: () => v
       <FileText className="h-4 w-4 shrink-0 text-muted" />
       <button type="button" className="min-w-0 flex-1 truncate text-left font-semibold text-ink hover:underline" onClick={() => void files.download(file)}>{file.name}</button>
       <span className="shrink-0 text-micro text-muted">{kb}</span>
-      {onRemove && <button type="button" aria-label={`Remove ${file.name}`} onClick={onRemove} className="text-muted hover:text-ink"><X className="h-4 w-4" /></button>}
+      {onRemove && <button type="button" aria-label={t("Remove {name}", { name: file.name })} onClick={onRemove} className="text-muted hover:text-ink"><X className="h-4 w-4" /></button>}
     </div>
   );
 }

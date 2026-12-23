@@ -12,13 +12,17 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode, type RefObject } from "react";
 import { CalendarDays, ChevronLeft, ChevronRight, Clock, X } from "lucide-react";
 import { cn } from "@/lib/utils";
+import { dateFormat, t } from "@/lib/i18n";
 import { Sheet as SheetRoot, SheetBody, SheetContent, SheetHeader } from "@/components/ui/sheet";
 import { useApp } from "./sdk";
 
-const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
-const MONTHS_LONG = ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"];
-const WEEKDAYS_SHORT = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
-const WEEK = ["Su", "Mo", "Tu", "We", "Th", "Fr", "Sa"];
+// Days, months and words in the page's language: the site's words and date formats (@/lib/i18n), which the
+// host sets for the language the page is shown in. English reads as before.
+const noon = (day: string) => new Date(`${day}T12:00:00Z`);
+/** "October 2026" */
+const monthText = (month: string) => dateFormat({ timeZone: "UTC", month: "long", year: "numeric" }).format(noon(`${month}-01`));
+/** "Su", "Mo"…, Sunday first. */
+const weekHeads = () => ["2026-10-04", "2026-10-05", "2026-10-06", "2026-10-07", "2026-10-08", "2026-10-09", "2026-10-10"].map((d) => dateFormat({ timeZone: "UTC", weekday: "short" }).format(noon(d)).slice(0, 2));
 
 const weekdayOf = (day: string) => new Date(`${day}T12:00:00Z`).getUTCDay();
 const addDays = (day: string, n: number) => {
@@ -27,10 +31,7 @@ const addDays = (day: string, n: number) => {
   return d.toISOString().slice(0, 10);
 };
 /** "Thu, Oct 8, 2026" */
-const dayText = (day: string, year = true) => {
-  const [y, m, d] = day.split("-").map(Number);
-  return `${WEEKDAYS_SHORT[weekdayOf(day)]}, ${MONTHS[m - 1]} ${d}${year ? `, ${y}` : ""}`;
-};
+const dayText = (day: string, year = true) => dateFormat({ timeZone: "UTC", weekday: "short", month: "short", day: "numeric", ...(year ? { year: "numeric" } : {}) }).format(noon(day));
 /** "9:30am", "2pm" */
 const timeText = (t: string) => {
   const [h, m] = t.split(":").map(Number);
@@ -113,7 +114,7 @@ function Trigger({ icon, text, placeholder, open, invalid, onOpen, onClear, labe
         <span className={cn("min-w-0 flex-1 truncate", !text && "text-muted")}>{text || placeholder}</span>
       </button>
       {onClear && text && (
-        <button type="button" aria-label="Clear" onClick={onClear} className="absolute right-2 top-1/2 grid h-8 w-8 -translate-y-1/2 place-items-center rounded-full text-muted hover:bg-rowhover hover:text-ink">
+        <button type="button" aria-label={t("Clear")} onClick={onClear} className="absolute right-2 top-1/2 grid h-8 w-8 -translate-y-1/2 place-items-center rounded-full text-muted hover:bg-rowhover hover:text-ink">
           <X className="h-4 w-4" />
         </button>
       )}
@@ -136,7 +137,7 @@ export function DatePicker({
   onChange,
   min,
   max,
-  placeholder = "Choose a day",
+  placeholder = t("Choose a day"),
   clearable,
   invalid,
   label,
@@ -166,7 +167,6 @@ export function DatePicker({
   const first = addDays(firstOf(month), -weekdayOf(firstOf(month)));
   const days = Array.from({ length: 42 }, (_, i) => addDays(first, i));
   const rows = monthOf(days[35]) === month ? 6 : monthOf(days[28]) === month ? 5 : 4;
-  const [y, m] = month.split("-").map(Number);
   const allowed = (d: string) => (!min || d >= min) && (!max || d <= max);
   const canBack = !min || shiftMonth(month, -1) >= monthOf(min);
   const canNext = !max || shiftMonth(month, 1) <= monthOf(max);
@@ -177,26 +177,26 @@ export function DatePicker({
   // Looking back (no days after today): Today and Yesterday. Otherwise forward.
   const past = Boolean(max && max <= today);
   const quick = (past
-    ? [{ label: "Today", day: today }, { label: "Yesterday", day: addDays(today, -1) }]
-    : [{ label: "Today", day: today }, { label: "Tomorrow", day: addDays(today, 1) }, { label: "In a week", day: addDays(today, 7) }]
+    ? [{ label: t("Today"), day: today }, { label: t("Yesterday"), day: addDays(today, -1) }]
+    : [{ label: t("Today"), day: today }, { label: t("Tomorrow"), day: addDays(today, 1) }, { label: t("In a week"), day: addDays(today, 7) }]
   ).filter((q) => allowed(q.day));
-  const text = !value ? "" : value === today ? `Today · ${dayText(value, false)}` : value === addDays(today, -1) ? `Yesterday · ${dayText(value, false)}` : value === addDays(today, 1) ? `Tomorrow · ${dayText(value, false)}` : dayText(value);
+  const text = !value ? "" : value === today ? `${t("Today")} · ${dayText(value, false)}` : value === addDays(today, -1) ? `${t("Yesterday")} · ${dayText(value, false)}` : value === addDays(today, 1) ? `${t("Tomorrow")} · ${dayText(value, false)}` : dayText(value);
 
   return (
     <div ref={wrap} className="relative">
       <Trigger icon={<CalendarDays className="h-[18px] w-[18px]" />} text={text} placeholder={placeholder} open={open} invalid={invalid} onOpen={() => setOpen(!open)} onClear={clearable ? () => onChange("") : undefined} label={label} />
-      <Pop open={open} onClose={() => setOpen(false)} title={label ?? "Choose a day"} anchor={wrap} width={308}>
+      <Pop open={open} onClose={() => setOpen(false)} title={label ?? t("Choose a day")} anchor={wrap} width={308}>
         <div className="mb-2 flex items-center justify-between">
-          <button type="button" aria-label="Previous month" disabled={!canBack} onClick={() => setMonth(shiftMonth(month, -1))} className="grid h-9 w-9 place-items-center rounded-full text-ink hover:bg-rowhover disabled:opacity-30">
+          <button type="button" aria-label={t("Previous month")} disabled={!canBack} onClick={() => setMonth(shiftMonth(month, -1))} className="grid h-9 w-9 place-items-center rounded-full text-ink hover:bg-rowhover disabled:opacity-30">
             <ChevronLeft className="h-5 w-5" />
           </button>
-          <b className="font-heading text-body-lg font-extrabold text-ink">{MONTHS_LONG[m - 1]} {y}</b>
-          <button type="button" aria-label="Next month" disabled={!canNext} onClick={() => setMonth(shiftMonth(month, 1))} className="grid h-9 w-9 place-items-center rounded-full text-ink hover:bg-rowhover disabled:opacity-30">
+          <b className="font-heading text-body-lg font-extrabold text-ink">{monthText(month)}</b>
+          <button type="button" aria-label={t("Next month")} disabled={!canNext} onClick={() => setMonth(shiftMonth(month, 1))} className="grid h-9 w-9 place-items-center rounded-full text-ink hover:bg-rowhover disabled:opacity-30">
             <ChevronRight className="h-5 w-5" />
           </button>
         </div>
         <div className="grid grid-cols-7 text-center text-caption font-bold uppercase tracking-wide text-muted">
-          {WEEK.map((d) => <span key={d} className="py-1">{d}</span>)}
+          {weekHeads().map((d, i) => <span key={i} className="py-1">{d}</span>)}
         </div>
         <div className="grid grid-cols-7 gap-y-0.5">
           {days.slice(0, rows * 7).map((d) => {
@@ -266,7 +266,7 @@ function lengthText(mins: number) {
   if (mins <= 0) return "";
   const h = Math.floor(mins / 60);
   const m = mins % 60;
-  return h && m ? `${h} hr ${m} min` : h ? `${h} hr${h > 1 ? "s" : ""}` : `${m} min`;
+  return h && m ? t("{h} hr {m} min", { h, m }) : h ? (h > 1 ? t("{h} hrs", { h }) : t("1 hr")) : t("{m} min", { m });
 }
 
 /** New York's time now, "HH:MM". */
@@ -281,7 +281,7 @@ export function TimePicker({
   onChange,
   after,
   now,
-  placeholder = "Choose a time",
+  placeholder = t("Choose a time"),
   invalid,
   label,
 }: {
@@ -333,7 +333,7 @@ export function TimePicker({
         onOpen={() => setOpen(!open)}
         label={label}
       />
-      <Pop open={open} onClose={() => setOpen(false)} title={label ?? "Choose a time"} anchor={wrap} width={240}>
+      <Pop open={open} onClose={() => setOpen(false)} title={label ?? t("Choose a time")} anchor={wrap} width={240}>
         <div className="mb-2 flex gap-1.5">
           <input
             value={typed}
@@ -344,19 +344,19 @@ export function TimePicker({
                 pick(parsed);
               }
             }}
-            placeholder="Type a time, e.g. 9:30am"
-            aria-label="Type a time"
+            placeholder={t("Type a time, e.g. 9:30am")}
+            aria-label={t("Type a time")}
             className="min-h-[40px] w-full min-w-0 rounded-input border border-hairline bg-surface px-3 text-body text-ink placeholder:text-muted focus-visible:outline focus-visible:outline-2 focus-visible:outline-navy"
           />
           {now && (
             <button type="button" onClick={() => pick(nowTime())} className="shrink-0 rounded-input border border-hairline px-3 text-label font-bold text-ink hover:bg-rowhover">
-              Now
+              {t("Now")}
             </button>
           )}
         </div>
         {typed && (
           <button type="button" disabled={!parsed} onClick={() => parsed && pick(parsed)} className="mb-2 w-full rounded-[8px] bg-navsel px-3 py-2 text-left text-body font-bold text-ink disabled:bg-subtle disabled:font-semibold disabled:text-muted">
-            {parsed ? `Use ${timeText(parsed)}` : "Try 9:30am or 14:00"}
+            {parsed ? t("Use {time}", { time: timeText(parsed) }) : t("Try 9:30am or 14:00")}
           </button>
         )}
         <div ref={list} className="max-h-[264px] overflow-y-auto overscroll-contain pr-0.5">

@@ -244,7 +244,7 @@ export function FormRenderer({
     setRestored(false);
     startedAt.current = null;
   }
-  const draftStatus = inAccount ? draftStatusText(keeper.status) : null;
+  const draftStatus = inAccount ? draftStatusText(keeper.status, t) : null;
 
   const scope = useMemo(() => `lcsf-${Math.abs(hash(doc.title + (slug ?? ""))).toString(36)}`, [doc.title, slug]);
   const merge = { values: computed, doc, user, html: true };
@@ -528,7 +528,7 @@ function FieldControl(props: FieldProps & { inputId: string }) {
   const invalid = props.error ? "border-status-redDot" : "";
   // Offers every job title in the system as they type; a new one can still be typed.
   if (f.type === "text" && f.suggest === "job_titles") {
-    return <SuggestInput id={inputId} value={text} placeholder={f.placeholder ?? "Start typing a job title"} maxLength={f.maxLength} disabled={disabled} invalid={invalid} onChange={onChange} />;
+    return <SuggestInput id={inputId} value={text} placeholder={f.placeholder ?? t("Start typing a job title")} maxLength={f.maxLength} disabled={disabled} invalid={invalid} onChange={onChange} />;
   }
   // A fixed domain ("@lanterncommunity.org"): people type the name, the whole address is kept.
   if (f.type === "email" && f.suffix?.startsWith("@")) {
@@ -798,7 +798,7 @@ function MultiSelect({ field: f, value, onChange, disabled }: { field: Field; va
             </li>
           );
         })}
-        {!shown.length && <li className="px-2 py-2 text-label text-muted">Nothing matches.</li>}
+        {!shown.length && <li className="px-2 py-2 text-label text-muted">{t("Nothing matches.")}</li>}
       </ul>
     </div>
   );
@@ -919,14 +919,14 @@ function FileInput({ field: f, value, onChange, disabled, slug, keepOffline }: {
         const file = picked.type.startsWith("image/") ? await shrinkPhotoFile(picked) : picked;
         const cap = file.type.startsWith("image/") ? MAX_UPLOAD_BYTES : Math.min(MAX_UPLOAD_BYTES, (f.maxSizeMb ?? 10) * 1024 * 1024);
         if (file.size > cap) {
-          setErr(`${file.name} is bigger than ${Math.round(cap / 1024 / 1024)} MB.`);
+          setErr(t("{name} is bigger than {mb} MB.", { name: file.name, mb: Math.round(cap / 1024 / 1024) }));
           continue;
         }
         const up = slug ? (keepOffline ? await uploadOrKeep(slug, f.id, file, share) : await fillApi.upload(slug, f.id, file, share)) : { id: `preview-${Math.random().toString(36).slice(2)}`, name: file.name, size: file.size, mime: file.type };
         latest.current = [...latest.current, up];
         onChange(latest.current);
       } catch (e) {
-        setErr(errorMessage(e, `${picked.name} didn't upload.`));
+        setErr(errorMessage(e, t("{name} didn't upload.", { name: picked.name })));
       } finally {
         setBusy((n) => n - 1);
       }
@@ -941,13 +941,13 @@ function FileInput({ field: f, value, onChange, disabled, slug, keepOffline }: {
               <Paperclip className="h-4 w-4 shrink-0 text-muted" />
               <span className="min-w-0 flex-1 truncate">{file.name}</span>
               {isLocalFile(file.id) && (
-                <span className="flex shrink-0 items-center gap-1 text-micro font-semibold text-status-amberText" title="Kept on this device; it uploads with the entry">
-                  <CloudOff className="h-3.5 w-3.5" /> On this device
+                <span className="flex shrink-0 items-center gap-1 text-micro font-semibold text-status-amberText" title={t("Kept on this device; it uploads with the entry")}>
+                  <CloudOff className="h-3.5 w-3.5" /> {t("On this device")}
                 </span>
               )}
               <span className="text-micro text-muted">{formatBytes(file.size)}</span>
               {!disabled && (
-                <button type="button" onClick={() => onChange(value.filter((x) => x.id !== file.id))} className="-my-1.5 -mr-2 grid h-8 w-8 shrink-0 place-items-center rounded-input text-muted hover:bg-rowhover hover:text-status-redText touch:h-11 touch:w-11" aria-label={`Remove ${file.name}`}>
+                <button type="button" onClick={() => onChange(value.filter((x) => x.id !== file.id))} className="-my-1.5 -mr-2 grid h-8 w-8 shrink-0 place-items-center rounded-input text-muted hover:bg-rowhover hover:text-status-redText touch:h-11 touch:w-11" aria-label={t("Remove {name}", { name: file.name })}>
                   <X className="h-4 w-4" />
                 </button>
               )}
@@ -963,7 +963,12 @@ function FileInput({ field: f, value, onChange, disabled, slug, keepOffline }: {
         </label>
       )}
       <p className="mt-1 text-micro text-muted">
-        {f.accept ? `${f.accept.replace(/,/g, ", ")} · ` : ""}{f.accept?.trim() === "image/*" ? "any size" :`up to ${f.maxSizeMb ?? 10} MB${!f.accept || f.accept.includes("image") ? " (photos any size)" : ""}`}{max > 1 ? ` · ${max} files` : ""}
+        {f.accept ? `${f.accept.replace(/,/g, ", ")} · ` : ""}{f.accept?.trim() === "image/*"
+          ? t("any size")
+          : !f.accept || f.accept.includes("image")
+            ? t("up to {mb} MB (photos any size)", { mb: f.maxSizeMb ?? 10 })
+            : t("up to {mb} MB", { mb: f.maxSizeMb ?? 10 })}
+        {max > 1 ? ` · ${t("{n} files", { n: max })}` : ""}
       </p>
       {err && <p className="mt-1 text-label text-status-redText">{err}</p>}
     </div>
@@ -994,7 +999,7 @@ function SignatureInput({ value, onChange, disabled }: { value: string; onChange
   if (value && !redo) {
     return (
       <div>
-        <img src={value} alt="Signature" className="h-40 w-full rounded-card border border-hairline bg-white object-contain" />
+        <img src={value} alt={t("Signature")} className="h-40 w-full rounded-card border border-hairline bg-white object-contain" />
         {!disabled && <button type="button" onClick={() => { onChange(""); setRedo(true); }} className="mt-1.5 text-label font-semibold text-accent">{t("Sign again")}</button>}
       </div>
     );
@@ -1097,7 +1102,7 @@ function ResidentPicker({ siteCode, highAcuityOnly, value, onChange, disabled, n
     return (
       <div className="flex min-h-[44px] items-center gap-2 rounded-input border border-navy bg-navsel px-3 py-1.5 text-body text-ink md:min-h-9 touch:min-h-11">
         <span className="min-w-0 flex-1 truncate font-semibold">{value.name}{value.unit ? <span className="font-normal text-muted"> · {value.unit}</span> : null}</span>
-        {!disabled && <button type="button" onClick={() => { setOpen(true); setShowList(true); onChange(undefined); }} className="text-label font-semibold text-accent">Change</button>}
+        {!disabled && <button type="button" onClick={() => { setOpen(true); setShowList(true); onChange(undefined); }} className="text-label font-semibold text-accent">{t("Change")}</button>}
       </div>
     );
   }
@@ -1147,6 +1152,7 @@ export function AnswerList({ doc, values, slug, compact }: { doc: FormDoc; value
   // Signatures signed after filing show too: signed, or waiting for it.
   const visible = visibleFieldIds(doc, values, { includeAdminOnly: true, includeSignOff: true });
   const later = signOffFieldIds(doc);
+  const t = useFormText();
   return (
     <dl className={cn("divide-y divide-hairline", compact && "text-label")}>
       {doc.fields.map((f) => {
@@ -1157,7 +1163,7 @@ export function AnswerList({ doc, values, slug, compact }: { doc: FormDoc; value
           <div key={f.id} className="grid gap-1 py-2.5 sm:grid-cols-[minmax(140px,32%)_1fr] sm:gap-4">
             <dt className="text-label font-semibold text-muted">{f.label || f.id}{f.adminOnly && <span className="ml-1 text-micro font-normal">(admin)</span>}</dt>
             <dd className="min-w-0 whitespace-pre-wrap break-words text-body text-ink">
-              {f.signOff && later.has(f.id) && (v === undefined || v === "") ? <span className="text-muted">Waiting for sign-off</span> : <AnswerValue field={f} value={v} slug={slug} />}
+              {f.signOff && later.has(f.id) && (v === undefined || v === "") ? <span className="text-muted">{t("Waiting for sign-off")}</span> : <AnswerValue field={f} value={v} slug={slug} />}
             </dd>
           </div>
         );
@@ -1167,10 +1173,11 @@ export function AnswerList({ doc, values, slug, compact }: { doc: FormDoc; value
 }
 
 export function AnswerValue({ field: f, value, slug }: { field: Field; value: unknown; slug?: string }) {
+  const t = useFormText();
   if (value === undefined || value === null || value === "") return <span className="text-muted">—</span>;
   // An entry's history keeps a signature only as "signed", never its image.
-  if (f.type === "signature" && value === "signed") return <>Signed</>;
-  if (f.type === "signature" && typeof value === "string") return <img src={value} alt="Signature" className="h-24 max-w-[320px] rounded border border-hairline bg-white object-contain" />;
+  if (f.type === "signature" && value === "signed") return <>{t("Signed")}</>;
+  if (f.type === "signature" && typeof value === "string") return <img src={value} alt={t("Signature")} className="h-24 max-w-[320px] rounded border border-hairline bg-white object-contain" />;
   if (f.type === "file" && Array.isArray(value)) {
     return (
       <ul className="space-y-1">
