@@ -81,11 +81,12 @@ export function AppShell() {
   useEffect(
     () =>
       onReconnect(() => {
-        void syncFills();
+        // Nothing goes up as a Board Viewer: what's kept here waits for whoever signs in next.
+        if (!reportsOnly) void syncFills();
         void syncAppQueue();
         void qc.invalidateQueries();
       }),
-    [qc]
+    [qc, reportsOnly]
   );
   // A device-first list (the forms list, sites) changed on the
   // server: the screens showing it refetch, and get the new copy.

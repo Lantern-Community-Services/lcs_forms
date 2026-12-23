@@ -282,8 +282,8 @@ for (const report of REPORT_KEYS) {
           if (!cell.told || report === "occupancy") continue; // units, not people
           const { min, max } = cell.told;
           if (min === 0 && max === HIDE_UP_TO) small++;
-          // One number: a multiple of 5, and never 0. A few added up: from one multiple of 5 to another, or fewer than one.
-          else if (min === max ? min < 5 || min % 5 : min % 5 || (max + (min ? 0 : 1)) % 5 || max - min < HIDE_UP_TO) bare.push(`${q} ${where} ${min}–${max}`);
+          // One number: a multiple of 5, and never 0. A few small ones added up: fewer than a multiple of 5.
+          else if (min === max ? min < 5 || min % 5 : min || (max + 1) % 5) bare.push(`${q} ${where} ${min}–${max}`);
         }
       }
       if (s !== "all" && s !== site.code) return;

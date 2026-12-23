@@ -880,15 +880,17 @@ only Incidents is offered. Each can be downloaded as a PDF or CSV of what's on t
 - **Totals only.** `services/summaryReports.ts` makes them; nothing it sends may hold a name, an id, a unit, a day
   something happened, or anything typed. There's no fuller version behind it.
 - **Small numbers** (`services/smallNumbers.ts`): a count under 5, none included, is "fewer than 5". Every other one
-  is rounded up or down to a multiple of 5 by a chance drawn once per number from `JWT_SECRET`, so asking again
-  gives the same answer and a hidden count can't be worked out from the rest. Changing `JWT_SECRET` redraws them
-  all; two downloads from before and after would say a little more than either.
+  is told as a multiple of 5 near it, within 5 about nine times in ten, by a chance drawn once per number from
+  `JWT_SECRET`, so asking again gives the same answer. No number is a sure bound on the real one, so no hidden count
+  can be proved from the rest, and even someone who knows the method and the usual volumes is hardly ever nearly
+  sure of one. Percents come from the rounded counts. Changing `JWT_SECRET` redraws them all; two downloads from
+  before and after would say a little more than either.
 - **The role** (`auth/summaryOnly.ts`): every address is refused unless it's on a short list, so a route added later
   is closed to Board Viewers by default. `services/summaryOnly.ts` keeps them out of notifications, emails and
   calendar invites, and clears what an earlier role left when someone is given this one.
 - **The audit log** has a line for every run and download (`reports.viewed`, `reports.exported`): who, which report,
   which months and sites.
-- **Checks:** `npx tsx scripts/small-numbers-check.ts` tries to work the hidden numbers out;
+- **Checks:** `npx tsx scripts/small-numbers-check.ts` measures how sure a well informed reader could be of a hidden number;
   `scripts/board-viewer-check.ts` (a throwaway database) signs in as one and asks for every address there is.
 - **Made-up history** for a test site: Settings → **Add made-up history** (Super Admins; never on the live site).
 

@@ -89,8 +89,10 @@ async function boardViewerAddresses(emails: string[]): Promise<Set<string>> {
 export async function sendLogged(sending: { to: string[]; subject: string; html: string; replyTo?: string; kind: EmailKind; formId?: string | null; withAnswers?: boolean; account?: boolean }): Promise<string[]> {
   const { account, ...opts } = sending;
   try {
-    // Asked twice before giving up: an email to someone else shouldn't be lost to one slow moment of the database.
-    const held = account ? new Set<string>() : await boardViewerAddresses(opts.to).catch(() => boardViewerAddresses(opts.to));
+    // Asked again after a few seconds before giving up: an email to someone else shouldn't be lost to one bad moment of the database.
+    const ask = () => boardViewerAddresses(opts.to);
+    const again = (wait: number) => () => sleep(wait).then(ask);
+    const held = account ? new Set<string>() : await ask().catch(again(2_000)).catch(again(5_000));
     for (const to of opts.to.filter((a) => held.has(a.trim().toLowerCase()))) {
       await logEmail({ to, subject: opts.subject, kind: opts.kind, status: "skipped", formId: opts.formId, error: "A Board Viewer isn't told about forms or residents." });
     }

@@ -14,7 +14,8 @@
  *   - at most 20 clean-ups a run, longest waiting first, the rest on the next;
  *   - someone made a Board Viewer (no calendar) loses all of it, past events' and their own dates' too,
  *     a meeting sent from their Outlook is handed to the next sender, and only then is their Microsoft
- *     sign-in dropped;
+ *     sign-in dropped; while the next sender's Outlook can't send it, theirs stays and nobody is told
+ *     it's called off;
  *   - one due at a time a migration wrote (finer than a millisecond) is marked done like any other;
  *   - the calendar_sweep migration queues one for exactly the people who chose "None for me",
  *     and calendar_sweep_strays one for everyone the app may have written copies for.
@@ -77,6 +78,8 @@ let n = 0;
 /** Exchange answering 400 to the createdDateTime filter, or 500 to any list, for these people. */
 const refuseDateFilter = new Set<string>();
 const failLists = new Set<string>();
+/** Whose Outlook can't take a new event just now. */
+const failSends = new Set<string>();
 /** Items per page the fake hands back, whatever $top asks, so paging is exercised. */
 const PAGE = 3;
 
@@ -120,6 +123,8 @@ const fakeGraph = (async (input: string | URL | Request, init?: RequestInit) => 
     const expand = u.searchParams.get("$expand") ?? "";
     if (!expand.includes(`id eq '${EXT_ID}'`)) return json(400, { error: { message: `Unexpected list query: ${u.search}` } });
     let since = "";
+    // What's on a day, asked before a meeting is sent: nothing here has a time, so nothing is.
+    if (filter?.startsWith("start/dateTime ge ")) return json(200, { value: [] });
     if (filter !== null) {
       const f = /^createdDateTime ge (\d{4}-\d\d-\d\dT\d\d:\d\d:\d\dZ)$/.exec(filter);
       if (!f) return json(400, { error: { message: `Unexpected filter: ${filter}` } });
@@ -134,6 +139,7 @@ const fakeGraph = (async (input: string | URL | Request, init?: RequestInit) => 
     return json(200, { value, ...(skip + PAGE < all.length ? { "@odata.nextLink": next.toString() } : {}) });
   }
   if (method === "POST" && path === "/events") {
+    if (failSends.has(userId)) return json(503, { error: { message: "Try again later" } });
     const it = put(userId, { subject: body.subject, attendees: body.attendees ?? [], extensions: (body.extensions ?? []).map((e: Ext) => ({ extensionName: e.extensionName, calendarEventId: e.calendarEventId, kind: e.kind })) });
     return json(201, shown(it));
   }
@@ -463,8 +469,49 @@ await runQueue();
 await runQueue();
 check(!has(bea.id, b.only) && !(await holds(bea.id)) && !(await leftInOutlook(bea.id)), "until someone else changes it: then it goes too, and the sign-in is dropped");
 check(await holds(hana.id), "nobody else's sign-in is");
-await prisma.calendarEvent.deleteMany({ where: { id: { in: [shared.id, only.id, ownDate.id] } } });
-await prisma.user.deleteMany({ where: { id: { in: [bea.id, hana.id, quietly.id] } } });
+
+// The next sender's Outlook is down, then lets them in no more, then is back.
+const bo = await person("Bo Board", { calendarFollows: { create: { siteId: site.id } } });
+const ivy = await person("Ivy Invited", { calendarFollows: { create: { siteId: site.id } }, calendarEmailOther: true });
+signedIn.add(bo.id);
+await token(bo.id);
+const held = await event("Fire drill", inDays(11), { createdById: hana.id, updatedById: hana.id, outlookOrganizerId: bo.id });
+const his = put(bo.id, { subject: held.title, attendees: [{}], bodyPreview: OUR_BODY, extensions: tag(held.id, "meeting") });
+await prisma.calendarEvent.update({ where: { id: held.id }, data: { outlookEventId: his.id } });
+const heldNow = () => prisma.calendarEvent.findUniqueOrThrow({ where: { id: held.id } });
+const boBecomes = async () => {
+  await prisma.$transaction(async (tx) => {
+    await tx.user.update({ where: { id: bo.id }, data: { roleKey: "board_viewer" } });
+    await takeEverythingOff(tx, bo.id);
+  });
+  await afterTakingOff(bo.id);
+  await prisma.calendarEvent.update({ where: { id: held.id }, data: { outlookDirty: true } });
+};
+failSends.add(hana.id);
+await boBecomes();
+await due([bo.id]);
+await runQueue();
+await runQueue();
+let after = await heldNow();
+check(has(bo.id, his) && after.outlookEventId === his.id && after.outlookOrganizerId === bo.id && after.outlookDirty && (await holds(bo.id)), "the next sender's Outlook is down: the meeting stays where it is, nobody is told it's off, and it's tried again");
+check(!(await prisma.calendarOutlookTrash.count({ where: { ownerId: bo.id } })), "and nothing is waiting to call it off");
+signedIn.delete(hana.id);
+await runQueue();
+await runQueue();
+check(has(bo.id, his) && (await holds(bo.id)), "the next sender has no working sign-in any more: it stays too");
+failSends.delete(hana.id);
+signedIn.add(hana.id);
+await prisma.calendarEvent.update({ where: { id: held.id }, data: { outlookDirty: true } });
+const from = calls.length;
+await runQueue();
+await runQueue();
+after = await heldNow();
+const sentAt = calls.findIndex((c, i) => i >= from && c.userId === hana.id && c.method === "POST" && c.path === "/events");
+const offAt = calls.findIndex((c, i) => i >= from && c.userId === bo.id && c.path.endsWith("/cancel"));
+check(after.outlookOrganizerId === hana.id && !has(bo.id, his) && sentAt >= 0 && offAt > sentAt, "once they can send it: the new one goes first, then the old one is called off");
+check(!(await holds(bo.id)), "and only then is the sign-in dropped");
+await prisma.calendarEvent.deleteMany({ where: { id: { in: [shared.id, only.id, ownDate.id, held.id] } } });
+await prisma.user.deleteMany({ where: { id: { in: [bea.id, bo.id, ivy.id, hana.id, quietly.id] } } });
 
 // ── Clean up ────────────────────────────────────────────────────────────────
 

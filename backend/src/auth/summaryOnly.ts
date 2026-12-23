@@ -47,6 +47,7 @@ export function mayReach(req: Pick<Request, "method" | "path" | "user">): boolea
 
 export function summaryOnlyGate(req: Request, _res: Response, next: NextFunction) {
   if (!isSummaryOnly(req.user?.roleKey) || mayReach(req)) return next();
-  // `reportsOnly` tells an app that was open before the change to start again (frontend lib/api.ts).
-  next(forbidden("Your account only opens the Reports page.", { reportsOnly: true }));
+  // `reportsOnly` tells an app that was open before the change to start again (frontend lib/api.ts). Not for an
+  // Admin viewing as one: their other tabs would start again too, and lose whatever was being filled in there.
+  next(forbidden("Your account only opens the Reports page.", req.user?.viewAs ? undefined : { reportsOnly: true }));
 }

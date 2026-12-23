@@ -72,9 +72,9 @@ export const ARTICLES: HelpArticle[] = [
         heading: tKey("Why the numbers are rounded"),
         points: [
           tKey("A count under 5, none included, is shown as “fewer than 5”, so nobody can be picked out."),
-          tKey("Every other count is rounded up or down to a multiple of 5, so a small one can't be worked out from the rest. It's never off by more than 4."),
+          tKey("Every other count is rounded up or down to a multiple of 5, partly by chance, so a small one can't be worked out from the rest. It's usually within 5 of the real number."),
           tKey("The parts may not add up to the total. That's the rounding, not a mistake."),
-          tKey("Months that aren't a whole quarter, or the year so far, are added up from rounded counts, and some come out as a range."),
+          tKey("Whole quarters, and a year up to the end of one, are counted by themselves. Any other months are added up from rounded counts, so they're less exact."),
         ],
       },
       {

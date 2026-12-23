@@ -199,7 +199,7 @@ export const REPORT_WORDS = [
   tKey("By the day it happened. Priority 1 is the most serious."),
   tKey("Months before the first report here aren't listed."),
   tKey("People whose move-in date isn't recorded are left out."),
-  tKey("Percents are to the nearest 5, and not shown when the items are fewer than 5 people's."),
+  tKey("Percents are worked out from the rounded counts, to the nearest 5. One isn't shown when it's for fewer than 5 items, or for fewer than 5 people's."),
   tKey("Before December 2025, only some sites' reports are here, so there were more incidents in those months than shown."),
   // Supportive housing's incident types
   tKey("Medical Emergency"), tKey("Medical Non-Emergency"), tKey("Psychiatric Emergency"), tKey("Suspected Overdose/Overdose"), tKey("Attempted Suicide"), tKey("Death"), tKey("Missing Persons"),

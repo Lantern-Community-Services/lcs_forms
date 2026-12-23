@@ -11,19 +11,21 @@ import { env } from "../env.js";
  *
  *   - under 5, none included: "Fewer than 5". Saying "none" would let a total be shared out among the
  *     rest, and saying it only for 1 to 4 would say there was at least one.
- *   - 5 or more: rounded up or down to a multiple of 5, by chance, the nearer one more often (21 is 20
- *     four times in five). It's never off by more than 4.
+ *   - 5 or more: a multiple of 5 near it, picked by chance. The nearest is the likeliest, the next ones
+ *     less so, and any other is possible. It's within 5 about nine times in ten. A rounding that is
+ *     never off by more than 4 was tried: numbers at the very edge of that proved others exactly.
  *
  * The chance is drawn once for each number, from a secret of this server's: the same number is always
  * told the same way, so asking again gives nothing more. It's drawn without looking at any other
- * number, so what's hidden can't be guessed from what the reports chose to say. This is the random
- * rounding statistics offices use on census tables.
+ * number, so what's hidden can't be guessed from what the reports chose to say.
  *
- * Only calendar periods are counted: a month, a quarter, and the year so far (January to any month).
- * Any other stretch of months is added up from those, out of numbers already told, so picking
- * overlapping dates gives nothing new either.
+ * Only calendar periods are counted: a month, a quarter, and a year up to the end of a quarter. Any
+ * other stretch of months is added up from those, out of numbers already told, so picking overlapping
+ * dates gives nothing new either.
  *
- * scripts/small-numbers-check.ts tries to work the hidden numbers out again.
+ * What this does and doesn't do: no hidden count can be proved, and someone who knows this method and
+ * how much usually happens is hardly ever nearly sure of one. scripts/small-numbers-check.ts measures
+ * both. They may well guess that a quiet building had none or one, as anyone could.
  */
 
 /** Counts up to this are never told apart: "Fewer than 5". */
@@ -45,7 +47,10 @@ export interface Series {
   value?: string;
 }
 
-/** What is said about a number. The same: that number, rounded. `min` 0: fewer than `max` + 1. Otherwise somewhere between them. */
+/**
+ * What is said about a number. The same: that number, rounded. `min` 0: fewer than `max` + 1.
+ * Otherwise (occupied units only) somewhere between them.
+ */
 export interface Told {
   min: number;
   max: number;
@@ -73,14 +78,12 @@ export const quarterMonths = (q: string) => {
   return [first, addMonths(first, 1), addMonths(first, 2)];
 };
 
-/** Months as the fewest periods that are counted: the year so far, whole quarters, single months. */
+/** Months as the fewest periods that are counted: a year up to the end of a quarter, whole quarters, single months. */
 export function periodsOf(from: string, to: string): [from: string, to: string][] {
   const out: [string, string][] = [];
   for (let m = from; m <= to; ) {
-    const yearEnd = `${yearOf(m)}-12`;
-    const last = to < yearEnd ? to : yearEnd;
-    const quarterEnd = quarterMonths(quarterOf(m))[2];
-    const end = m.endsWith("-01") ? last : quarterMonths(quarterOf(m))[0] === m && quarterEnd <= last ? quarterEnd : m;
+    const ends = quarterMonths(quarterOf(m))[0] === m ? [2, ...(m.endsWith("-01") ? [5, 8, 11] : [])].map((n) => addMonths(m, n)).filter((e) => e <= to) : [];
+    const end = ends.at(-1) ?? m;
     out.push([m, end]);
     m = addMonths(end, 1);
   }
@@ -92,22 +95,32 @@ export function periodsOf(from: string, to: string): [from: string, to: string][
 /** A number from 0 up to 1 that is always the same for the same name, and that nobody outside can work out. */
 const chance = (name: string) => crypto.createHmac("sha256", env.jwtSecret).update(`summary reports|${name}`).digest().readUInt32BE(0) / 2 ** 32;
 
+/** How much likelier the nearer of two numbers is: e times for every SPREAD closer. */
+const SPREAD = 2;
+/** Every multiple of 5 that a count of 5 or more could be told as, and how likely each is. Past 12 steps away it's as good as never. */
+export function chances(n: number): { told: number; p: number }[] {
+  const near = Math.round(n / STEP);
+  const steps = Array.from({ length: 25 }, (_, i) => near - 12 + i).filter((k) => k >= 1);
+  const weights = steps.map((k) => Math.exp(-Math.abs(k * STEP - n) / SPREAD));
+  const all = weights.reduce((a, b) => a + b, 0);
+  return steps.map((k, i) => ({ told: k * STEP, p: weights[i] / all }));
+}
+
 /** One count, as it's told. `name` says which one it is: the same name and count always come out the same. */
 export function tell(n: number, name: string, draw = chance): Told {
   if (n <= HIDE_UP_TO) return { min: 0, max: HIDE_UP_TO };
-  const over = n % STEP;
-  // 16 is never told as 20: made of four hidden counts, it could only be 4 of each. (36 and nine of them, and so on.)
-  const allHidden = over === 1 && n % HIDE_UP_TO === 0;
-  const told = n - over + (!allHidden && draw(name) < over / STEP ? STEP : 0);
+  let left = draw(name);
+  const list = chances(n);
+  const { told } = list.find((c) => (left -= c.p) < 0) ?? list.at(-1)!;
   return { min: told, max: told };
 }
 
-/** Numbers already told, added up: a small one adds anything from nothing to 5. */
+/** Numbers already told, added up. A small one adds 2, the middle of what it could be; nothing but small ones stays "fewer than". */
 export function add(all: Told[]): Told {
   if (all.length === 1) return all[0];
-  const sum = all.filter(isOne).reduce((a, t) => a + t.min, 0);
   const small = all.filter((t) => !isOne(t)).length;
-  return small && !sum ? { min: 0, max: small * STEP - 1 } : { min: sum, max: sum + small * STEP };
+  if (small === all.length) return { min: 0, max: small * STEP - 1 };
+  return exactly(Math.round((all.reduce((a, t) => a + (isOne(t) ? t.min : 0), 0) + 2 * small) / STEP) * STEP);
 }
 
 export interface Counts {
@@ -137,11 +150,7 @@ export function countUp(about: string, facts: Fact[], first: string, last: strin
       const k = key(series);
       const months = at.get(k);
       return add(
-        periodsOf(from, to).map(([a, b]) => {
-          const n = months ? monthsBetween(a, b).reduce((sum, m) => sum + (months.get(m) ?? 0), 0) : 0;
-          // A year so far shares one draw, so it never goes down from one month to the next.
-          return tell(n, `${about}|${k}|${a.endsWith("-01") ? yearOf(a) : `${a}|${b}`}`, draw);
-        })
+        periodsOf(from, to).map(([a, b]) => tell(months ? monthsBetween(a, b).reduce((sum, m) => sum + (months.get(m) ?? 0), 0) : 0, `${about}|${k}|${a}|${b}`, draw))
       );
     },
   };
@@ -160,4 +169,6 @@ export function say(t: Told): string {
 }
 
 /** To the nearest 5 percent. */
-export const percent = (part: number, whole: number) => Math.round((part / whole) * 20) * 5;
+export const percent = (part: number, whole: number) => Math.min(100, Math.round((part / whole) * 20) * 5);
+/** What share one told number is of another. null when either is small: a percent of numbers the page can't give would give them. */
+export const share = (part: Told, whole: Told): number | null => (isOne(part) && isOne(whole) ? percent(part.min, whole.min) : null);

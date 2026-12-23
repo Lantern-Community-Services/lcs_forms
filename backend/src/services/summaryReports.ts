@@ -5,7 +5,7 @@ import { day, todayNY, ymd } from "./checklist.js";
 import { INTERNAL_TRANSFER, LEAVING_REASONS } from "./residency.js";
 import { caseManagementEnabled } from "./settings.js";
 import {
-  addMonths, countUp, endsQuarter, exactly, HIDE_UP_TO, isMonth, isOne, monthsBetween, percent, quarterMonths, quarterOf, tell, yearOf,
+  addMonths, countUp, endsQuarter, exactly, HIDE_UP_TO, isMonth, isOne, monthsBetween, percent, periodsOf, quarterMonths, quarterOf, share, tell, yearOf,
   type Counts, type Fact, type Told,
 } from "./smallNumbers.js";
 
@@ -188,12 +188,6 @@ async function checklist(all: SiteRow[]): Promise<{ all: Counted; items: Item[] 
   return counted && { all: counted, items };
 }
 
-/** What share of the items is each status, to the nearest 5 percent. null: they're fewer than 5 people's. */
-function shares(items: Item[]): (number | null)[] {
-  const enough = new Set(items.map((t) => t.who)).size > HIDE_UP_TO;
-  return STATUSES.map((status) => (enough ? percent(items.filter((t) => t.status === status).length, items.length) : null));
-}
-
 /** The incident forms' own type lists (their lib/kinds.ts and lib/dhs.ts), fixed here so nothing typed can come through. */
 const SUPPORTIVE_TYPES: readonly string[] = [
   "Medical Emergency", "Medical Non-Emergency", "Psychiatric Emergency", "Suspected Overdose/Overdose", "Attempted Suicide", "Death", "Missing Persons",
@@ -335,6 +329,9 @@ export function within5(n: number, units: number): Told {
   return { min: 0, max: units <= low ? units : units - step * Math.ceil((units - low) / step) };
 }
 
+/** Everyone's: the empty units are what's rounded, so there's never more lived in than there are. */
+const fullLess = (units: number, vacant: Told): Told => ({ min: Math.max(0, units - vacant.max), max: Math.max(0, units - vacant.min) });
+
 /** Units lived in at the end of last month, from the stays. Units are the ones in use now: when one was retired isn't kept. */
 async function occupancy(all: SiteRow[]): Promise<Occupied | null> {
   const sites = open(supportive(all));
@@ -362,7 +359,7 @@ async function occupancy(all: SiteRow[]): Promise<Occupied | null> {
     asOf: ymd(new Date(next.getTime() - 86_400_000)),
     sites: rows.map(({ site, units: u, n }) => ({ site, units: u, occupied: within5(n, u) })),
     units: units.length,
-    occupied: tell(rows.reduce((a, r) => a + r.n, 0), `occupied|${lastMonth()}`),
+    occupied: fullLess(units.length, tell(units.length - rows.reduce((a, r) => a + r.n, 0), `vacant|${lastMonth()}`)),
   };
 }
 
@@ -481,10 +478,9 @@ function occupancySection(o: Occupied | null, site?: SiteRow): ReportSection {
   if (!o) return nothing("occupancy", null, "No units have been set up yet.");
   const labels = ["Units", "Occupied", "Vacant", "Occupied, percent"];
   const cells = (units: number, occupied: Told): Cell[] => {
-    const left = Math.max(0, units - occupied.min);
-    const vacant = !isOne(occupied) ? { min: Math.max(0, units - occupied.max), max: left } : left > HIDE_UP_TO ? exactly(left) : { min: 0, max: HIDE_UP_TO };
+    const vacant = { min: units - occupied.max, max: units - occupied.min };
     // Everyone's from the rounded number, a site's from the middle of its range: neither says more than it does.
-    return [told(exactly(units)), told(occupied), told(vacant), { percent: isOne(occupied) ? Math.min(100, Math.round((occupied.min / units) * 100)) : percent((occupied.min + occupied.max) / 2, units) }];
+    return [told(exactly(units)), told(occupied), told(vacant), { percent: isOne(occupied) ? Math.round((occupied.min / units) * 100) : percent((occupied.min + occupied.max) / 2, units) }];
   };
   const mine = site ? o.sites.filter((s) => s.site.id === site.id) : o.sites;
   if (site && !mine[0]?.units) return nothing("occupancy", null, "This site's units haven't been set up yet.");
@@ -568,35 +564,39 @@ function lengthSection(l: Lengths | null, m: Months, site?: SiteRow): ReportSect
 function checklistSection(c: { all: Counted; items: Item[] } | null, m: Months, site?: SiteRow): ReportSection {
   if (!c) return nothing("checklist", null, "No checklist items have been due yet.");
   const { counts, sites } = c.all;
-  const items = c.items.filter((t) => t.month >= m.from && t.month <= m.to && (!site || t.site === site.id));
   const known = new Set(sites.map((s) => s.id));
-  const percents = (list: Item[]): Cell[] => shares(list).map((p) => ({ percent: p }));
+  /** Worked out from the counts as they'd be told, never from the real ones, and only when they're 5 people's or more. */
+  const percents = (id: string, a: string, b: string): Cell[] => {
+    const people = new Set(c.items.filter((t) => t.month >= a && t.month <= b && (id === ELSEWHERE ? !known.has(t.site) : t.site === id)).map((t) => t.who)).size;
+    const due = counts.total({ site: id }, a, b);
+    return STATUSES.map((value) => ({ percent: people > HIDE_UP_TO ? share(counts.total({ site: id, cat: "status", value }, a, b), due) : null }));
+  };
   const labels = ["On time, percent", "Late, percent", "Missing, percent"];
   const months = monthRows(counts.first, m);
   const notes = [
     "Items staff marked as skipped, or that were called off when someone moved out, aren't counted. A late item was done after it was due; a missing one still isn't done.",
-    "Percents are to the nearest 5, and not shown when the items are fewer than 5 people's.",
+    "Percents are worked out from the rounded counts, to the nearest 5. One isn't shown when it's for fewer than 5 items, or for fewer than 5 people's.",
   ];
   if (site) {
-    const top = percents(items);
+    const top = percents(site.id, m.from, m.to);
     return {
       key: "checklist", title: null, notes,
       tiles: labels.map((label, i) => ({ label, cell: top[i] })),
-      tables: [{ key: "months", title: "By month due", columns: ["Month", ...labels], rows: months.map((x) => ({ label: x, period: x, cells: percents(items.filter((t) => t.month === x)) })) }],
+      tables: [{ key: "months", title: "By month due", columns: ["Month", ...labels], rows: months.map((x) => ({ label: x, period: x, cells: percents(site.id, x, x) })) }],
     };
   }
-  const line = (a: string, b: string): Cell[] => [
-    told(counts.total({}, a, b)),
-    ...STATUSES.map((value) => told(counts.total({ cat: "status", value }, a, b))),
-    percents(items.filter((t) => t.month >= a && t.month <= b))[0],
-  ];
+  const line = (a: string, b: string): Cell[] => {
+    const due = counts.total({}, a, b);
+    const each = STATUSES.map((value) => counts.total({ cat: "status", value }, a, b));
+    return [told(due), ...each.map(told), { percent: share(each[0], due) }];
+  };
   const columns = ["Due", ...STATUSES, labels[0]];
   return {
     key: "checklist", title: null, notes,
     tiles: line(m.from, m.to).map((cell, i) => ({ label: columns[i], cell })),
     tables: [
       { key: "months", title: "By month due", columns: ["Month", ...columns], rows: months.map((x) => ({ label: x, period: x, cells: line(x, x) })) },
-      { key: "sites", title: "By site", columns: ["Site", ...labels], rows: sites.map((s) => ({ label: s.name, cells: percents(items.filter((t) => (s.id === ELSEWHERE ? !known.has(t.site) : t.site === s.id))) })) },
+      { key: "sites", title: "By site", columns: ["Site", ...labels], rows: sites.map((s) => ({ label: s.name, cells: percents(s.id, m.from, m.to) })) },
     ],
   };
 }

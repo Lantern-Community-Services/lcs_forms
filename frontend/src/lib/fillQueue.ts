@@ -198,8 +198,11 @@ export async function retryFills() {
 
 // ── Upload loop ──────────────────────────────────────────────────────────
 
+/** Refused only because a Board Viewer is signed in on this device: it goes once someone else, or nobody, is. */
+const notWhileTheyAreIn = (e: ApiError) => e.status === 403 && Boolean((e.details as { reportsOnly?: boolean } | undefined)?.reportsOnly);
+
 /** Worth retrying on its own. Anything else needs a person. */
-const transient = (e: unknown) => !(e instanceof ApiError) || e.status >= 500 || [401, 408, 425, 429].includes(e.status);
+const transient = (e: unknown) => !(e instanceof ApiError) || e.status >= 500 || [401, 408, 425, 429].includes(e.status) || notWhileTheyAreIn(e);
 
 const mine = (r: QueuedFill) => r.userId === null || r.userId === state.userId;
 

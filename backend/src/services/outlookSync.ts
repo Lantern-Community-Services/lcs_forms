@@ -555,16 +555,22 @@ export async function syncEvent(id: string): Promise<void> {
   let joinUrl = ev.teamsJoinUrl;
   let organizerId = outlookId ? ev.outlookOrganizerId : null;
   let stuck = false;
+  // A meeting being handed on whose organizer can still be reached: it's called off only once its
+  // replacement is in Outlook. If that can't be sent, it stays, and nobody is told it's cancelled.
+  let replaced: { ownerId: string; outlookId: string } | null = null;
   if (outlookId && (!organizerId || !holders.has(organizerId) || leaving.has(organizerId))) {
     // They've signed out (or left): their meeting can't be reached. The next
     // sender takes over with a new one; theirs is cancelled when they're back.
     const next = senders.find((s) => s !== organizerId && holders.has(s) && !leaving.has(s));
     if (next) {
-      if (organizerId) await toTrash(organizerId, true, outlookId, ev.title);
+      if (organizerId && holders.has(organizerId)) replaced = { ownerId: organizerId, outlookId };
+      else {
+        if (organizerId) await toTrash(organizerId, true, outlookId, ev.title);
+        await prisma.calendarEvent.update({ where: { id }, data: { outlookEventId: null, outlookOrganizerId: null, teamsJoinUrl: null, outlookHash: null } });
+      }
       outlookId = null;
       joinUrl = null;
       organizerId = next;
-      await prisma.calendarEvent.update({ where: { id }, data: { outlookEventId: null, outlookOrganizerId: null, teamsJoinUrl: null, outlookHash: null } });
     } else {
       stuck = !organizerId || !holders.has(organizerId);
     }
@@ -628,7 +634,7 @@ export async function syncEvent(id: string): Promise<void> {
   // Unchanged: nothing to send. One still missing the Teams link it asked for is
   // sent again, but only once the organizer can host Teams meetings; before
   // that, a re-send would only mail attendees a pointless "updated" notice.
-  if (!stuck && hash === ev.outlookHash && (outlookId || !needMeeting)) {
+  if (!stuck && !replaced && hash === ev.outlookHash && (outlookId || !needMeeting)) {
     const retryTeams = needMeeting && ev.teamsMeeting && !joinUrl;
     if (!retryTeams) {
       await done(id, { outlookError: null });
@@ -705,7 +711,10 @@ export async function syncEvent(id: string): Promise<void> {
       }
     }
     // Save the id before the day-by-day changes, so a failure there can't send a second meeting.
-    await prisma.calendarEvent.update({ where: { id }, data: { outlookEventId: outlookId, outlookOrganizerId: sender, teamsJoinUrl: joinUrl } });
+    await prisma.$transaction([
+      prisma.calendarEvent.update({ where: { id }, data: { outlookEventId: outlookId, outlookOrganizerId: sender, teamsJoinUrl: joinUrl } }),
+      ...(replaced ? [toTrash(replaced.ownerId, true, replaced.outlookId, ev.title)] : []),
+    ]);
     for (const x of extras) await cancelMeeting(sender, x.id, true);
     if (adopted || extras.length) {
       console.warn(
@@ -721,6 +730,12 @@ export async function syncEvent(id: string): Promise<void> {
     outlookId = null;
     joinUrl = null;
     await prisma.calendarEvent.update({ where: { id }, data: { outlookEventId: null, outlookOrganizerId: null, teamsJoinUrl: null } });
+  } else if (replaced) {
+    // Being handed on, and nobody wants the invite any more: only the old one to call off.
+    await prisma.$transaction([
+      prisma.calendarEvent.update({ where: { id }, data: { outlookEventId: null, outlookOrganizerId: null, teamsJoinUrl: null } }),
+      toTrash(replaced.ownerId, true, replaced.outlookId, ev.title),
+    ]);
   }
 
   // 2. Quiet copies, straight into each person's own calendar, with their own sign-in.
