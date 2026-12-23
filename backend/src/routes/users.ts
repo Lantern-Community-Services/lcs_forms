@@ -13,7 +13,7 @@ import { randomAvatarColor } from "../services/avatars.js";
 import { MAIN_OFFICE_LOCATION, parseLocations } from "./onboarding.js";
 import { effectiveGroups, groupsForTitle } from "../services/staffGroups.js";
 import { systemEmail, withArticle } from "../services/emailTemplates.js";
-import { isChoosable, siteLanguages } from "../services/languages.js";
+import { isChoosable, siteLanguages, siteWords } from "../services/languages.js";
 
 export const usersRouter = Router();
 usersRouter.use(requireAuth);
@@ -34,7 +34,7 @@ usersRouter.patch(
         avatarColor: z.string().regex(/^#[0-9a-f]{6}$/i).optional(),
         defaultLandingPage: z.enum(LANDING).optional(),
         defaultSiteCode: z.string().nullable().optional(),
-        /** The language their forms open in; null for English. */
+        /** Their language: the site is shown in it, and forms open in it when they have it. null for English. */
         language: z.string().trim().toLowerCase().max(20).nullable().optional(),
       })
       .parse(req.body);
@@ -45,11 +45,14 @@ usersRouter.patch(
   })
 );
 
-/** The languages forms can be filled in (Profile's "Forms open in", the language switch): switched-on ones, English first. */
+/**
+ * The site's switched-on languages, English first, each with its words: the site's own (`site`, for
+ * the whole app in the person's language: lib/i18n.tsx) and the forms' (`ui`). Profile's Language.
+ */
 usersRouter.get(
   "/languages",
   asyncHandler(async (_req, res) => {
-    res.json((await siteLanguages()).filter((l) => l.enabled).map((l) => ({ code: l.code, name: l.name, native: l.native, dir: l.dir, ui: l.ui })));
+    res.json((await siteLanguages()).filter((l) => l.enabled).map((l) => ({ code: l.code, name: l.name, native: l.native, dir: l.dir, ui: l.ui, site: siteWords(l) })));
   })
 );
 
