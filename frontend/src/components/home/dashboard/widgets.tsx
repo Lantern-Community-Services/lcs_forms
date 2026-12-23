@@ -36,7 +36,7 @@ import type { CalendarOccurrence, FormCategory, FormLink, HomeAppForm, HomeAppTi
 import { cn } from "@/lib/utils";
 import { reloadHint } from "@/lib/device";
 import { colorMap, colorOf } from "@/screens/calendar/colors";
-import { dateFormat, t, tKey } from "@/lib/i18n";
+import { dateFormat, t, tc, tKey } from "@/lib/i18n";
 import { formCountsId, isFormCounts, type WidgetId, type WidgetSize } from "./layout";
 
 const SIZES: WidgetSize[] = ["small", "medium", "large", "full"];
@@ -313,9 +313,9 @@ export const tilesOf = (ctx: WidgetCtx, slug: string) => ctx.appTiles.filter((ti
 export function formCountsWidget(form: HomeAppForm): WidgetDef {
   return {
     id: formCountsId(form.slug),
-    title: form.title,
+    title: tc(form.title),
     // Built while rendering (HomeDashboard's useHomeLayout), so in the person's language.
-    description: t("What {form} counts for you. Shows when there's something to count.", { form: form.title }),
+    description: t("What {form} counts for you. Shows when there's something to count.", { form: tc(form.title) }),
     icon: formIcon(form.icon ?? "clipboard"),
     sizes: STAT,
     compact: true,
@@ -344,12 +344,12 @@ export function FormCountsCard({ form, tiles, loading, toCome = 0 }: { form: Hom
       <div className="flex min-w-0 items-center gap-2 px-5 pt-3.5">
         <span className="flex min-w-0 flex-1 items-center gap-1.5 text-label font-semibold text-muted">
           <Icon className="h-4 w-4 shrink-0" aria-hidden />
-          <span className="truncate">{form.title}</span>
+          <span className="truncate">{tc(form.title)}</span>
         </span>
         <PanelLink to={`/apps/${form.slug}`}>{action}</PanelLink>
       </div>
       {tiles.length === 0 && toCome > 0 ? (
-        <div className="flex min-w-0 flex-1 divide-x divide-hairline pb-1" role="status" aria-label={t("Loading {form}", { form: form.title })}>
+        <div className="flex min-w-0 flex-1 divide-x divide-hairline pb-1" role="status" aria-label={t("Loading {form}", { form: tc(form.title) })}>
           {Array.from({ length: toCome }, (_, i) => (
             <div key={i} className="flex min-w-0 flex-1 flex-col justify-end px-5 pb-3 pt-1.5" aria-hidden>
               {/* The same lines of text as a count (an invisible character keeps their height), so nothing moves when it's in. */}

@@ -47,7 +47,7 @@ function prefillFor(doc: FormDoc, person: TenantDetail): { values: Values; siteC
   const values: Values = {};
   const rf = residentField(doc);
   if (rf) {
-    values[rf.id] = { id: person.id, name: person.displayName, unit: person.unit ?? undefined, ...(person.program ? { program: person.program } : {}) };
+    values[rf.id] = { id: person.id, name: person.displayName, unit: person.unit ?? undefined };
     if (rf.siteField && siteCode) values[rf.siteField] = siteCode;
   }
   return { values, siteCode: doc.settings.requireSite ? siteCode : null };
@@ -108,12 +108,13 @@ export function FillPage({ publicView = false, slug: slugProp, shareToken }: { p
   const values = useRef<Values>({});
   const tutorial = useFormTutorial({
     formId: data?.form.id ?? null,
-    tutorial: data?.doc.tutorial,
+    tutorial: shownDoc?.tutorial,
     ready: Boolean(data) && !done && !data?.closed && drafts.state.phase === "ready",
     scope: (p) => p === `/f/${slug}` || p === `/p/${slug}`,
     build: (record) =>
-      data?.doc.tutorial
-        ? basicFormTour({ formId: data.form.id, title: data.doc.title, tutorial: data.doc.tutorial, roleKey: user?.roleKey ?? "", userName: user?.name, values: () => values.current, record })
+      // In the language the form is shown in (localizeDoc: its translation's tutorial words).
+      data && shownDoc?.tutorial
+        ? basicFormTour({ formId: data.form.id, title: shownDoc.title, tutorial: shownDoc.tutorial, roleKey: user?.roleKey ?? "", userName: user?.name, values: () => values.current, record })
         : null,
   });
 

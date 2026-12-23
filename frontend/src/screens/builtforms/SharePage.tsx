@@ -13,7 +13,7 @@ import { EmptyState, LoadingState } from "@/components/ui/misc";
 import { useToast } from "@/components/ui/toast";
 import { api } from "@/lib/api";
 import { errorMessage, formatDateTime, relativeTime } from "@/lib/utils";
-import { t, tx } from "@/lib/i18n";
+import { t, tc, tx } from "@/lib/i18n";
 
 /**
  * /f/<slug>/share: my own link and QR code for a form anyone can fill in
@@ -193,11 +193,11 @@ export function SharePage() {
 
   return (
     <Page className="max-w-[820px]">
-      <DesktopBackLink to={data.form.kind === "code" ? `/apps/${slug}` : `/f/${slug}`}>{data.form.title}</DesktopBackLink>
+      <DesktopBackLink to={data.form.kind === "code" ? `/apps/${slug}` : `/f/${slug}`}>{tc(data.form.title)}</DesktopBackLink>
       <PageHeader title={t("Share this form")} help={{ article: "share-links", text: t("Your own link and QR code. Anyone you give it to can fill the form in; refresh it any time and the old one stops working.") }} subtitle={
           data.form.kind === "code"
-            ? t("Your own link and QR code for “{form}”. Anyone you give it to can fill it in for your sites, without an account. They can't see anything that was filed, theirs included.", { form: data.form.title })
-            : t("Your own link and QR code for “{form}”. Anyone you give it to can fill it in, without an account. What they send comes to Lantern, and you can see it.", { form: data.form.title })
+            ? t("Your own link and QR code for “{form}”. Anyone you give it to can fill it in for your sites, without an account. They can't see anything that was filed, theirs included.", { form: tc(data.form.title) })
+            : t("Your own link and QR code for “{form}”. Anyone you give it to can fill it in, without an account. What they send comes to Lantern, and you can see it.", { form: tc(data.form.title) })
         } />
 
       {!data.canShare ? (
@@ -238,7 +238,7 @@ export function SharePage() {
           </Card>
           <Card className="space-y-3 p-5 text-center">
             <p className="kicker">{t("Your QR code")}</p>
-            {qr ? <img src={qr} alt={t("QR code for your link to {form}", { form: data.form.title })} className="mx-auto w-full max-w-[240px] rounded-input border border-hairline bg-white p-1" /> : <LoadingState />}
+            {qr ? <img src={qr} alt={t("QR code for your link to {form}", { form: tc(data.form.title) })} className="mx-auto w-full max-w-[240px] rounded-input border border-hairline bg-white p-1" /> : <LoadingState />}
             <p className="text-caption text-muted">{t("Show it on your phone, or print it. It opens your link.")}</p>
             {qr && (
               <Button

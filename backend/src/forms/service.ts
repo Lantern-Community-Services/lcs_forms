@@ -12,7 +12,6 @@ import { FORMAT, FORMAT_VERSION, emptyForm, type FormDoc } from "./engine.js";
 import { parseFormDoc, type DocProblem } from "./schema.js";
 import { convertGravityForms, looksLikeGravityForms } from "./gravityImport.js";
 import { CLINICAL_REFUSAL, auditClinicalExport, isClinicalForm } from "./clinical.js";
-import { removeEntryDates } from "../services/entryDates.js";
 import { noteFormResidents } from "../services/entryResidents.js";
 
 /**
@@ -243,8 +242,6 @@ export async function deleteForm(id: string, actor: Actor, opts: { withEntries?:
   // can't go while files still name them (deleteFiles also removes their blobs).
   // The form's delete cascades to its entries (and their notes), versions and records.
   await deleteFiles({ formId: form.id });
-  // Dates its entries put on people's calendars (services/entryDates.ts).
-  await removeEntryDates(form.id);
   await prisma.$transaction([
     ...(form.catalogLinkId ? [prisma.formLink.deleteMany({ where: { id: form.catalogLinkId } })] : []),
     // Its share links (services/shareLinks.ts) aren't tied to it in the database.

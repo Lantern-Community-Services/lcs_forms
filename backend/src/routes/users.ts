@@ -59,7 +59,8 @@ usersRouter.get(
   asyncHandler(async (req, res) => {
     const lang = (await siteLanguages()).find((l) => l.code === req.params.code.toLowerCase() && l.enabled);
     if (!lang) throw notFound("That language isn't one this site offers.");
-    res.json({ code: lang.code, dir: lang.dir, site: siteWords(lang) });
+    // content: form titles and the catalog's cards and categories, as written → this language (lib/i18n tc()).
+    res.json({ code: lang.code, dir: lang.dir, site: siteWords(lang), content: lang.content });
   })
 );
 

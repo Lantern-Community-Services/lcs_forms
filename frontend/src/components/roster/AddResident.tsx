@@ -6,9 +6,11 @@ import { Field } from "@/components/ui/label";
 import { Select } from "@/components/ui/select";
 import { HighAcuityToggle } from "@/components/roster/HighAcuity";
 import { ShelterAddResident } from "@/components/roster/ShelterAddResident";
+import { SupportiveAddResident } from "@/components/roster/SupportiveAddResident";
 import { useToast } from "@/components/ui/toast";
 import { useIsPhone } from "@/lib/useMediaQuery";
 import { rosterApi, useRosterMutation } from "@/lib/queries";
+import { useResidencyFor } from "@/lib/residency";
 import { errorMessage, formatDateInput } from "@/lib/utils";
 import { t } from "@/lib/i18n";
 import type { Site, SiteRef } from "@/lib/types";
@@ -20,10 +22,6 @@ const blank = () => ({ unit: "", firstName: "", lastName: "", preferredName: "",
  * the sheet open with the cursor back in Unit — at a shelter intake desk the
  * common case is several people in a row, and re-opening a form per person is
  * exactly what made the old Tenant Updater slow.
- *
- * Not for supportive sites while case management is on: everyone there comes as
- * an applicant (screens/residency/Applicants.tsx), so the Roster leaves them out
- * of `sites`.
  */
 export function AddResident({ open, onOpenChange, sites }: {
   open: boolean;
@@ -39,6 +37,10 @@ export function AddResident({ open, onOpenChange, sites }: {
   const [siteCode, setSiteCode] = useState(sites[0]?.code ?? "");
   const site = sites.find((s) => s.code === siteCode);
   const siteName = site?.name;
+  // Case management at a supportive site: units, move-ins and client information,
+  // so adding someone asks their client profile (SupportiveAddResident).
+  const residencyFor = useResidencyFor();
+  const unitsMode = residencyFor(site as Site | undefined);
   const unitRef = useRef<HTMLInputElement>(null);
   const create = useRosterMutation((body: Record<string, unknown>) => rosterApi.create(body));
 
@@ -91,6 +93,10 @@ export function AddResident({ open, onOpenChange, sites }: {
   // A shelter asks the whole intake, CARES number first (ShelterAddResident).
   if (site?.siteType === "shelter") {
     return <ShelterAddResident open={open} onOpenChange={onOpenChange} sites={sites} siteCode={siteCode} onSiteCode={setSiteCode} />;
+  }
+  // A supportive site with case management on asks their client profile too (SupportiveAddResident).
+  if (unitsMode) {
+    return <SupportiveAddResident open={open} onOpenChange={onOpenChange} sites={sites} siteCode={siteCode} onSiteCode={setSiteCode} />;
   }
 
   const title = siteName ? t("Add to {site}", { site: siteName }) : t("Add to roster");

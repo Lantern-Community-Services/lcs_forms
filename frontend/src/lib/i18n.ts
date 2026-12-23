@@ -12,8 +12,9 @@ import { Fragment, createElement, type ReactNode } from "react";
  * word that isn't marked with tKey() where it's written, and never build a sentence out of pieces.
  * Words a language doesn't have yet show in English.
  *
- * Not for what people typed or the site stores (names, form titles, answers), nor for a form's
- * own words: a form follows its own language switch (lib/languages.tsx useFormText).
+ * Not for what people typed or the site stores (names, answers), nor for a form's own words: a form
+ * follows its own language switch (lib/languages.tsx useFormText). Form titles and the catalog's cards
+ * and categories, which admins write, go through tc() instead.
  *
  * The words live in this module, set by <SiteLanguage> (lib/siteLanguage.tsx) before anything
  * renders, and the app under it is remounted when the language changes, so t() can be called anywhere a page renders, hooks
@@ -27,6 +28,8 @@ export interface Current {
   lang: string;
   dir: "ltr" | "rtl";
   words: Words;
+  /** What people wrote that the site shows around forms (form titles, catalog cards, categories): as written → this language. */
+  content?: Words;
 }
 
 export const english: Current = { lang: "en", dir: "ltr", words: {} };
@@ -47,6 +50,16 @@ const lookup = (text: string) => current.words[text] || (text.startsWith("[") ? 
 export function t(text: string, vars?: Record<string, string | number | null | undefined>): string {
   const words = lookup(text);
   return vars ? fill(words, vars) : words;
+}
+
+/**
+ * What people wrote that the site shows around forms — a form's title, a catalog card's title or
+ * description, a category's name — in the person's language when the language has words for it
+ * (MCP save_language content), as written otherwise. Never for what's saved: it's only for showing.
+ */
+export function tc<T extends string | null | undefined>(text: T): T {
+  if (!text) return text;
+  return (current.content?.[text.trim()] || text) as T;
 }
 
 /**
@@ -108,7 +121,7 @@ export function numberFormat(options?: Intl.NumberFormatOptions): Intl.NumberFor
 
 /** Sets the site's language (lib/siteLanguage.tsx, before the app renders). */
 export function setSiteLanguage(next: Current) {
-  if (current.lang === next.lang && current.words === next.words && current.dir === next.dir) return;
+  if (current.lang === next.lang && current.words === next.words && current.content === next.content && current.dir === next.dir) return;
   current = next;
   if (typeof document !== "undefined") {
     document.documentElement.lang = next.lang;

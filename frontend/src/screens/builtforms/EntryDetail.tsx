@@ -21,7 +21,7 @@ import { ApiError } from "@/lib/api";
 import { cn, errorMessage, formatDateTime } from "@/lib/utils";
 import { backFrom } from "@/lib/backLink";
 import { deviceLabel, fillTimeText } from "@/lib/fillMeta";
-import { t, tKey, tx } from "@/lib/i18n";
+import { t, tc, tKey, tx } from "@/lib/i18n";
 
 const SOURCES: Record<string, string> = { app: tKey("In the app"), public: tKey("Public link"), share: tKey("Share link"), api: tKey("API"), mcp: tKey("AI assistant (MCP)"), import: tKey("Imported") };
 
@@ -113,10 +113,10 @@ export function BuiltFormEntryPage() {
           <ArrowLeft className="h-4 w-4" /> {back.label}
         </Link>
       ) : (
-        <DesktopBackLink to={`/f/${slug}/entries`}>{t("{form}: entries", { form: data.form.title })}</DesktopBackLink>
+        <DesktopBackLink to={`/f/${slug}/entries`}>{t("{form}: entries", { form: tc(data.form.title) })}</DesktopBackLink>
       )}
       <div className="mb-4 flex flex-wrap items-center gap-2 print:hidden">
-        <h1 className="mr-auto font-heading text-title font-extrabold text-ink">{data.form.title}</h1>
+        <h1 className="mr-auto font-heading text-title font-extrabold text-ink">{tc(data.form.title)}</h1>
         <Button variant="secondary" size="icon" disabled={!data.newerId} onClick={() => navigate(`/f/${slug}/entries/${data.newerId}`)} aria-label={t("Newer entry")}><ChevronLeft className="h-4 w-4" /></Button>
         <Button variant="secondary" size="icon" disabled={!data.olderId} onClick={() => navigate(`/f/${slug}/entries/${data.olderId}`)} aria-label={t("Older entry")}><ChevronRight className="h-4 w-4" /></Button>
         <Button variant="secondary" onClick={() => act(() => fillApi.star(slug, id, !entry.starred), entry.starred ? t("Unstarred.") : t("Starred."))}>
@@ -498,7 +498,7 @@ function SignOffPanel({ slug, id, signOffs, onSigned }: { slug: string; id: stri
 function signOffLine(s: SignOffState): string {
   // s.who / s.backup.who are the server's own words (services/signOff.ts describeSigners), shown as they come.
   if (s.signed) return s.signed.backup ? t("Signed by {name} (backup), {when}", { name: s.signed.byName, when: formatDateTime(s.signed.at) }) : t("Signed by {name}, {when}", { name: s.signed.byName, when: formatDateTime(s.signed.at) });
-  if (s.after) return s.who === "whoever filed it" ? t("After {after}. Then whoever filed it signs it.", { after: s.after }) : t("After {after}. Then {who} sign it.", { after: s.after, who: s.who });
+  if (s.after) return t("After {after}. Then {who} sign it.", { after: s.after, who: s.who });
   const backup = !s.backup
     ? ""
     : s.backup.asked
@@ -552,7 +552,7 @@ function SignDialog({ slug, id, signOff, onClose, onSigned }: { slug: string; id
                 const set = (v: string) => setAnswers((x) => ({ ...x, [f.id]: v }));
                 const choices = f.choices ?? [];
                 return (
-                  <Field key={f.id} label={f.required ? f.label || f.id : t("{label} (optional)", { label: f.label || f.id })} hint={errors[f.id] ?? f.description} className={f.type === "textarea" ? "sm:col-span-2" : undefined}>
+                  <Field key={f.id} label={f.required ? f.label || f.id : t("{label} (optional)", { label: f.label || f.id })} hint={errors[f.id] ?? f.description}>
                     {choices.length ? (
                       <Select
                         aria-label={f.label}

@@ -39,8 +39,6 @@ export interface CandidateData {
   /** Units and households are kept (case management at supportive sites). */
   units: boolean;
   households: boolean;
-  /** "removed" or "discharged": what this roster calls people who left it. */
-  leftWord: string;
 }
 
 const ordinal = (n: number) => `${n}${n % 100 >= 11 && n % 100 <= 13 ? "th" : ["th", "st", "nd", "rd"][n % 10] ?? "th"}`;
@@ -101,10 +99,9 @@ export function candidatesFor(d: CandidateData): Candidate[] {
     case "applicants":
       add("waiting to move in");
       add("referred");
-      add("attempting to contact");
+      add("eligibility review");
+      add("eligible");
       add("viewing scheduled");
-      add("pending documentation");
-      add("pending funder approval");
       add("waiting over 30 days");
       add("referred this month");
       add("referred last month", true);
@@ -124,15 +121,15 @@ export function candidatesFor(d: CandidateData): Candidate[] {
       programs();
       break;
     case "archived":
-      add(`${d.leftWord} this month`);
-      add(`${d.leftWord} last month`);
-      add(`${d.leftWord} this year`);
+      add("removed this month");
+      add("removed last month");
+      add("removed this year");
       add("deceased");
       add("transferred");
       add("hospitalized", true);
       add("incarcerated", true);
       add("duplicates", true);
-      add(`${d.leftWord} last year`, true);
+      add("removed last year", true);
       sites();
       break;
   }

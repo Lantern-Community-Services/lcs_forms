@@ -1,7 +1,7 @@
 import { createContext, useContext, useEffect, useMemo, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { api } from "./api";
-import { translator, type Tr } from "./formEngine";
+import { translator, type FormTutorial, type Tr } from "./formEngine";
 
 /**
  * Languages on forms (backend services/languages.ts). A form is offered in the languages the site
@@ -29,7 +29,7 @@ export function useSiteLanguages(enabled = true) {
 export function useSiteWords(code: string, enabled = true) {
   return useQuery({
     queryKey: ["languages", code, "site"],
-    queryFn: () => api.get<{ code: string; dir: "ltr" | "rtl"; site: Record<string, string> }>(`/users/languages/${encodeURIComponent(code)}/site`),
+    queryFn: () => api.get<{ code: string; dir: "ltr" | "rtl"; site: Record<string, string>; content?: Record<string, string> }>(`/users/languages/${encodeURIComponent(code)}/site`),
     staleTime: 5 * 60_000,
     retry: false,
     enabled,
@@ -91,6 +91,25 @@ export function useFormLanguage(key: string, offered: LanguageInfo[] | undefined
     if (opts.url && codes.includes(opts.url)) keep(opts.url);
   }, [opts.url, codes]); // eslint-disable-line react-hooks/exhaustive-deps
   return { lang, own, info, languages: offered ?? [], setLang, tr, dir: info?.dir ?? "ltr", multiple: codes.length > 1 };
+}
+
+/**
+ * A code form's own words for what the site shows around its page — its title, tab names and tutorial —
+ * in the language the form is shown in (its lang/<code>.json, the same words its page gets). In its own
+ * language, or for a word the file doesn't have, the text as written.
+ */
+export function formWordsFor(strings: Record<string, Record<string, string>> | undefined, lang: string, own: string): (text: string) => string {
+  const words = lang === own ? undefined : strings?.[lang];
+  return (text: string) => (words && words[text]?.trim() ? words[text] : text);
+}
+
+/** A code form's tutorial in the language the form is shown in: its title and each step's title and body (formWordsFor). */
+export function tutorialIn(tutorial: FormTutorial, ft: (text: string) => string): FormTutorial {
+  return {
+    ...tutorial,
+    title: tutorial.title === undefined ? undefined : ft(tutorial.title),
+    steps: tutorial.steps.map((s) => ({ ...s, title: ft(s.title), body: s.body === undefined ? undefined : ft(s.body) })),
+  };
 }
 
 const FormTextContext = createContext<Tr>(translator(null));
