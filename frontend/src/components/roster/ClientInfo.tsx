@@ -15,6 +15,7 @@ import { useAuth } from "@/lib/auth";
 import { clientApi, rosterApi, useCaseLeadChoices, useClientFields, useClientProfile } from "@/lib/queries";
 import { emailProblem, pastDateProblem, phoneProblem, tidyEmail, typeEmail, typePhone } from "@/lib/formats";
 import { cn, errorMessage, formatDateTime } from "@/lib/utils";
+import { dateFormat, t } from "@/lib/i18n";
 import type { ClientField, ClientFieldsMeta, ClientProfile, ClientSection, ClientValue, ContactRow, TenantDetail } from "@/lib/types";
 import { CheckTile } from "./CheckTile";
 import { HighAcuityToggle } from "./HighAcuity";
@@ -70,13 +71,13 @@ export function ClientInfoCard({ tenant, embedded, omit, withRoster, fallback }:
     if (embedded) {
       return (
         <p className="flex items-center gap-2 px-3 py-3 text-label text-muted">
-          <Spinner className="h-4 w-4" /> Loading case management…
+          <Spinner className="h-4 w-4" /> {t("Loading case management…")}
         </p>
       );
     }
     return (
       <Card className="mb-4 flex items-center gap-2 p-5 text-label text-muted">
-        <Spinner className="h-4 w-4" /> {withRoster ? "Loading the client profile…" : "Loading client information…"}
+        <Spinner className="h-4 w-4" /> {withRoster ? t("Loading the client profile…") : t("Loading client information…")}
       </Card>
     );
   }
@@ -113,7 +114,7 @@ export function ClientInfoCard({ tenant, embedded, omit, withRoster, fallback }:
   if (embedded) {
     return (
       <>
-        <p className="kicker flex items-center gap-1.5 bg-subtle px-3 py-2"><IdCard className="h-3.5 w-3.5" /> Case management</p>
+        <p className="kicker flex items-center gap-1.5 bg-subtle px-3 py-2"><IdCard className="h-3.5 w-3.5" /> {t("Case management")}</p>
         {blocks}
       </>
     );
@@ -121,9 +122,13 @@ export function ClientInfoCard({ tenant, embedded, omit, withRoster, fallback }:
 
   const stamp = (
     <>
-      {profile.age !== null && <span className="font-semibold text-ink">Age {profile.age}</span>}
+      {profile.age !== null && <span className="font-semibold text-ink">{t("Age {n}", { n: profile.age })}</span>}
       {profile.age !== null && profile.updatedAt && " · "}
-      {profile.updatedAt ? `Updated ${formatDateTime(profile.updatedAt)}${profile.updatedBy ? ` by ${profile.updatedBy}` : ""}` : "Nothing recorded yet"}
+      {profile.updatedAt
+        ? profile.updatedBy
+          ? t("Updated {when} by {who}", { when: formatDateTime(profile.updatedAt), who: profile.updatedBy })
+          : t("Updated {when}", { when: formatDateTime(profile.updatedAt) })
+        : t("Nothing recorded yet")}
     </>
   );
 
@@ -131,7 +136,7 @@ export function ClientInfoCard({ tenant, embedded, omit, withRoster, fallback }:
     return (
       <Card className="page-list-item-enter mb-4 p-5" style={{ animationDelay: "35ms" }}>
         <div className="mb-3 min-w-0">
-          <h2 className="font-heading text-lead font-extrabold text-ink">Client profile</h2>
+          <h2 className="font-heading text-lead font-extrabold text-ink">{t("Client profile")}</h2>
           <p className="text-micro text-muted">{stamp}</p>
         </div>
         <div className="divide-y divide-hairline rounded-card border border-hairline">{blocks}</div>
@@ -142,7 +147,7 @@ export function ClientInfoCard({ tenant, embedded, omit, withRoster, fallback }:
   return (
     <Card className="page-list-item-enter mb-4 p-5" style={{ animationDelay: "50ms" }}>
       <div className="mb-3 flex flex-wrap items-baseline justify-between gap-2">
-        <p className="kicker flex items-center gap-1.5"><IdCard className="h-3.5 w-3.5" /> Client information</p>
+        <p className="kicker flex items-center gap-1.5"><IdCard className="h-3.5 w-3.5" /> {t("Client information")}</p>
         <p className="text-micro text-muted">{stamp}</p>
       </div>
       <div className="divide-y divide-hairline rounded-card border border-hairline">{blocks}</div>
@@ -152,14 +157,15 @@ export function ClientInfoCard({ tenant, embedded, omit, withRoster, fallback }:
 
 // ── The roster's own fields (withRoster) ─────────────────────────────────
 
-const ROSTER: Record<string, ClientField> = {
-  firstName: { key: "firstName", label: "First name", type: "text", roster: true },
-  lastName: { key: "lastName", label: "Last name", type: "text", roster: true },
-  preferredName: { key: "preferredName", label: "Goes by", type: "text", roster: true, hint: "Shown first everywhere, form dropdowns included." },
-  externalId: { key: "externalId", label: "Yardi ID", type: "text", roster: true, hint: "The property-management ID, if there is one." },
-  highAcuity: { key: "highAcuity", label: "High Acuity", type: "flag", roster: true },
-  notes: { key: "notes", label: "Staff notes", type: "textarea", roster: true, wide: true, hint: "Staff only: never sent outside Lantern Forms." },
-};
+/** Built while rendering (withRosterFields, in a useMemo), so the labels are in the person's language. */
+const rosterFields = (): Record<string, ClientField> => ({
+  firstName: { key: "firstName", label: t("First name"), type: "text", roster: true },
+  lastName: { key: "lastName", label: t("Last name"), type: "text", roster: true },
+  preferredName: { key: "preferredName", label: t("Goes by"), type: "text", roster: true, hint: t("Shown first everywhere, form dropdowns included.") },
+  externalId: { key: "externalId", label: t("Yardi ID"), type: "text", roster: true, hint: t("The property-management ID, if there is one.") },
+  highAcuity: { key: "highAcuity", label: t("High Acuity"), type: "flag", roster: true },
+  notes: { key: "notes", label: t("Staff notes"), type: "textarea", roster: true, wide: true, hint: t("Staff only: never sent outside Lantern Forms.") },
+});
 
 /** Identity's names and IDs in the order a person reads them; the rest of the section after. */
 const IDENTITY_ORDER = ["firstName", "middleName", "lastName", "nameSuffix", "preferredName", "dateOfBirth", "ssn", "externalId"];
@@ -170,6 +176,7 @@ const IDENTITY_ORDER = ["firstName", "middleName", "lastName", "nameSuffix", "pr
  * (after the case lead), and Staff notes a section of its own at the end.
  */
 function withRosterFields(sections: ClientSection[]): ClientSection[] {
+  const ROSTER = rosterFields();
   const placed = new Set<string>();
   const out = sections.map((s) => {
     if (s.key === "identity") {
@@ -188,21 +195,21 @@ function withRosterFields(sections: ClientSection[]): ClientSection[] {
   // Should Identity or Program ever be missing, their roster fields still show, first.
   const left = ["firstName", "lastName", "preferredName", "externalId", "highAcuity"].filter((k) => !placed.has(k)).map((k) => ROSTER[k]);
   return [
-    ...(left.length ? [{ key: "details", title: "Details", fields: left }] : []),
+    ...(left.length ? [{ key: "details", title: t("Details"), fields: left }] : []),
     ...out,
-    { key: "staffNotes", title: "Staff notes", fields: [ROSTER.notes] },
+    { key: "staffNotes", title: t("Staff notes"), fields: [ROSTER.notes] },
   ];
 }
 
 /** The roster's own fields as answers. High Acuity is "Yes" or nothing. */
-function rosterValues(t: TenantDetail): Values {
+function rosterValues(tenant: TenantDetail): Values {
   return {
-    firstName: t.firstName,
-    lastName: t.lastName || undefined,
-    preferredName: t.preferredName ?? undefined,
-    externalId: t.externalId ?? undefined,
-    highAcuity: t.highAcuity ? "Yes" : undefined,
-    notes: t.notes ?? undefined,
+    firstName: tenant.firstName,
+    lastName: tenant.lastName || undefined,
+    preferredName: tenant.preferredName ?? undefined,
+    externalId: tenant.externalId ?? undefined,
+    highAcuity: tenant.highAcuity ? "Yes" : undefined,
+    notes: tenant.notes ?? undefined,
   };
 }
 
@@ -257,12 +264,12 @@ function SectionBlock(props: BlockProps) {
           <ChevronDown className={cn("h-4 w-4 shrink-0 text-muted transition-transform", !props.open && "-rotate-90")} />
           <span className="font-heading text-body font-bold text-ink">{section.title}</span>
           <span className="text-micro text-muted">
-            {answered} of {counted.length}
+            {t("{n} of {total}", { n: answered, total: counted.length })}
           </span>
         </button>
         {canEditHere && !editing && (
-          <Button size="sm" variant="ghost" onClick={() => props.onEdit(true)} aria-label={`Edit ${section.title}`}>
-            <Pencil className="h-3.5 w-3.5" /> Edit
+          <Button size="sm" variant="ghost" onClick={() => props.onEdit(true)} aria-label={t("Edit {section}", { section: section.title })}>
+            <Pencil className="h-3.5 w-3.5" /> {t("Edit")}
           </Button>
         )}
       </div>
@@ -301,7 +308,7 @@ const Blank = () => <span className="text-muted">—</span>;
 const SensitiveHidden = () => (
   <span className="inline-flex items-center gap-1.5 text-muted">
     <Lock className="h-3.5 w-3.5 shrink-0" aria-hidden />
-    Sensitive. Only Admins, Site Managers and people an Admin allows can see it.
+    {t("Sensitive. Only Admins, Site Managers and people an Admin allows can see it.")}
   </span>
 );
 
@@ -309,7 +316,7 @@ function FieldValue({ field, tenant, profile, values, canSeeSsn }: { field: Clie
   const v = values[field.key];
   switch (field.type) {
     case "flag":
-      return <>{v === "Yes" ? "Yes" : "No"}</>;
+      return <>{v === "Yes" ? t("Yes") : t("No")}</>;
     case "ssn":
       if (profile.ssnHidden) return <SensitiveHidden />;
       return profile.ssn ? <SsnValue masked={profile.ssn.masked} canSeeSsn={canSeeSsn} reveal={() => clientApi.revealSsn(tenant.id)} /> : <Blank />;
@@ -318,11 +325,11 @@ function FieldValue({ field, tenant, profile, values, canSeeSsn }: { field: Clie
         <>
           {profile.caseLead.name}
           {profile.caseLead.title && <span className="text-muted"> · {profile.caseLead.title}</span>}
-          {!profile.caseLead.active && <span className="text-muted"> (no longer active)</span>}
+          {!profile.caseLead.active && <span className="text-muted"> ({t("no longer active")})</span>}
         </>
       ) : <Blank />;
     case "date":
-      return typeof v === "string" ? <>{fmtYmd(v)}{field.key === "dateOfBirth" && profile.age !== null ? <span className="text-muted"> · age {profile.age}</span> : null}</> : <Blank />;
+      return typeof v === "string" ? <>{fmtYmd(v)}{field.key === "dateOfBirth" && profile.age !== null ? <span className="text-muted"> · {t("age {n}", { n: profile.age })}</span> : null}</> : <Blank />;
     case "multi":
       return Array.isArray(v) && v.length ? <>{(v as string[]).join(", ")}</> : <Blank />;
     case "contacts":
@@ -355,7 +362,7 @@ export function SsnValue({ masked, canSeeSsn, reveal: ask }: { masked: string; c
       // Back to the last four after half a minute.
       window.setTimeout(() => setFull(null), 30_000);
     } catch (e) {
-      toast(errorMessage(e, "Could not show the number."), "error");
+      toast(errorMessage(e, t("Could not show the number.")), "error");
     } finally {
       setBusy(false);
     }
@@ -369,10 +376,10 @@ export function SsnValue({ masked, canSeeSsn, reveal: ask }: { masked: string; c
           onClick={() => (full ? setFull(null) : void reveal())}
           disabled={busy}
           className="inline-flex items-center gap-1 text-micro font-semibold text-accent hover:underline"
-          title={full ? "Hide" : "Show the whole number (recorded in the audit log)"}
+          title={full ? t("Hide") : t("Show the whole number (recorded in the audit log)")}
         >
           {full ? <EyeOff className="h-3.5 w-3.5" /> : <Eye className="h-3.5 w-3.5" />}
-          {full ? "Hide" : "Show"}
+          {full ? t("Hide") : t("Show")}
         </button>
       )}
     </span>
@@ -382,7 +389,7 @@ export function SsnValue({ masked, canSeeSsn, reveal: ask }: { masked: string; c
 function fmtYmd(v: string): string {
   const [y, m, d] = v.split("-").map(Number);
   const date = new Date(y, m - 1, d);
-  return Number.isNaN(date.getTime()) ? v : date.toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric" });
+  return Number.isNaN(date.getTime()) ? v : dateFormat({ month: "short", day: "numeric", year: "numeric" }).format(date);
 }
 
 // ── Editing ──────────────────────────────────────────────────────────────
@@ -427,7 +434,7 @@ function SectionEditor(props: BlockProps) {
   const dirty = Object.keys(changes).length > 0 || Object.keys(roster).length > 0;
 
   async function save() {
-    if ("firstName" in roster && !roster.firstName) return toast("First name is required.", "error");
+    if ("firstName" in roster && !roster.firstName) return toast(t("First name is required."), "error");
     const problem = changeProblem(section, changes);
     if (problem) return toast(problem, "error");
     setSaving(true);
@@ -444,20 +451,20 @@ function SectionEditor(props: BlockProps) {
       }
       // The resident (names on the roster, their History) picks up the change.
       void qc.invalidateQueries({ queryKey: rosterSaved ? ["roster"] : ["roster", "tenant", tenant.id] });
-      toast("Saved.");
+      toast(t("Saved."));
       onEdit(false);
     } catch (e) {
       if (rosterSaved) void qc.invalidateQueries({ queryKey: ["roster"] });
       if (e instanceof ApiError && e.status === 409) {
         toast(
           rosterSaved || !Object.keys(roster).length
-            ? "Someone else saved this client information while you were editing. Their version is loaded; make your change again."
-            : "Someone else changed this resident while you were editing. Their version is loaded; make your change again.",
+            ? t("Someone else saved this client information while you were editing. Their version is loaded; make your change again.")
+            : t("Someone else changed this resident while you were editing. Their version is loaded; make your change again."),
           "error"
         );
         void qc.invalidateQueries({ queryKey: ["roster"] });
         onEdit(false);
-      } else toast(errorMessage(e, rosterSaved ? "The names saved, but not the rest. Try again." : "Could not save."), "error");
+      } else toast(errorMessage(e, rosterSaved ? t("The names saved, but not the rest. Try again.") : t("Could not save.")), "error");
     } finally {
       setSaving(false);
     }
@@ -488,9 +495,9 @@ function SectionEditor(props: BlockProps) {
         )}
       </div>
       <div className="mt-4 flex justify-end gap-2">
-        <Button variant="secondary" onClick={() => onEdit(false)} disabled={saving} className="min-h-[44px] md:h-9 md:min-h-0">Cancel</Button>
+        <Button variant="secondary" onClick={() => onEdit(false)} disabled={saving} className="min-h-[44px] md:h-9 md:min-h-0">{t("Cancel")}</Button>
         <Button onClick={() => void save()} disabled={!dirty || saving} className="min-h-[44px] md:h-9 md:min-h-0">
-          {saving ? "Saving…" : "Save"}
+          {saving ? t("Saving…") : t("Save")}
         </Button>
       </div>
     </div>
@@ -510,7 +517,7 @@ function changeProblem(section: ClientSection, changes: Record<string, unknown>)
     if (f.type === "contacts" && Array.isArray(v)) {
       for (const c of v as ContactRow[]) {
         const cp = (c.phone && phoneProblem(c.phone)) || (c.email && emailProblem(c.email));
-        if (cp) return `${c.name || "A contact"}: ${cp}`;
+        if (cp) return `${c.name || t("A contact")}: ${cp}`;
       }
     }
   }
@@ -589,14 +596,14 @@ function SsnInput({ current, value, onChange, cleared, onClear }: { current: str
       <Input
         value={value}
         onChange={(e) => { onChange(e.target.value); onClear(false); }}
-        placeholder={current && !cleared ? `${current} — type a new number to replace it` : "123-45-6789"}
+        placeholder={current && !cleared ? t("{ssn} — type a new number to replace it", { ssn: current }) : "123-45-6789"}
         inputMode="numeric"
         autoComplete="off"
         className={cn(inputCls, "font-mono")}
       />
       {current && !value && (
         <button type="button" onClick={() => onClear(!cleared)} className="text-micro font-semibold text-accent hover:underline">
-          {cleared ? "Keep the number on file" : "Remove the number on file"}
+          {cleared ? t("Keep the number on file") : t("Remove the number on file")}
         </button>
       )}
     </div>
@@ -623,7 +630,7 @@ function ProgramSelect({ field, value, onChange, meta, siteCode }: { field: Clie
       </Select>
       {!field.allSites && own.length > 0 && (
         <button type="button" onClick={() => setEverywhere(!everywhere)} className="text-micro font-semibold text-accent hover:underline">
-          {showAll && everywhere ? "Only this building's programs" : "Show every building's programs"}
+          {showAll && everywhere ? t("Only this building's programs") : t("Show every building's programs")}
         </button>
       )}
     </div>
@@ -633,8 +640,8 @@ function ProgramSelect({ field, value, onChange, meta, siteCode }: { field: Clie
 function StaffSelect({ tenantId, value, onChange }: { tenantId: string; value: string; onChange: (v: string | undefined) => void }) {
   const { data, isLoading } = useCaseLeadChoices(tenantId, true);
   const options = (data ?? []).map((p) => ({ value: p.id, label: p.title ? `${p.name} — ${p.title}` : p.name }));
-  if (value && !options.some((o) => o.value === value)) options.unshift({ value, label: "Current case lead (not at this site now)" });
-  return <Select value={value} onChange={(e) => onChange(e.target.value || undefined)} placeholder={isLoading ? "Loading staff…" : "—"} options={options} className={inputCls} />;
+  if (value && !options.some((o) => o.value === value)) options.unshift({ value, label: t("Current case lead (not at this site now)") });
+  return <Select value={value} onChange={(e) => onChange(e.target.value || undefined)} placeholder={isLoading ? t("Loading staff…") : "—"} options={options} className={inputCls} />;
 }
 
 function ContactsInput({ value, onChange }: { value: ContactRow[]; onChange: (rows: ContactRow[]) => void }) {
@@ -643,18 +650,18 @@ function ContactsInput({ value, onChange }: { value: ContactRow[]; onChange: (ro
     <div className="space-y-2">
       {value.map((row, i) => (
         <div key={i} className="grid grid-cols-1 gap-2 rounded-input border border-hairline p-2 sm:grid-cols-[1fr_1fr_1fr_1fr_auto]">
-          <Input placeholder="Name" value={row.name} onChange={(e) => update(i, { name: e.target.value })} className={inputCls} aria-label="Contact name" />
-          <Input placeholder="Relationship" value={row.relationship ?? ""} onChange={(e) => update(i, { relationship: e.target.value })} className={inputCls} aria-label="Relationship" />
-          <Input placeholder="Phone" type="tel" inputMode="tel" value={row.phone ?? ""} onChange={(e) => update(i, { phone: typePhone(e.target.value) })} className={cn(inputCls, "tabular")} aria-label="Phone" />
-          <Input placeholder="Email" type="email" inputMode="email" autoCapitalize="none" spellCheck={false} value={row.email ?? ""} onChange={(e) => update(i, { email: typeEmail(e.target.value) })} onBlur={() => row.email && update(i, { email: tidyEmail(row.email) })} className={inputCls} aria-label="Email" />
-          <Button variant="ghost" size="icon" onClick={() => onChange(value.filter((_, j) => j !== i))} aria-label="Remove this contact" className="justify-self-end">
+          <Input placeholder={t("Name")} value={row.name} onChange={(e) => update(i, { name: e.target.value })} className={inputCls} aria-label={t("Contact name")} />
+          <Input placeholder={t("Relationship")} value={row.relationship ?? ""} onChange={(e) => update(i, { relationship: e.target.value })} className={inputCls} aria-label={t("Relationship")} />
+          <Input placeholder={t("Phone")} type="tel" inputMode="tel" value={row.phone ?? ""} onChange={(e) => update(i, { phone: typePhone(e.target.value) })} className={cn(inputCls, "tabular")} aria-label={t("Phone")} />
+          <Input placeholder={t("Email")} type="email" inputMode="email" autoCapitalize="none" spellCheck={false} value={row.email ?? ""} onChange={(e) => update(i, { email: typeEmail(e.target.value) })} onBlur={() => row.email && update(i, { email: tidyEmail(row.email) })} className={inputCls} aria-label={t("Email")} />
+          <Button variant="ghost" size="icon" onClick={() => onChange(value.filter((_, j) => j !== i))} aria-label={t("Remove this contact")} className="justify-self-end">
             <Trash2 className="h-4 w-4" />
           </Button>
         </div>
       ))}
       {value.length < 10 && (
         <Button variant="secondary" size="sm" onClick={() => onChange([...value, { name: "" }])}>
-          <Plus className="h-3.5 w-3.5" /> Add a contact
+          <Plus className="h-3.5 w-3.5" /> {t("Add a contact")}
         </Button>
       )}
     </div>

@@ -13,6 +13,7 @@ import { EmptyState, LoadingState } from "@/components/ui/misc";
 import { useToast } from "@/components/ui/toast";
 import { api } from "@/lib/api";
 import { errorMessage, formatDateTime, relativeTime } from "@/lib/utils";
+import { t, tx } from "@/lib/i18n";
 
 /**
  * /f/<slug>/share: my own link and QR code for a form anyone can fill in
@@ -86,11 +87,11 @@ async function qrWithLogo(url: string): Promise<string> {
 /** "in 90 days", "in 3 hours": how long a link has left. */
 function timeLeft(iso: string) {
   const ms = Date.parse(iso) - Date.now();
-  if (ms <= 0) return "ended";
+  if (ms <= 0) return t("ended");
   const days = Math.round(ms / 86_400_000);
-  if (days >= 1) return `in ${days} day${days === 1 ? "" : "s"}`;
+  if (days >= 1) return days === 1 ? t("in 1 day") : t("in {n} days", { n: days });
   const hours = Math.max(1, Math.floor(ms / 3_600_000));
-  return `in ${hours} hour${hours === 1 ? "" : "s"}`;
+  return hours === 1 ? t("in 1 hour") : t("in {n} hours", { n: hours });
 }
 
 export function SharePage() {
@@ -118,7 +119,7 @@ export function SharePage() {
   }, [data?.link?.url]); // eslint-disable-line react-hooks/exhaustive-deps
 
   if (isLoading) return <LoadingState />;
-  if (error || !data) return <Page><Card><EmptyState title={errorMessage(error, "Couldn't open this.")} /></Card></Page>;
+  if (error || !data) return <Page><Card><EmptyState title={errorMessage(error, t("Couldn't open this."))} /></Card></Page>;
   const { settings, link } = data;
   const options = [...new Set([...LENGTHS, settings.defaultDays])].filter((d) => settings.maxDays === null || d <= settings.maxDays).sort((a, b) => a - b);
 
@@ -129,29 +130,29 @@ export function SharePage() {
   }
 
   async function make(refresh: boolean) {
-    if (refresh && !window.confirm("Make a new link? Your old link and QR code stop working straight away, wherever you've shared them.")) return;
-    if (length === "date" && !until) return toast("Pick the date it ends.", "error");
+    if (refresh && !window.confirm(t("Make a new link? Your old link and QR code stop working straight away, wherever you've shared them."))) return;
+    if (length === "date" && !until) return toast(t("Pick the date it ends."), "error");
     setBusy(true);
     try {
       await api.post(`/share/${encodeURIComponent(slug)}`, { length: lengthBody() });
       await qc.invalidateQueries({ queryKey: key });
-      toast(refresh ? "New link made. The old one no longer works." : "Your link is ready to share.");
+      toast(refresh ? t("New link made. The old one no longer works.") : t("Your link is ready to share."));
     } catch (e) {
-      toast(errorMessage(e, "Couldn't make the link."), "error");
+      toast(errorMessage(e, t("Couldn't make the link.")), "error");
     } finally {
       setBusy(false);
     }
   }
 
   async function turnOff() {
-    if (!window.confirm("Turn your link off? Anyone who opens it is told it no longer works.")) return;
+    if (!window.confirm(t("Turn your link off? Anyone who opens it is told it no longer works."))) return;
     setBusy(true);
     try {
       await api.delete(`/share/${encodeURIComponent(slug)}/mine`);
       await qc.invalidateQueries({ queryKey: key });
-      toast("Your link is off.");
+      toast(t("Your link is off."));
     } catch (e) {
-      toast(errorMessage(e, "Couldn't turn it off."), "error");
+      toast(errorMessage(e, t("Couldn't turn it off.")), "error");
     } finally {
       setBusy(false);
     }
@@ -160,9 +161,9 @@ export function SharePage() {
   async function copy() {
     try {
       await navigator.clipboard.writeText(link!.url);
-      toast("Link copied.");
+      toast(t("Link copied."));
     } catch {
-      toast("Couldn't copy: select the link and copy it.", "error");
+      toast(t("Couldn't copy: select the link and copy it."), "error");
     }
   }
 
@@ -175,17 +176,17 @@ export function SharePage() {
   }
 
   const lengthPicker = (
-    <Field label="How long it works" hint={settings.maxDays === null ? "You can turn it off or refresh it any time." : `At most ${settings.maxDays} days for this form. You can turn it off or refresh it any time.`}>
+    <Field label={t("How long it works")} hint={settings.maxDays === null ? t("You can turn it off or refresh it any time.") : t("At most {n} days for this form. You can turn it off or refresh it any time.", { n: settings.maxDays })}>
       <div className="flex flex-wrap items-center gap-2">
         <div className="w-[200px]">
           <Select
             value={length}
             onChange={(e) => setLength(e.target.value)}
-            aria-label="How long it works"
-            options={[...options.map((d) => ({ value: String(d), label: d % 30 === 0 && d < 365 ? `${d / 30} month${d === 30 ? "" : "s"}` : d === 365 ? "1 year" : `${d} days` })), { value: "date", label: "Until a date" }, ...(settings.maxDays === null ? [{ value: "never", label: "No end date" }] : [])]}
+            aria-label={t("How long it works")}
+            options={[...options.map((d) => ({ value: String(d), label: d % 30 === 0 && d < 365 ? (d === 30 ? t("1 month") : t("{n} months", { n: d / 30 })) : d === 365 ? t("1 year") : t("{n} days", { n: d }) })), { value: "date", label: t("Until a date") }, ...(settings.maxDays === null ? [{ value: "never", label: t("No end date") }] : [])]}
           />
         </div>
-        {length === "date" && <Input type="date" value={until} onChange={(e) => setUntil(e.target.value)} aria-label="Ends on" className="w-[170px]" />}
+        {length === "date" && <Input type="date" value={until} onChange={(e) => setUntil(e.target.value)} aria-label={t("Ends on")} className="w-[170px]" />}
       </div>
     </Field>
   );
@@ -193,45 +194,52 @@ export function SharePage() {
   return (
     <Page className="max-w-[820px]">
       <DesktopBackLink to={data.form.kind === "code" ? `/apps/${slug}` : `/f/${slug}`}>{data.form.title}</DesktopBackLink>
-      <PageHeader title="Share this form" help={{ article: "share-links", text: "Your own link and QR code. Anyone you give it to can fill the form in; refresh it any time and the old one stops working." }} subtitle={
+      <PageHeader title={t("Share this form")} help={{ article: "share-links", text: t("Your own link and QR code. Anyone you give it to can fill the form in; refresh it any time and the old one stops working.") }} subtitle={
           data.form.kind === "code"
-            ? `Your own link and QR code for “${data.form.title}”. Anyone you give it to can fill it in for your sites, without an account. They can't see anything that was filed, theirs included.`
-            : `Your own link and QR code for “${data.form.title}”. Anyone you give it to can fill it in, without an account. What they send comes to Lantern, and you can see it.`
+            ? t("Your own link and QR code for “{form}”. Anyone you give it to can fill it in for your sites, without an account. They can't see anything that was filed, theirs included.", { form: data.form.title })
+            : t("Your own link and QR code for “{form}”. Anyone you give it to can fill it in, without an account. What they send comes to Lantern, and you can see it.", { form: data.form.title })
         } />
 
       {!data.canShare ? (
-        <Card><EmptyState title="You can't share this form by link" hint={data.why ?? undefined} /></Card>
+        <Card><EmptyState title={t("You can't share this form by link")} hint={data.why ?? undefined} /></Card>
       ) : link ? (
         <div className="grid gap-4 md:grid-cols-[minmax(0,1fr)_280px]">
           <Card className="space-y-4 p-5">
-            <Field label="Your link">
+            <Field label={t("Your link")}>
               <div className="flex gap-2">
-                <Input value={link.url} readOnly onFocus={(e) => e.currentTarget.select()} aria-label="Your link" className="font-mono text-label" />
-                <Button variant="secondary" onClick={() => void copy()}><Copy className="h-4 w-4" /> Copy</Button>
+                <Input value={link.url} readOnly onFocus={(e) => e.currentTarget.select()} aria-label={t("Your link")} className="font-mono text-label" />
+                <Button variant="secondary" onClick={() => void copy()}><Copy className="h-4 w-4" /> {t("Copy")}</Button>
               </div>
             </Field>
             <p className="text-label text-ink">
-              {link.expiresAt ? <>Works until <span className="font-semibold">{formatDateTime(link.expiresAt)}</span> ({timeLeft(link.expiresAt)}).</> : "Works until you refresh it or turn it off."}{" "}
-              {link.entries ? `${link.entries} entr${link.entries === 1 ? "y has" : "ies have"} come through it` : "Nothing has come through it yet"}
-              {link.lastUsedAt ? `, the last ${relativeTime(link.lastUsedAt)}` : ""}.
+              {link.expiresAt ? tx("Works until {date} ({left}).", { date: <span className="font-semibold">{formatDateTime(link.expiresAt)}</span>, left: timeLeft(link.expiresAt) }) : t("Works until you refresh it or turn it off.")}{" "}
+              {!link.entries
+                ? t("Nothing has come through it yet.")
+                : link.lastUsedAt
+                  ? link.entries === 1
+                    ? t("1 entry has come through it, the last {when}.", { when: relativeTime(link.lastUsedAt) })
+                    : t("{n} entries have come through it, the last {when}.", { n: link.entries, when: relativeTime(link.lastUsedAt) })
+                  : link.entries === 1
+                    ? t("1 entry has come through it.")
+                    : t("{n} entries have come through it.", { n: link.entries })}
             </p>
             <div className="flex flex-wrap gap-2">
-              {typeof navigator !== "undefined" && "share" in navigator && <Button variant="secondary" onClick={() => void share()}><Share2 className="h-4 w-4" /> Send it</Button>}
-              {data.entriesFromMyLinks > 0 && data.form.kind !== "code" && <Button variant="secondary" onClick={() => navigate(`/f/${slug}/entries`)}>See what came in ({data.entriesFromMyLinks})</Button>}
+              {typeof navigator !== "undefined" && "share" in navigator && <Button variant="secondary" onClick={() => void share()}><Share2 className="h-4 w-4" /> {t("Send it")}</Button>}
+              {data.entriesFromMyLinks > 0 && data.form.kind !== "code" && <Button variant="secondary" onClick={() => navigate(`/f/${slug}/entries`)}>{t("See what came in ({n})", { n: data.entriesFromMyLinks })}</Button>}
             </div>
             <div className="space-y-3 border-t border-hairline pt-4">
-              <p className="text-label text-muted">Shared it somewhere you shouldn't have, or want a fresh one? Refresh makes a new link and QR code; the old ones stop working.</p>
+              <p className="text-label text-muted">{t("Shared it somewhere you shouldn't have, or want a fresh one? Refresh makes a new link and QR code; the old ones stop working.")}</p>
               {lengthPicker}
               <div className="flex flex-wrap gap-2">
-                <Button variant="secondary" onClick={() => void make(true)} disabled={busy}><RefreshCw className="h-4 w-4" /> Refresh my link</Button>
-                <Button variant="ghost" onClick={() => void turnOff()} disabled={busy}><XCircle className="h-4 w-4" /> Turn it off</Button>
+                <Button variant="secondary" onClick={() => void make(true)} disabled={busy}><RefreshCw className="h-4 w-4" /> {t("Refresh my link")}</Button>
+                <Button variant="ghost" onClick={() => void turnOff()} disabled={busy}><XCircle className="h-4 w-4" /> {t("Turn it off")}</Button>
               </div>
             </div>
           </Card>
           <Card className="space-y-3 p-5 text-center">
-            <p className="kicker">Your QR code</p>
-            {qr ? <img src={qr} alt={`QR code for your link to ${data.form.title}`} className="mx-auto w-full max-w-[240px] rounded-input border border-hairline bg-white p-1" /> : <LoadingState />}
-            <p className="text-caption text-muted">Show it on your phone, or print it. It opens your link.</p>
+            <p className="kicker">{t("Your QR code")}</p>
+            {qr ? <img src={qr} alt={t("QR code for your link to {form}", { form: data.form.title })} className="mx-auto w-full max-w-[240px] rounded-input border border-hairline bg-white p-1" /> : <LoadingState />}
+            <p className="text-caption text-muted">{t("Show it on your phone, or print it. It opens your link.")}</p>
             {qr && (
               <Button
                 variant="secondary"
@@ -243,16 +251,16 @@ export function SharePage() {
                   a.click();
                 }}
               >
-                <Download className="h-4 w-4" /> Download the QR code
+                <Download className="h-4 w-4" /> {t("Download the QR code")}
               </Button>
             )}
           </Card>
         </div>
       ) : (
         <Card className="space-y-4 p-5">
-          <p className="text-body text-ink">You don't have a link for this form yet. Make one to share it by link, text, email or QR code.</p>
+          <p className="text-body text-ink">{t("You don't have a link for this form yet. Make one to share it by link, text, email or QR code.")}</p>
           {lengthPicker}
-          <Button onClick={() => void make(false)} disabled={busy}><Share2 className="h-4 w-4" /> Make my link</Button>
+          <Button onClick={() => void make(false)} disabled={busy}><Share2 className="h-4 w-4" /> {t("Make my link")}</Button>
         </Card>
       )}
     </Page>

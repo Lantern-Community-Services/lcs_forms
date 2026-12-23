@@ -6,6 +6,7 @@ import { Button } from "@/components/ui/button";
 import { useToast } from "@/components/ui/toast";
 import { rosterApi } from "@/lib/queries";
 import { cn, errorMessage } from "@/lib/utils";
+import { numberFormat, t } from "@/lib/i18n";
 
 /**
  * "Send everyone to review" for one site — a manager wants the whole roster
@@ -32,13 +33,15 @@ export function SendSiteToReview({
       const r = await rosterApi.sendSiteToReview(site.code);
       toast(
         r.sent === 0
-          ? `Everyone at ${r.site.name} was already in Review.`
-          : `Sent ${r.sent.toLocaleString()} ${r.sent === 1 ? "person" : "people"} at ${r.site.name} to Review.`,
+          ? t("Everyone at {site} was already in Review.", { site: r.site.name })
+          : r.sent === 1
+            ? t("Sent 1 person at {site} to Review.", { site: r.site.name })
+            : t("Sent {n} people at {site} to Review.", { n: numberFormat().format(r.sent), site: r.site.name }),
         "success"
       );
       setOpen(false);
     } catch (e) {
-      toast(errorMessage(e, "Could not send to review."), "error");
+      toast(errorMessage(e, t("Could not send to review.")), "error");
     } finally {
       setBusy(false);
       await qc.invalidateQueries({ queryKey: ["roster"] });
@@ -50,27 +53,26 @@ export function SendSiteToReview({
       <div className={cn("mb-3 flex justify-end px-4 md:px-0", className)}>
         {/* 44px on an iPad as well, level with the site picker beside it. */}
         <Button variant="secondary" onClick={() => setOpen(true)} disabled={onRoster === 0} className="min-h-[44px] md:h-9 md:min-h-0 touch:min-h-11">
-          <ListChecks className="h-4 w-4" /> Send everyone to review
+          <ListChecks className="h-4 w-4" /> {t("Send everyone to review")}
         </Button>
       </div>
       <ResponsiveDialog
         open={open}
         onOpenChange={(o) => !busy && setOpen(o)}
-        title={`Review everyone at ${site.name}?`}
+        title={t("Review everyone at {site}?", { site: site.name })}
         footer={
           <>
             <Button variant="secondary" onClick={() => setOpen(false)} disabled={busy} className="min-h-[48px] flex-1 md:h-9 md:min-h-0 md:flex-none">
-              Cancel
+              {t("Cancel")}
             </Button>
             <Button onClick={() => void confirm()} disabled={busy} className="min-h-[48px] flex-1 md:h-9 md:min-h-0 md:flex-none">
-              {busy ? "Sending…" : `Send ${onRoster.toLocaleString()} to review`}
+              {busy ? t("Sending…") : t("Send {n} to review", { n: numberFormat().format(onRoster) })}
             </Button>
           </>
         }
       >
         <p className="text-label text-muted">
-          All {onRoster.toLocaleString()} people on the {site.name} roster will show as Needs review. Each one stays there,
-          even if they come up on a form, until someone confirms they're still here (Keep) or removes them.
+          {t("All {n} people on the {site} roster will show as Needs review. Each one stays there, even if they come up on a form, until someone confirms they're still here (Keep) or removes them.", { n: numberFormat().format(onRoster), site: site.name })}
         </p>
       </ResponsiveDialog>
     </>

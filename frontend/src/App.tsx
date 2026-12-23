@@ -14,6 +14,7 @@ import { useCaseManagementNav } from "./lib/caseload";
 import { useResidencyFor } from "./lib/residency";
 import { useSiteSelection } from "./lib/site";
 import { TourProvider } from "./lib/tour/TourProvider";
+import { t } from "./lib/i18n";
 
 import { SignInPage } from "./screens/SignIn";
 import { WelcomePage } from "./screens/Welcome";
@@ -134,9 +135,9 @@ function DesktopOnly() {
     <div className="flex min-h-[60vh] flex-col items-center justify-center px-6">
       <EmptyState
         icon={<Monitor className="h-8 w-8" />}
-        title="Admin is desktop only"
-        hint="Open the app on a computer to change settings, forms or sites. People & roles works here too, from your profile menu."
-        action={<Link to="/home"><Button>Back to Home</Button></Link>}
+        title={t("Admin is desktop only")}
+        hint={t("Open the app on a computer to change settings, forms or sites. People & roles works here too, from your profile menu.")}
+        action={<Link to="/home"><Button>{t("Back to Home")}</Button></Link>}
       />
     </div>
   );
@@ -213,20 +214,22 @@ function RosterSection() {
 
   return (
     <SectionTabsLayout
-      title="Roster"
+      title={t("Roster")}
+      // tour: the English names the guided tours look for (data-tour="tab-review"), whatever the language.
       tabs={[
-        { to: "/roster", label: "Residents", active: onResidents },
-        ...(reviews ? [{ to: "/roster/review", label: "Review", count: reviewCount }] : []),
-        { to: "/roster/attendance", label: "Attendance" },
+        { to: "/roster", label: t("Residents"), tour: "residents", active: onResidents },
+        ...(reviews ? [{ to: "/roster/review", label: t("Review"), tour: "review", count: reviewCount }] : []),
+        { to: "/roster/attendance", label: t("Attendance"), tour: "attendance" },
         {
           to: "/roster/overview",
-          label: "Reports",
+          label: t("Reports"),
+          tour: "reports",
           active: onReports,
           views: [
-            { to: "/roster/overview", label: "Overview", active: pathname === "/roster/overview" },
-            ...(caseManagement || pathname === "/roster/moves" ? [{ to: "/roster/moves", label: "Move-ins & outs", active: pathname === "/roster/moves" }] : []),
-            ...(applicants ? [{ to: "/roster/applicants", label: "Applicants", active: pathname === "/roster/applicants" }] : []),
-            { to: "/roster/activity", label: "Activity", active: pathname === "/roster/activity" },
+            { to: "/roster/overview", label: t("Overview"), tour: "overview", active: pathname === "/roster/overview" },
+            ...(caseManagement || pathname === "/roster/moves" ? [{ to: "/roster/moves", label: t("Move-ins & outs"), tour: "move-ins-outs", active: pathname === "/roster/moves" }] : []),
+            ...(applicants ? [{ to: "/roster/applicants", label: t("Applicants"), tour: "applicants", active: pathname === "/roster/applicants" }] : []),
+            { to: "/roster/activity", label: t("Activity"), tour: "activity", active: pathname === "/roster/activity" },
           ],
         },
       ]}

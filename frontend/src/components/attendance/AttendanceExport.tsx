@@ -1,6 +1,7 @@
 import { ExportButtons, ExportMenu } from "@/components/ui/export-menu";
 import { useFileExport, type ExportFormat } from "@/lib/exportPipeline";
 import { API_BASE } from "@/lib/api";
+import { t } from "@/lib/i18n";
 
 /** What's on screen: the site selection and the search box, or a specific multi-select. */
 export interface AttendanceView {
@@ -26,12 +27,12 @@ export function useAttendanceExport(view: AttendanceView) {
   return useFileExport((format, inline) => exportUrl(view, format, inline));
 }
 
-const menuLabel = (view: AttendanceView) => (view.ids && view.ids.length > 0 ? `Export ${view.ids.length} selected` : "Export what's shown");
+const menuLabel = (view: AttendanceView) => (view.ids && view.ids.length > 0 ? t("Export {n} selected", { n: view.ids.length }) : t("Export what's shown"));
 
 /** Desktop: a Print button and an Export menu, side by side. */
 export function AttendanceExportButtons({ view, disabled }: { view: AttendanceView; disabled?: boolean }) {
   const exporter = useAttendanceExport(view);
-  return <ExportButtons exporter={exporter} label={menuLabel(view)} printTitle="Print attendance" disabled={disabled} />;
+  return <ExportButtons exporter={exporter} label={menuLabel(view)} printTitle={t("Print attendance")} disabled={disabled} />;
 }
 
 /** Phone: one "…" button beside Take attendance, holding Print and the three formats. */
@@ -49,9 +50,9 @@ export function AttendanceDetailExport({ id }: { id: string }) {
     <div className="flex flex-wrap gap-2">
       <ExportButtons
         exporter={exporter}
-        label="Export this attendance"
-        printLabel="Print sheet"
-        exportLabel="Export sheet"
+        label={t("Export this attendance")}
+        printLabel={t("Print sheet")}
+        exportLabel={t("Export sheet")}
         disabled={exporter.busy !== null}
       />
     </div>

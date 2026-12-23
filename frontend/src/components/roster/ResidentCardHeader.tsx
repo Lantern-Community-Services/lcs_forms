@@ -1,5 +1,6 @@
 import { Avatar } from "@/components/ui/avatar";
 import { tintFor } from "@/lib/utils";
+import { t } from "@/lib/i18n";
 import type { Tenant } from "@/lib/types";
 
 /**
@@ -8,18 +9,18 @@ import type { Tenant } from "@/lib/types";
  * decks stay laid out exactly alike. The swipe-* classes let a short card
  * tighten (see .swipe-deck in index.css).
  */
-export function ResidentCardHeader({ tenant: t, showSite = false }: { tenant: Tenant; /** Several sites in view: say which. */ showSite?: boolean }) {
+export function ResidentCardHeader({ tenant, showSite = false }: { tenant: Tenant; /** Several sites in view: say which. */ showSite?: boolean }) {
   return (
     <>
-      <Avatar name={t.displayName} color={tintFor(t.id)} size={84} className="swipe-avatar" />
-      <h2 className="swipe-name mt-4 text-title font-heading font-extrabold leading-tight text-ink">{t.displayName}</h2>
-      {t.preferredName && (
+      <Avatar name={tenant.displayName} color={tintFor(tenant.id)} size={84} className="swipe-avatar" />
+      <h2 className="swipe-name mt-4 text-title font-heading font-extrabold leading-tight text-ink">{tenant.displayName}</h2>
+      {tenant.preferredName && (
         <p className="mt-0.5 text-label text-muted">
-          {t.firstName} {t.lastName}
+          {tenant.firstName} {tenant.lastName}
         </p>
       )}
       <p className="mt-2 text-body-lg font-semibold text-ink">
-        {[t.unit ? `Unit ${t.unit}` : "No unit", showSite && t.site?.name].filter(Boolean).join(" · ")}
+        {[tenant.unit ? t("Unit {unit}", { unit: tenant.unit }) : t("No unit"), showSite && tenant.site?.name].filter(Boolean).join(" · ")}
       </p>
     </>
   );

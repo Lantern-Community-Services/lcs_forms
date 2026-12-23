@@ -1,7 +1,8 @@
 import { Fragment, type ReactNode } from "react";
 import { useAuth } from "./auth";
+import { ApiError } from "./api";
 import { english, setSiteLanguage, type Current } from "./i18n";
-import { useSiteLanguages } from "./languages";
+import { useSiteWords } from "./languages";
 
 const STORE = "ln.siteLanguage";
 
@@ -17,9 +18,9 @@ function remembered(): Current | null {
   }
 }
 
-function remember(next: Current) {
+function remember(next: Current | null) {
   try {
-    if (next.lang === "en") localStorage.removeItem(STORE);
+    if (!next || next.lang === "en") localStorage.removeItem(STORE);
     else localStorage.setItem(STORE, JSON.stringify(next));
   } catch {
     // Private mode or full storage: the words come with the next load.
@@ -28,41 +29,47 @@ function remember(next: Current) {
 
 let stored: Current | null | undefined;
 
+function forget() {
+  if (stored) remember(null);
+  stored = null;
+}
+
 /**
- * Sets the site's language from the signed-in person's Profile before the app renders, and remounts
- * the app when it changes. Signed out (sign-in, public forms) the site is in English.
+ * Sets the site's language from the signed-in person's Profile (User.language) before the app
+ * renders, and remounts the app when the language changes (lib/i18n.ts). Signed out (sign-in, public
+ * forms) the site is in English. New words for the same language (a release, save_language) show as
+ * pages re-render, without a remount, so nobody loses what they were typing.
  */
 export function SiteLanguage({ children }: { children: ReactNode }) {
-  const { user } = useAuth();
-  const want = user?.language || "en";
-  const { data } = useSiteLanguages(Boolean(user) && want !== "en");
+  const { user, loading } = useAuth();
   if (stored === undefined) stored = remembered();
+  const want = user?.language || "en";
+  const words = useSiteWords(want, Boolean(user) && want !== "en");
 
   let next: Current = english;
-  if (want === "en" && stored) {
-    // Back to English: forget the words this device kept.
-    remember(english);
-    stored = null;
-  }
-  if (want !== "en") {
-    const info = data?.find((l) => l.code === want);
-    if (info) {
-      const words = info.site ?? {};
-      // Same words as last time: keep the object, so nothing remounts.
-      const same = stored?.lang === want && JSON.stringify(stored.words) === JSON.stringify(words);
-      next = same && stored ? stored : { lang: want, dir: info.dir, words };
-      if (!same) {
-        stored = next;
-        remember(next);
-      }
-    } else if (!data && stored?.lang === want) {
-      // Still loading (or offline): the words this device kept.
-      next = stored;
-    } else if (data) {
-      // Switched off on the site, or gone: English.
-      remember(english);
-      stored = null;
+  if (!user) {
+    // Still finding out who this is: keep the language this device last showed. Signed out: English.
+    if (loading && stored) next = stored;
+    else if (!loading) forget();
+  } else if (want === "en") {
+    forget();
+  } else if (words.data) {
+    const site = words.data.site;
+    const same = stored?.lang === want && JSON.stringify(stored.words) === JSON.stringify(site);
+    if (same && stored) next = stored;
+    else {
+      next = { lang: want, dir: words.data.dir, words: site };
+      stored = next;
+      remember(next);
     }
+  } else if (words.isError) {
+    // Switched off on the site, or gone (404): English. Offline or a hiccup: the words this device kept.
+    const gone = words.error instanceof ApiError && words.error.status === 404;
+    if (!gone && stored?.lang === want) next = stored;
+    else forget();
+  } else if (stored?.lang === want) {
+    // Loading: the words this device kept.
+    next = stored;
   }
   setSiteLanguage(next);
   return <Fragment key={next.lang}>{children}</Fragment>;

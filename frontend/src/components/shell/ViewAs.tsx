@@ -13,6 +13,7 @@ import { useToast } from "@/components/ui/toast";
 import { api } from "@/lib/api";
 import { useAuth } from "@/lib/auth";
 import { cn, errorMessage } from "@/lib/utils";
+import { t, tKey } from "@/lib/i18n";
 
 /**
  * View as: a Super Admin (or an Admin one has let) sees the whole site as
@@ -34,7 +35,7 @@ export const stopViewAs = () => change(() => api.delete("/auth/view-as"));
 const setActing = (act: boolean) => change(() => api.patch("/auth/view-as", { act }));
 
 /** The "Act as them" switch's explanation, wherever it's offered. */
-const ACT_HINT = "Changes go through in their name: forms, roster, calendar, everything they can do. The audit log records that you made them.";
+const ACT_HINT = tKey("Changes go through in their name: forms, roster, calendar, everything they can do. The audit log records that you made them.");
 
 /** Pick whom to view the site as. */
 export function ViewAsPicker({ open, onOpenChange }: { open: boolean; onOpenChange: (open: boolean) => void }) {
@@ -54,29 +55,29 @@ export function ViewAsPicker({ open, onOpenChange }: { open: boolean; onOpenChan
     try {
       await startViewAs(p.id, act);
     } catch (e) {
-      toast(errorMessage(e, `Couldn't view the site as ${p.name}.`), "error");
+      toast(errorMessage(e, t("Couldn't view the site as {name}.", { name: p.name })), "error");
       setBusy(null);
     }
   }
 
   return (
-    <ResponsiveDialog open={open} onOpenChange={onOpenChange} title="View the site as…">
+    <ResponsiveDialog open={open} onOpenChange={onOpenChange} title={t("View the site as…")}>
       <div className="flex flex-col gap-3">
         <p className="text-label text-muted">
-          See every screen as they would: their role, sites and forms. Nothing can be changed unless you act as them.
+          {t("See every screen as they would: their role, sites and forms. Nothing can be changed unless you act as them.")}
         </p>
         <label className="flex cursor-pointer items-start justify-between gap-3 rounded-input border border-hairline px-3 py-2.5">
           <span>
-            <span className="block text-body font-semibold text-ink">Act as them</span>
-            <span className="block text-micro text-muted">{ACT_HINT}</span>
+            <span className="block text-body font-semibold text-ink">{t("Act as them")}</span>
+            <span className="block text-micro text-muted">{t(ACT_HINT)}</span>
           </span>
           <Switch checked={act} onCheckedChange={setAct} className="mt-0.5" />
         </label>
-        <SearchInput autoFocus value={q} onChange={(e) => setQ(e.target.value)} placeholder="Name, email or job title" aria-label="Search people" />
+        <SearchInput autoFocus value={q} onChange={(e) => setQ(e.target.value)} placeholder={t("Name, email or job title")} aria-label={t("Search people")} />
         {isLoading ? (
           <LoadingState />
         ) : !data?.length ? (
-          <p className="px-1 py-4 text-center text-label text-muted">Nobody matches.</p>
+          <p className="px-1 py-4 text-center text-label text-muted">{t("Nobody matches.")}</p>
         ) : (
           <ul className="-mx-1 flex max-h-[50vh] flex-col overflow-y-auto">
             {data.map((p) => (
@@ -94,7 +95,7 @@ export function ViewAsPicker({ open, onOpenChange }: { open: boolean; onOpenChan
                       {[p.title, p.roleName, p.sites.length ? p.sites.join(", ") : null].filter(Boolean).join(" · ")}
                     </span>
                   </span>
-                  {busy === p.id && <span className="text-micro text-muted">Opening…</span>}
+                  {busy === p.id && <span className="text-micro text-muted">{t("Opening…")}</span>}
                 </button>
               </li>
             ))}
@@ -118,14 +119,14 @@ function ViewAsForms({ open, onOpenChange, name }: { open: boolean; onOpenChange
   const shown = (data ?? []).filter((f) => !needle || f.title.toLowerCase().includes(needle) || f.slug.includes(needle));
   const href = (f: FormRow) => (f.kind === "code" ? `/apps/${f.slug}${f.live ? "" : "?draft=1"}` : `/f/${f.slug}`);
   return (
-    <ResponsiveDialog open={open} onOpenChange={onOpenChange} title={`Open a form as ${name}`}>
+    <ResponsiveDialog open={open} onOpenChange={onOpenChange} title={t("Open a form as {name}", { name })}>
       <div className="flex flex-col gap-3">
-        <p className="text-label text-muted">Drafts included. A form opens as it would for {name}: if it isn't open to them, it says so.</p>
-        <SearchInput autoFocus value={q} onChange={(e) => setQ(e.target.value)} placeholder="Form name" aria-label="Search forms" />
+        <p className="text-label text-muted">{t("Drafts included. A form opens as it would for {name}: if it isn't open to them, it says so.", { name })}</p>
+        <SearchInput autoFocus value={q} onChange={(e) => setQ(e.target.value)} placeholder={t("Form name")} aria-label={t("Search forms")} />
         {isLoading ? (
           <LoadingState />
         ) : !shown.length ? (
-          <p className="px-1 py-4 text-center text-label text-muted">No form matches.</p>
+          <p className="px-1 py-4 text-center text-label text-muted">{t("No form matches.")}</p>
         ) : (
           <ul className="-mx-1 flex max-h-[50vh] flex-col overflow-y-auto">
             {shown.map((f) => (
@@ -137,7 +138,7 @@ function ViewAsForms({ open, onOpenChange, name }: { open: boolean; onOpenChange
                 >
                   <FileText className="h-4 w-4 shrink-0 text-muted" aria-hidden />
                   <span className="min-w-0 flex-1 truncate text-body text-ink">{f.title}</span>
-                  {!f.live && <span className="rounded-pill bg-status-violetBg px-2 py-0.5 text-micro font-bold text-status-violetText">Draft</span>}
+                  {!f.live && <span className="rounded-pill bg-status-violetBg px-2 py-0.5 text-micro font-bold text-status-violetText">{t("Draft")}</span>}
                 </Link>
               </li>
             ))}
@@ -155,12 +156,12 @@ export function ViewAsCard({ delay }: { delay?: string }) {
   if (!user?.canViewAs || user.viewAs) return null;
   return (
     <Card className="page-list-item-enter mb-4 p-5" style={{ animationDelay: delay }}>
-      <p className="kicker flex items-center gap-1.5"><Eye className="h-3.5 w-3.5" /> View as</p>
+      <p className="kicker flex items-center gap-1.5"><Eye className="h-3.5 w-3.5" /> {t("View as")}</p>
       <p className="mt-1 text-label text-muted">
-        See the whole site as someone else sees it: their role, sites, forms and entries. It's read only unless you act as them (for IT support), and a strip along the top takes you back.
+        {t("See the whole site as someone else sees it: their role, sites, forms and entries. It's read only unless you act as them (for IT support), and a strip along the top takes you back.")}
       </p>
       <Button variant="secondary" className="mt-3" onClick={() => setPicking(true)}>
-        <Eye className="h-4 w-4" /> View the site as…
+        <Eye className="h-4 w-4" /> {t("View the site as…")}
       </Button>
       <ViewAsPicker open={picking} onOpenChange={setPicking} />
     </Card>
@@ -186,12 +187,12 @@ export function useViewAsStatus() {
 
   const acting = user.viewAs.act;
   async function toggleActing() {
-    if (!acting && !window.confirm(`Act as ${user!.name}? ${ACT_HINT}`)) return;
+    if (!acting && !window.confirm(t("Act as {name}? {hint}", { name: user!.name, hint: t(ACT_HINT) }))) return;
     setBusy(true);
     try {
       await setActing(!acting);
     } catch (e) {
-      toast(errorMessage(e, "Couldn't change that."), "error");
+      toast(errorMessage(e, t("Couldn't change that.")), "error");
       setBusy(false);
     }
   }
@@ -200,7 +201,7 @@ export function useViewAsStatus() {
     try {
       await stopViewAs();
     } catch (e) {
-      toast(errorMessage(e, "Couldn't stop viewing as them."), "error");
+      toast(errorMessage(e, t("Couldn't stop viewing as them.")), "error");
       setBusy(false);
     }
   }

@@ -8,6 +8,7 @@ import { EmptyState, LoadingState } from "@/components/ui/misc";
 import { useAudit } from "@/lib/queries";
 import { SitePicker, useSiteSelection } from "@/lib/site";
 import { formatDateTime } from "@/lib/utils";
+import { t } from "@/lib/i18n";
 
 const ICONS: Record<string, typeof History> = {
   "tenant.created": UserPlus,
@@ -44,15 +45,15 @@ export function ActivityPage() {
     // other Reports tabs (Page's own 1240px cap).
     <Page className="w-full">
       <PageHeader
-        title="Activity"
-        help={{ article: "roster", text: "Every change to the roster, newest first, with who made it." }}
-        subtitle="Every roster change, with who made it."
+        title={t("Activity")}
+        help={{ article: "roster", text: t("Every change to the roster, newest first, with who made it.") }}
+        subtitle={t("Every roster change, with who made it.")}
         actions={<SitePicker codes={codes} onChange={setCodes} className="w-full md:w-[260px]" />}
       />
       {isLoading ? (
         <LoadingState />
       ) : !data?.items.length ? (
-        <EmptyState title="No activity yet" />
+        <EmptyState title={t("No activity yet")} />
       ) : (
         <Card>
           <ul>

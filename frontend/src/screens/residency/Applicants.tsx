@@ -15,7 +15,7 @@ import { IntakeQuestions, intakeApplies, intakeOut, intakeProblems, type IntakeD
 import { SsnValue } from "@/components/roster/ClientInfo";
 import { SitePicker, useSiteSelection } from "@/lib/site";
 import { useAuth } from "@/lib/auth";
-import { fmtDay, shortRelation, todayLocal, useResidencyFor, useResidencyMeta, useResidencyRefresh } from "@/lib/residency";
+import { fmtDay, optionLabel, shortRelation, todayLocal, useResidencyFor, useResidencyMeta, useResidencyRefresh } from "@/lib/residency";
 import {
   applicantDocumentUrl, applicantsApi, uploadApplicantDocument, useApplicantLeadChoices, useApplicantReport, useApplicants, useApplicantsMeta, useApplicantUnits,
   type Applicant, type ApplicantDetails, type ApplicantFile, type ApplicantMember, type ApplicantReport, type ApplicantsMeta, type ApplicantStatus, type ApplicantUnit, type PacketKey,
@@ -23,6 +23,7 @@ import {
 import { useSearchParam } from "@/lib/useSearchParam";
 import { cn, errorMessage } from "@/lib/utils";
 import type { ContactRow, IntakeField, IntakeSection, IntakeValue, Site } from "@/lib/types";
+import { t, tKey, tx } from "@/lib/i18n";
 
 /**
  * Applicants (case management, under the Roster's Reports): people referred for a vacant unit at a
@@ -39,9 +40,9 @@ const OPEN_COLUMNS = ["referred", "contacting", "viewing_scheduled", "pending_do
 /** Accepted onto the roster before Dec 2026 and not moved in yet: beside the ones with a move-in scheduled. */
 const columnOf = (a: Applicant) => (a.stage === "accepted" ? "move_in_scheduled" : a.stage);
 const STATUSES: [ApplicantStatus, string][] = [
-  ["open", "Open"],
-  ["closed", "Closed"],
-  ["all", "Everyone"],
+  ["open", tKey("[applicants] Open")],
+  ["closed", tKey("[applicants] Closed")],
+  ["all", tKey("Everyone")],
 ];
 const big = "min-h-[44px]";
 const footBtn = "min-h-[48px] flex-1 md:h-9 md:min-h-0 md:flex-none";
@@ -90,14 +91,14 @@ export function ApplicantsPage() {
   return (
     <Page className="max-w-[1280px]">
       <PageHeader
-        title="Applicants"
-        subtitle="People referred for a unit, from the referral to moving in."
+        title={t("Applicants")}
+        subtitle={t("People referred for a unit, from the referral to moving in.")}
         actions={
           <>
             <SitePicker codes={codes} onChange={setCodes} className="w-full md:w-[260px]" />
             {on && manage && (
               <Button onClick={() => setAdding(true)} className="min-h-[44px] md:min-h-0">
-                <Plus className="h-4 w-4" /> Add applicant
+                <Plus className="h-4 w-4" /> {t("Add applicant")}
               </Button>
             )}
           </>
@@ -105,8 +106,12 @@ export function ApplicantsPage() {
       />
       {!on ? (
         <EmptyState
-          title="No applicants here"
-          hint={allowed ? "Applicants are for supportive sites while case management is on. Pick a supportive site." : "Applicants are for people who manage the roster or see client information."}
+          title={t("No applicants here")}
+          hint={
+            allowed
+              ? t("Applicants are for supportive sites while case management is on. Pick a supportive site.")
+              : t("Applicants are for people who manage the roster or see client information.")
+          }
           icon={<ClipboardList className="h-8 w-8" />}
         />
       ) : (
@@ -123,24 +128,24 @@ export function ApplicantsPage() {
                   onClick={() => setStatus(k === "open" ? null : k)}
                   className={cn("min-h-[36px] rounded-[5px] px-3 text-label font-bold", status === k ? "bg-surface text-ink shadow-sm" : "text-muted hover:text-ink")}
                 >
-                  {label}
+                  {t(label)}
                 </button>
               ))}
             </div>
             <Select
               value={stageParam ?? ""}
               onChange={(e) => setStage(e.target.value || null)}
-              placeholder="Every status"
-              aria-label="Referral status"
+              placeholder={t("Every status")}
+              aria-label={t("Referral status")}
               className="min-h-[40px] md:w-[260px]"
-              options={statuses.map((s) => ({ value: s.key, label: s.key === "accepted" ? "Moved in" : s.label }))}
+              options={statuses.map((s) => ({ value: s.key, label: s.key === "accepted" ? t("Moved in") : s.label }))}
             />
             {programs.length > 0 && (
               <Select
                 value={programParam ?? ""}
                 onChange={(e) => setProgram(e.target.value || null)}
-                placeholder="Every program"
-                aria-label="Program"
+                placeholder={t("Every program")}
+                aria-label={t("Program")}
                 className="min-h-[40px] md:w-[260px]"
                 options={programs.map((p) => ({ value: p.value, label: p.value }))}
               />
@@ -153,23 +158,23 @@ export function ApplicantsPage() {
                 "inline-flex min-h-[40px] shrink-0 items-center justify-center gap-1.5 rounded-input border px-3 text-label font-semibold",
                 mine ? "border-navy bg-navsel text-accent dark:text-white" : "border-hairline text-ink hover:bg-rowhover"
               )}
-              title="Applicants you're the case lead for"
+              title={t("Applicants you're the case lead for")}
             >
-              <UserRound className="h-4 w-4" /> Mine
+              <UserRound className="h-4 w-4" /> {t("Mine")}
             </button>
-            <SearchInput value={q} onChange={(e) => setQ(e.target.value)} placeholder="Search name, unit, who referred them or case lead" wrapperClassName="min-w-0 md:min-w-[280px] md:flex-1" />
+            <SearchInput value={q} onChange={(e) => setQ(e.target.value)} placeholder={t("Search name, unit, who referred them or case lead")} wrapperClassName="min-w-0 md:min-w-[280px] md:flex-1" />
           </div>
 
           {isLoading || !data ? (
             <LoadingState />
           ) : items.length === 0 ? (
             <EmptyState
-              title={filtered ? "Nobody matches" : status === "closed" ? "Nobody closed yet" : "No open applicants"}
-              hint={!filtered && status === "open" && manage ? "Add someone when a referral comes in." : undefined}
+              title={filtered ? t("Nobody matches") : status === "closed" ? t("Nobody closed yet") : t("No open applicants")}
+              hint={!filtered && status === "open" && manage ? t("Add someone when a referral comes in.") : undefined}
             />
           ) : (
             <>
-              {data.truncated && <p className="mb-2 text-micro text-status-amberText">Showing the first 1,000. Pick a site or a status to see the rest.</p>}
+              {data.truncated && <p className="mb-2 text-micro text-status-amberText">{t("Showing the first 1,000. Pick a site or a status to see the rest.")}</p>}
               {status === "open" && !stageParam && (
                 <Board items={items} meta={meta} multiSite={multiSite} onOpen={setOpenId} className="hidden xl:grid" />
               )}
@@ -219,7 +224,7 @@ function Board({ items, meta, multiSite, onOpen, className }: { items: Applicant
                   <CardLines a={a} multiSite={multiSite} />
                 </button>
               ))}
-              {!list.length && <p className="px-1 py-2 text-micro text-muted">Nobody</p>}
+              {!list.length && <p className="px-1 py-2 text-micro text-muted">{t("Nobody")}</p>}
             </div>
           </div>
         );
@@ -228,10 +233,18 @@ function Board({ items, meta, multiSite, onOpen, className }: { items: Applicant
   );
 }
 
-const PACKET_WORDS: Record<PacketKey, string> = { intake: "intake packet", lease: "lease packet" };
-const UNIT_PROBLEMS = { filled: "filled by someone else", retired: "retired" } as const;
+const PACKET_WORDS: Record<PacketKey, string> = { intake: tKey("intake packet"), lease: tKey("lease packet") };
+/** "intake packet and lease packet": the packets still to come. */
+const packetList = (keys: PacketKey[]) =>
+  keys.length > 1 ? t("{list} and {last}", { list: keys.slice(0, -1).map((k) => t(PACKET_WORDS[k])).join(", "), last: t(PACKET_WORDS[keys[keys.length - 1]]) }) : keys.map((k) => t(PACKET_WORDS[k])).join("");
+const UNIT_PROBLEMS = { filled: tKey("filled by someone else"), retired: tKey("retired") } as const;
 /** "Unit 3B · Studio", or what's wrong with it. */
-const unitWords = (u: NonNullable<Applicant["unit"]>) => (u.problem ? `Unit ${u.label} was ${UNIT_PROBLEMS[u.problem]}` : ["Unit " + u.label, u.unitType].filter(Boolean).join(" · "));
+const unitWords = (u: NonNullable<Applicant["unit"]>) =>
+  u.problem === "filled"
+    ? t("Unit {unit} was filled by someone else", { unit: u.label })
+    : u.problem === "retired"
+      ? t("Unit {unit} was retired", { unit: u.label })
+      : [t("Unit {unit}", { unit: u.label }), u.unitType].filter(Boolean).join(" · ");
 
 /** What a card or row says under the name. */
 function CardLines({ a, multiSite }: { a: Applicant; multiSite: boolean }) {
@@ -242,28 +255,30 @@ function CardLines({ a, multiSite }: { a: Applicant; multiSite: boolean }) {
         (a.unit ? (
           <span className={cn("block truncate text-micro font-semibold", a.unit.problem ? "text-status-amberText" : "text-ink")}>{unitWords(a.unit)}</span>
         ) : (
-          <span className="block text-micro font-semibold text-status-amberText">No unit picked</span>
+          <span className="block text-micro font-semibold text-status-amberText">{t("No unit picked")}</span>
         ))}
       {(multiSite || a.program) && <span className="block truncate text-micro text-muted">{[multiSite ? a.siteName : null, a.program].filter(Boolean).join(" · ")}</span>}
       <span className="block truncate text-micro text-muted">
-        {a.referralDate ? `Referred ${fmtDay(a.referralDate)}` : "Referred"}
+        {a.referralDate ? t("Referred {day}", { day: fmtDay(a.referralDate) }) : t("Referred")}
         {a.referralSource ? ` · ${a.referralSource}` : ""}
       </span>
-      {a.stage === "viewing_scheduled" && a.viewingDate && <span className="block text-micro font-semibold text-ink">Viewing {fmtDay(a.viewingDate)}</span>}
+      {a.stage === "viewing_scheduled" && a.viewingDate && <span className="block text-micro font-semibold text-ink">{t("Viewing {day}", { day: fmtDay(a.viewingDate) })}</span>}
       {a.open && a.moveInPlanned && (
         <span className={cn("block text-micro font-semibold", a.moveInPlanned < todayLocal() ? "text-status-amberText" : "text-ink")}>
-          {a.moveInPlanned < todayLocal() ? `Was due to move in ${fmtDay(a.moveInPlanned)}` : `Moving in ${fmtDay(a.moveInPlanned)}`}
+          {a.moveInPlanned < todayLocal() ? t("Was due to move in {day}", { day: fmtDay(a.moveInPlanned) }) : t("Moving in {day}", { day: fmtDay(a.moveInPlanned) })}
         </span>
       )}
-      {a.household.length > 0 && <span className="block truncate text-micro text-muted">Household of {a.household.length + 1}</span>}
+      {a.household.length > 0 && <span className="block truncate text-micro text-muted">{t("Household of {n}", { n: a.household.length + 1 })}</span>}
       {a.open && a.documents.missing.length > 0 && (
-        <span className="block truncate text-micro font-semibold text-status-amberText">Missing {a.documents.missing.map((k) => PACKET_WORDS[k]).join(" and ")}</span>
+        <span className="block truncate text-micro font-semibold text-status-amberText">{t("Missing {packets}", { packets: packetList(a.documents.missing) })}</span>
       )}
-      {a.open && a.stage === "accepted" && <span className="block truncate text-micro text-muted">On the roster, not moved in</span>}
-      {a.open && a.caseLead && <span className="block truncate text-micro text-muted">Lead: {a.caseLead.name}</span>}
+      {a.open && a.stage === "accepted" && <span className="block truncate text-micro text-muted">{t("On the roster, not moved in")}</span>}
+      {a.open && a.caseLead && <span className="block truncate text-micro text-muted">{t("Lead: {name}", { name: a.caseLead.name })}</span>}
       {a.open && a.contacts.length > 0 && (
         <span className="block truncate text-micro text-muted">
-          {a.contacts.length} {a.contacts.length === 1 ? "try" : "tries"}, last {fmtDay(a.contacts[0].date)}
+          {a.contacts.length === 1
+            ? t("1 try, last {day}", { day: fmtDay(a.contacts[0].date) })
+            : t("{n} tries, last {day}", { n: a.contacts.length, day: fmtDay(a.contacts[0].date) })}
         </span>
       )}
       {!a.open && (
@@ -274,7 +289,11 @@ function CardLines({ a, multiSite }: { a: Applicant; multiSite: boolean }) {
       )}
       {a.open && (
         <span className={cn("block text-micro", stale ? "font-semibold text-status-amberText" : "text-muted")}>
-          {a.daysInStage === 0 ? "Today" : `${a.daysInStage} ${a.daysInStage === 1 ? "day" : "days"}`} at this status
+          {a.daysInStage === 0
+            ? t("Today at this status")
+            : a.daysInStage === 1
+              ? t("1 day at this status")
+              : t("{n} days at this status", { n: a.daysInStage })}
         </span>
       )}
     </>
@@ -330,13 +349,13 @@ function Tiles({ r }: { r: ApplicantReport }) {
   const scheduled = r.bySite.reduce((n, s) => n + Number(s.move_in_scheduled ?? 0), 0);
   return (
     <div className="mb-4 grid grid-cols-2 gap-3 md:grid-cols-3">
-      <Tile label="Open applicants" value={r.open} />
-      <Tile label="Move-ins scheduled" value={scheduled} />
+      <Tile label={t("Open applicants")} value={r.open} />
+      <Tile label={t("Move-ins scheduled")} value={scheduled} />
       <Tile
         className="col-span-2 md:col-span-1"
-        label="Referral to move-in"
-        value={r.referralToMoveIn.medianDays === null ? "—" : `${r.referralToMoveIn.medianDays} days`}
-        hint={r.referralToMoveIn.count ? `Median, ${r.referralToMoveIn.count} moved in this past year` : "Nobody moved in from here this past year"}
+        label={t("Referral to move-in")}
+        value={r.referralToMoveIn.medianDays === null ? "—" : r.referralToMoveIn.medianDays === 1 ? t("1 day") : t("{n} days", { n: r.referralToMoveIn.medianDays })}
+        hint={r.referralToMoveIn.count ? t("Median, {n} moved in this past year", { n: r.referralToMoveIn.count }) : t("Nobody moved in from here this past year")}
       />
     </div>
   );
@@ -354,11 +373,13 @@ function Tile({ label, value, hint, className }: { label: string; value: React.R
 
 function ReportTable({ r }: { r: ApplicantReport }) {
   if (!r.bySite.length) return null;
-  const head = ["Site", ...r.columns.map((c) => c.label), "Open", "Days to move in"];
+  const head = [t("Site"), ...r.columns.map((c) => c.label), t("[applicants] Open"), t("Days to move in")];
   return (
     <Card className="p-4">
-      <p className="kicker mb-1">Open applicants by site</p>
-      <p className="mb-2 text-micro text-muted">Days to move in: the median from referral to moving in, for people who moved in from {fmtDay(r.from)} to {fmtDay(r.to)}.</p>
+      <p className="kicker mb-1">{t("Open applicants by site")}</p>
+      <p className="mb-2 text-micro text-muted">
+        {t("Days to move in: the median from referral to moving in, for people who moved in from {from} to {to}.", { from: fmtDay(r.from), to: fmtDay(r.to) })}
+      </p>
       {/* No width of its own (w-0), so the table scrolls here on a phone instead of widening the page. */}
       <div className="mt-2 w-0 min-w-full overflow-x-auto">
         <table className="w-full text-left text-label">
@@ -419,10 +440,10 @@ export function ApplicantDialog({ a, meta, sites, manage, onClose, start = null 
         manage ? (
           // Up to four buttons: two by two on a phone.
           <div className="grid w-full grid-cols-2 gap-2 md:flex md:w-auto md:justify-end">
-            {!accepted && <Button variant="secondary" onClick={() => setMode("edit")} className={footBtn}>Edit</Button>}
-            {a.open && !accepted && <Button variant="outlineDanger" onClick={() => setMode("return")} className={footBtn}>Return referral…</Button>}
-            {!accepted && !deciding && <Button variant={canMoveIn || closed ? "secondary" : "primary"} onClick={() => setMode("status")} className={footBtn}>{closed ? "Reopen…" : "Update status…"}</Button>}
-            {canMoveIn && <Button onClick={() => setMode("movein")} className={cn(footBtn, accepted && "col-span-2")}>Move in…</Button>}
+            {!accepted && <Button variant="secondary" onClick={() => setMode("edit")} className={footBtn}>{t("Edit")}</Button>}
+            {a.open && !accepted && <Button variant="outlineDanger" onClick={() => setMode("return")} className={footBtn}>{t("Return referral…")}</Button>}
+            {!accepted && !deciding && <Button variant={canMoveIn || closed ? "secondary" : "primary"} onClick={() => setMode("status")} className={footBtn}>{closed ? t("Reopen…") : t("Update status…")}</Button>}
+            {canMoveIn && <Button onClick={() => setMode("movein")} className={cn(footBtn, accepted && "col-span-2")}>{t("Move in…")}</Button>}
           </div>
         ) : undefined
       }
@@ -430,39 +451,45 @@ export function ApplicantDialog({ a, meta, sites, manage, onClose, start = null 
       <div className="grid grid-cols-[minmax(0,1fr)] gap-4">
         <div className="flex flex-wrap items-center gap-2 text-label">
           <span className={cn("rounded-pill px-2 py-0.5 text-micro font-bold", a.open ? "bg-navsel text-accent dark:text-white" : accepted ? "bg-status-greenBg text-status-greenText" : "bg-status-redBg text-status-redText")}>
-            {a.open ? (accepted ? "On the roster, not moved in" : a.stageLabel) : a.outcome}
+            {a.open ? (accepted ? t("On the roster, not moved in") : a.stageLabel) : a.outcome}
           </span>
           <span className="text-muted">
-            since {fmtDay(accepted && a.resident?.movedIn ? a.resident.moveInDate : a.stageDate)}
+            {t("since {day}", { day: fmtDay(accepted && a.resident?.movedIn ? a.resident.moveInDate : a.stageDate) })}
             {a.outcomeReason ? ` · ${a.outcomeReason}` : ""}
-            {a.stage === "viewing_scheduled" && a.viewingDate ? ` · viewing ${fmtDay(a.viewingDate)}` : ""}
-            {a.stage === "move_in_scheduled" && a.moveInPlanned ? ` · moving in ${fmtDay(a.moveInPlanned)}` : ""}
+            {a.stage === "viewing_scheduled" && a.viewingDate ? ` · ${t("viewing {day}", { day: fmtDay(a.viewingDate) })}` : ""}
+            {a.stage === "move_in_scheduled" && a.moveInPlanned ? ` · ${t("moving in {day}", { day: fmtDay(a.moveInPlanned) })}` : ""}
           </span>
         </div>
         {a.resident && (
           <p className="text-label">
-            On the roster as <Link to={`/tenants/${a.resident.id}`} className="font-semibold text-accent hover:underline">{a.resident.displayName}</Link>
-            {a.resident.status !== "active" ? " (discharged)" : a.resident.movedIn ? `, moved in ${fmtDay(a.resident.moveInDate)}` : ", not moved in yet"}.
+            {(() => {
+              const name = <Link key="name" to={`/tenants/${a.resident.id}`} className="font-semibold text-accent hover:underline">{a.resident.displayName}</Link>;
+              return a.resident.status !== "active"
+                ? tx("On the roster as {name} (discharged).", { name })
+                : a.resident.movedIn
+                  ? tx("On the roster as {name}, moved in {day}.", { name, day: fmtDay(a.resident.moveInDate) })
+                  : tx("On the roster as {name}, not moved in yet.", { name });
+            })()}
           </p>
         )}
-        {!manage && a.open && !accepted && <p className="text-micro text-muted">Only people who manage the roster move applicants along.</p>}
+        {!manage && a.open && !accepted && <p className="text-micro text-muted">{t("Only people who manage the roster move applicants along.")}</p>}
         {a.unit?.problem && (
           <p className="rounded-input bg-status-amberBg px-3 py-2 text-label text-status-amberText">
-            {unitWords(a.unit)}. {manage ? "Edit the application to pick another unit, or return the referral." : "They need another unit."}
+            {unitWords(a.unit)}. {manage ? t("Edit the application to pick another unit, or return the referral.") : t("They need another unit.")}
           </p>
         )}
         {manage && deciding && a.documents.missing.includes("intake") && (
-          <p className="rounded-input bg-navsel/50 px-3 py-2 text-label text-ink">Upload their intake packet below, then say whether they&apos;re eligible.</p>
+          <p className="rounded-input bg-navsel/50 px-3 py-2 text-label text-ink">{t("Upload their intake packet below, then say whether they're eligible.")}</p>
         )}
         {manage && deciding && !a.documents.missing.includes("intake") && (
-          <section className="flex flex-wrap items-center gap-3 rounded-card border border-navy/40 bg-navsel/50 p-3" aria-label="Eligibility">
+          <section className="flex flex-wrap items-center gap-3 rounded-card border border-navy/40 bg-navsel/50 p-3" aria-label={t("Eligibility")}>
             <span className="min-w-0 flex-1 basis-[14rem]">
-              <span className="block text-body font-semibold text-ink">Is {a.displayName} eligible?</span>
-              <span className="block text-micro text-muted">Go by their intake packet. Yes sets their referral status; No returns the referral with a reason.</span>
+              <span className="block text-body font-semibold text-ink">{t("Is {name} eligible?", { name: a.displayName })}</span>
+              <span className="block text-micro text-muted">{t("Go by their intake packet. Yes sets their referral status; No returns the referral with a reason.")}</span>
             </span>
             <span className="flex gap-2">
-              <Button variant="secondary" onClick={() => setMode("ineligible")} className="min-h-[44px] min-w-[72px] md:min-h-9">No</Button>
-              <Button onClick={() => setMode("status")} className="min-h-[44px] min-w-[72px] md:min-h-9">Yes</Button>
+              <Button variant="secondary" onClick={() => setMode("ineligible")} className="min-h-[44px] min-w-[72px] md:min-h-9">{t("No")}</Button>
+              <Button onClick={() => setMode("status")} className="min-h-[44px] min-w-[72px] md:min-h-9">{t("Yes")}</Button>
             </span>
           </section>
         )}
@@ -470,16 +497,18 @@ export function ApplicantDialog({ a, meta, sites, manage, onClose, start = null 
         {(a.household.length > 0 || (householdSite && a.open && !accepted)) && <Household a={a} edit={manage && householdSite && a.open && !accepted} />}
         {(a.open || a.documents.earlier.length > 0 || a.documents.items.some((i) => i.status === "received")) && <Documents a={a} meta={meta} manage={manage} />}
         <dl className="grid grid-cols-[140px_minmax(0,1fr)] gap-x-3 gap-y-1.5 text-label">
-          <dt className="text-muted">Site</dt>
+          <dt className="text-muted">{t("Site")}</dt>
           <dd className="min-w-0 break-words text-ink">{a.siteName ?? "—"}</dd>
-          <dt className="text-muted">Unit</dt>
+          <dt className="text-muted">{t("Unit")}</dt>
           <dd className="min-w-0 break-words text-ink">
-            {a.unit ? [a.unit.label, a.unit.unitType, a.unit.status, a.unit.readyOn && a.open ? `ready about ${fmtDay(a.unit.readyOn)}` : null].filter(Boolean).join(" · ") : "—"}
+            {a.unit
+              ? [a.unit.label, a.unit.unitType, optionLabel(a.unit.status), a.unit.readyOn && a.open ? t("ready about {day}", { day: fmtDay(a.unit.readyOn) }) : null].filter(Boolean).join(" · ")
+              : "—"}
           </dd>
         </dl>
         <ApplicationView sections={meta?.form ?? []} answers={answers} age={a.age} ssn={a.ssn ? <SsnValue masked={a.ssn.masked} canSeeSsn={Boolean(meta?.canSeeSsn)} reveal={() => applicantsApi.revealSsn(a.id)} /> : null} />
         <div>
-          <p className="kicker mb-1.5">History</p>
+          <p className="kicker mb-1.5">{t("History")}</p>
           <ol className="grid gap-2 border-l border-hairline pl-3">
             {a.history.map((h) => (
               <li key={h.id} className="text-label">
@@ -487,7 +516,7 @@ export function ApplicantDialog({ a, meta, sites, manage, onClose, start = null 
                 <span className="text-muted"> · {fmtDay(h.date)} · {h.byName}</span>
                 {(h.viewingDate || h.reason || h.note || dayOf(h)) && (
                   <span className="block text-micro text-muted">
-                    {[h.viewingDate ? `Viewing ${fmtDay(h.viewingDate)}` : null, dayOf(h) ? `For ${fmtDay(dayOf(h))}` : null, h.reason, h.note]
+                    {[h.viewingDate ? t("Viewing {day}", { day: fmtDay(h.viewingDate) }) : null, dayOf(h) ? t("For {day}", { day: fmtDay(dayOf(h)) }) : null, h.reason, h.note]
                       .filter(Boolean)
                       .join(" · ")}
                   </span>
@@ -579,12 +608,18 @@ function answerText(f: IntakeField, v: IntakeValue | undefined, age: number | nu
 const FORM_ID = "applicant-form";
 
 /** The intake packet's own box, after Program fit: a file rather than questions. */
-const PACKET_SECTION: IntakeSection = { key: "packet", title: "Intake packet", sensitive: false, fields: [] };
+const PACKET_SECTION: IntakeSection = { key: "packet", title: tKey("Intake packet"), sensitive: false, fields: [] };
 
 /** A unit as a choice: where it stands, and how many are applying for it already. */
 function unitChoice(u: ApplicantUnit): string {
-  const standing = u.head ? `join ${u.head}'s household` : u.status === "Ready for occupancy" ? "ready" : u.status?.toLowerCase() ?? "vacant";
-  return [u.label, u.unitType, standing, u.applicants ? `${u.applicants} applying` : null].filter(Boolean).join(" · ");
+  const standing = u.head
+    ? t("join {name}'s household", { name: u.head })
+    : u.status === "Ready for occupancy"
+      ? t("ready")
+      : u.status
+        ? optionLabel(u.status).toLowerCase()
+        : t("vacant");
+  return [u.label, u.unitType, standing, u.applicants ? t("{n} applying", { n: u.applicants }) : null].filter(Boolean).join(" · ");
 }
 
 /**
@@ -630,22 +665,22 @@ export function DetailsDialog({ a, sites, meta, onClose, onSaved, unit: startUni
 
   const sections = useMemo(() => {
     const choices = [
-      ...(mine ? [{ value: mine.id, label: `${mine.label} · ${mine.problem ? UNIT_PROBLEMS[mine.problem] : "their unit"}` }] : []),
+      ...(mine ? [{ value: mine.id, label: `${mine.label} · ${mine.problem ? t(UNIT_PROBLEMS[mine.problem]) : t("their unit")}` }] : []),
       ...(units ?? []).map((u) => ({ value: u.id, label: unitChoice(u) })),
     ];
     const asked = (meta?.form ?? []).map((s) => ({
       ...s,
       fields: s.fields.map((f) =>
         f.units
-          ? { ...f, choices, placeholder: !site ? "Pick a site first" : unitsLoading ? "Loading units…" : choices.length ? "Pick a unit" : "No vacant units at this site" }
+          ? { ...f, choices, placeholder: !site ? t("Pick a site first") : unitsLoading ? t("Loading units…") : choices.length ? t("Pick a unit") : t("No vacant units at this site") }
           : f.auto
-            ? { ...f, placeholder: typed.unitId ? "Not set for this unit yet" : "Filled in from the unit" }
+            ? { ...f, placeholder: typed.unitId ? t("Not set for this unit yet") : t("Filled in from the unit") }
             : f
       ),
     }));
     if (a) return asked;
     const at = asked.findIndex((s) => s.key === "fit") + 1;
-    return [...asked.slice(0, at), PACKET_SECTION, ...asked.slice(at)];
+    return [...asked.slice(0, at), { ...PACKET_SECTION, title: t(PACKET_SECTION.title) }, ...asked.slice(at)];
   }, [meta, units, unitsLoading, mine, site, typed.unitId, a]);
   const progress = sections.map((s) => {
     if (s.key === PACKET_SECTION.key) return { section: s, asked: 1, answered: packet ? 1 : 0 };
@@ -656,7 +691,7 @@ export function DetailsDialog({ a, sites, meta, onClose, onSaved, unit: startUni
   function showErrors(found: Record<string, string>) {
     setErrors(found);
     const n = Object.keys(found).length;
-    setError(n === 1 ? "One question needs an answer or a fix." : `${n} questions need an answer or a fix.`);
+    setError(n === 1 ? t("One question needs an answer or a fix.") : t("{n} questions need an answer or a fix.", { n }));
     window.setTimeout(() => {
       const first = [...document.querySelectorAll<HTMLElement>("[data-intake-key]")].find((el) => found[el.dataset.intakeKey!]);
       first?.scrollIntoView({ behavior: "smooth", block: "center" });
@@ -664,10 +699,10 @@ export function DetailsDialog({ a, sites, meta, onClose, onSaved, unit: startUni
   }
 
   async function save() {
-    if (!site) return setError("Pick a site.");
+    if (!site) return setError(t("Pick a site."));
     const found = intakeProblems(sections, answers, { ssnOnFile: Boolean(a?.ssn) });
     if (!a) {
-      const wrong = packet ? packetProblem(packet) : "Upload their intake packet.";
+      const wrong = packet ? packetProblem(packet) : t("Upload their intake packet.");
       if (wrong) found["packet-intake"] = wrong;
     }
     if (Object.keys(found).length) return showErrors(found);
@@ -698,16 +733,19 @@ export function DetailsDialog({ a, sites, meta, onClose, onSaved, unit: startUni
         try {
           saved = await uploadApplicantDocument(saved.id, "intake", packet);
         } catch (e) {
-          lost = errorMessage(e, "Something went wrong.");
+          lost = errorMessage(e, t("Something went wrong."));
         }
       }
       await refresh();
-      if (lost) toast(`Added ${saved.displayName}, but their intake packet didn't upload: ${lost} Upload it on their application.`, "error", { duration: 10_000 });
-      else toast(a ? "Saved." : `Added ${saved.displayName}.`);
+      if (lost)
+        toast(t("Added {name}, but their intake packet didn't upload: {problem} Upload it on their application.", { name: saved.displayName, problem: lost }), "error", {
+          duration: 10_000,
+        });
+      else toast(a ? t("Saved.") : t("Added {name}.", { name: saved.displayName }));
       onClose();
       onSaved?.(saved);
     } catch (e) {
-      setError(errorMessage(e, "Could not save."));
+      setError(errorMessage(e, t("Could not save.")));
     } finally {
       setBusy(false);
     }
@@ -715,7 +753,7 @@ export function DetailsDialog({ a, sites, meta, onClose, onSaved, unit: startUni
 
   const siteChoice =
     sites.length > 1 ? (
-      <Field label={<>Site<span className="text-status-redText" aria-hidden> *</span></>}>
+      <Field label={<>{t("Site")}<span className="text-status-redText" aria-hidden> *</span></>}>
         <Select
           value={site}
           onChange={(e) => {
@@ -723,7 +761,7 @@ export function DetailsDialog({ a, sites, meta, onClose, onSaved, unit: startUni
             // A unit belongs to a building.
             setTyped((x) => ({ ...x, unitId: undefined }));
           }}
-          placeholder="Pick a site"
+          placeholder={t("Pick a site")}
           className={cn(big, "font-semibold sm:max-w-sm md:min-h-9")}
           options={sites.map((s) => ({ value: s.code, label: s.name }))}
         />
@@ -734,12 +772,20 @@ export function DetailsDialog({ a, sites, meta, onClose, onSaved, unit: startUni
     <ResponsiveDialog
       open
       onOpenChange={(o) => !o && onClose()}
-      title={a ? `Edit ${a.displayName}` : (startUnit ? `Add an applicant for ${startUnit.label}${sites.length === 1 ? `, ${sites[0].name}` : ""}` : "Add an applicant")}
+      title={
+        a
+          ? t("Edit {name}", { name: a.displayName })
+          : startUnit
+            ? sites.length === 1
+              ? t("Add an applicant for {unit}, {site}", { unit: startUnit.label, site: sites[0].name })
+              : t("Add an applicant for {unit}", { unit: startUnit.label })
+            : t("Add an applicant")
+      }
       dialogClassName="w-[min(1040px,calc(100vw-2rem))]"
       footer={
         <>
-          <Button variant="secondary" onClick={onClose} disabled={busy} className={footBtn}>Cancel</Button>
-          <Button onClick={() => void save()} disabled={busy || !meta} className={footBtn}>{busy ? "Saving…" : a ? "Save" : "Add"}</Button>
+          <Button variant="secondary" onClick={onClose} disabled={busy} className={footBtn}>{t("Cancel")}</Button>
+          <Button onClick={() => void save()} disabled={busy || !meta} className={footBtn}>{busy ? t("Saving…") : a ? t("Save") : t("Add")}</Button>
         </>
       }
     >
@@ -753,7 +799,7 @@ export function DetailsDialog({ a, sites, meta, onClose, onSaved, unit: startUni
           }}
           className="md:grid md:grid-cols-[11rem_minmax(0,1fr)] md:gap-6"
         >
-          <nav aria-label="Application sections" className="hidden md:block">
+          <nav aria-label={t("Application sections")} className="hidden md:block">
             <ol className="sticky top-0 space-y-0.5">
               {progress.map(({ section: s, asked, answered }) => (
                 <li key={s.key}>
@@ -763,13 +809,13 @@ export function DetailsDialog({ a, sites, meta, onClose, onSaved, unit: startUni
                     className="flex w-full items-center gap-2 rounded-input px-2 py-1.5 text-left text-label text-ink hover:bg-navsel/60"
                   >
                     {asked > 0 && answered === asked ? (
-                      <CheckCircle2 className="h-4 w-4 shrink-0 text-status-greenText" aria-label="All answered" />
+                      <CheckCircle2 className="h-4 w-4 shrink-0 text-status-greenText" aria-label={t("All answered")} />
                     ) : (
                       <Circle className="h-4 w-4 shrink-0 text-muted" aria-hidden />
                     )}
                     <span className={cn("min-w-0 flex-1 truncate", asked > 0 && answered === asked ? "font-semibold" : "font-medium")}>{s.title}</span>
                     {answered < asked && (
-                      <span className="text-micro tabular text-muted" title={`${answered} of ${asked} answered`}>
+                      <span className="text-micro tabular text-muted" title={t("{n} of {total} answered", { n: answered, total: asked })}>
                         {answered}/{asked}
                       </span>
                     )}
@@ -781,9 +827,12 @@ export function DetailsDialog({ a, sites, meta, onClose, onSaved, unit: startUni
           <div className="min-w-0 space-y-4">
             <p className="text-label text-muted">
               {a
-                ? "All of it goes to their client information when they move in."
-                : "Their name, date of birth, unit, the day the referral came and their intake packet are needed to start; fill in the rest as the application goes. All of it goes to their client information when they move in."}
-              {!meta.canSeeClient && " Emergency contacts, demographics, veteran status and the Social Security Number are client information: people who can see client information fill those in."}
+                ? t("All of it goes to their client information when they move in.")
+                : t(
+                    "Their name, date of birth, unit, the day the referral came and their intake packet are needed to start; fill in the rest as the application goes. All of it goes to their client information when they move in."
+                  )}
+              {!meta.canSeeClient &&
+                ` ${t("Emergency contacts, demographics, veteran status and the Social Security Number are client information: people who can see client information fill those in.")}`}
             </p>
             <IntakeQuestions
               sections={sections}
@@ -866,7 +915,7 @@ function Tracking({ a, meta, manage }: { a: Applicant; meta?: ApplicantsMeta; ma
       await refresh();
       toast(done);
     } catch (e) {
-      setError(errorMessage(e, "Could not save."));
+      setError(errorMessage(e, t("Could not save.")));
     } finally {
       setBusy(false);
     }
@@ -879,7 +928,7 @@ function Tracking({ a, meta, manage }: { a: Applicant; meta?: ApplicantsMeta; ma
   return (
     <section className="grid grid-cols-[minmax(0,1fr)] gap-3 rounded-card border border-hairline p-3">
       {a.open && (
-        <Field label="Case lead">
+        <Field label={t("Case lead")}>
           {manage ? (
             <Select
               value={a.caseLead?.id ?? ""}
@@ -887,14 +936,14 @@ function Tracking({ a, meta, manage }: { a: Applicant; meta?: ApplicantsMeta; ma
               onChange={(e) => {
                 const v = e.target.value || null;
                 const name = leadOptions.find((u) => u.id === v)?.name;
-                void run(() => applicantsApi.caseLead(a.id, { version: a.version, caseLead: v }), v ? `${name} is their case lead.` : "Case lead removed.");
+                void run(() => applicantsApi.caseLead(a.id, { version: a.version, caseLead: v }), v ? t("{name} is their case lead.", { name }) : t("Case lead removed."));
               }}
-              placeholder="Nobody yet"
+              placeholder={t("Nobody yet")}
               className={big}
               options={leadOptions.map((u) => ({ value: u.id, label: u.title ? `${u.name} · ${u.title}` : u.name }))}
             />
           ) : (
-            <p className="text-label text-ink">{a.caseLead?.name ?? "Nobody yet"}</p>
+            <p className="text-label text-ink">{a.caseLead?.name ?? t("Nobody yet")}</p>
           )}
         </Field>
       )}
@@ -902,18 +951,18 @@ function Tracking({ a, meta, manage }: { a: Applicant; meta?: ApplicantsMeta; ma
       <div className="grid gap-1.5">
         <div className="flex items-center justify-between gap-2">
           <p className="text-label font-semibold text-ink">
-            Tries at reaching them
+            {t("Tries at reaching them")}
             {a.contacts.length > 0 && <span className="font-normal text-muted"> · {a.contacts.length}</span>}
           </p>
           {manage && a.open && !logging && (
             <Button variant="secondary" size="sm" onClick={() => setLogging(true)}>
-              <Plus className="h-3.5 w-3.5" /> Log a try
+              <Plus className="h-3.5 w-3.5" /> {t("Log a try")}
             </Button>
           )}
         </div>
         {logging && <LogContact a={a} meta={meta} onDone={() => setLogging(false)} />}
         {a.contacts.length === 0 ? (
-          !logging && <p className="text-micro text-muted">None logged yet.</p>
+          !logging && <p className="text-micro text-muted">{t("None logged yet.")}</p>
         ) : (
           <ul className="divide-y divide-hairline">
             {a.contacts.map((c) => (
@@ -928,9 +977,9 @@ function Tracking({ a, meta, manage }: { a: Applicant; meta?: ApplicantsMeta; ma
                     variant="ghost"
                     size="icon"
                     disabled={busy}
-                    aria-label={`Remove the ${fmtDay(c.date)} try`}
-                    title="Remove (logged by mistake)"
-                    onClick={() => void run(() => applicantsApi.removeContact(a.id, c.id), "Removed.")}
+                    aria-label={t("Remove the {day} try", { day: fmtDay(c.date) })}
+                    title={t("Remove (logged by mistake)")}
+                    onClick={() => void run(() => applicantsApi.removeContact(a.id, c.id), t("Removed."))}
                   >
                     <Trash2 className="h-4 w-4" />
                   </Button>
@@ -957,17 +1006,17 @@ function LogContact({ a, meta, onDone }: { a: Applicant; meta?: ApplicantsMeta; 
   const [error, setError] = useState<string | null>(null);
 
   async function save() {
-    if (!method) return setError("Pick how you tried.");
-    if (!result) return setError("Pick what happened.");
+    if (!method) return setError(t("Pick how you tried."));
+    if (!result) return setError(t("Pick what happened."));
     setBusy(true);
     setError(null);
     try {
       await applicantsApi.logContact(a.id, { date, method, result, note: note.trim() || null });
       await refresh();
-      toast("Logged.");
+      toast(t("Logged."));
       onDone();
     } catch (e) {
-      setError(errorMessage(e, "Could not save."));
+      setError(errorMessage(e, t("Could not save.")));
     } finally {
       setBusy(false);
     }
@@ -976,24 +1025,24 @@ function LogContact({ a, meta, onDone }: { a: Applicant; meta?: ApplicantsMeta; 
   return (
     <div className="grid gap-3 rounded-input bg-subtle p-3">
       <div className="grid gap-3 sm:grid-cols-[10rem_minmax(0,1fr)]">
-        <Field label="When">
+        <Field label={t("When")}>
           <Input type="date" value={date} max={todayLocal()} onChange={(e) => setDate(e.target.value)} className={big} />
         </Field>
-        <Field label="How">
-          <Select value={method} onChange={(e) => setMethod(e.target.value)} placeholder="Pick one" className={big} options={(meta?.contactMethods ?? []).map((m) => ({ value: m, label: m }))} />
+        <Field label={t("How")}>
+          <Select value={method} onChange={(e) => setMethod(e.target.value)} placeholder={t("Pick one")} className={big} options={(meta?.contactMethods ?? []).map((m) => ({ value: m, label: m }))} />
         </Field>
       </div>
       <div className="grid gap-1.5">
-        <p className="text-label font-semibold text-ink">What happened</p>
-        <StageChips label="What happened" options={(meta?.contactResults ?? []).map((r) => ({ key: r, label: r }))} value={result} onChange={setResult} />
+        <p className="text-label font-semibold text-ink">{t("What happened")}</p>
+        <StageChips label={t("What happened")} options={(meta?.contactResults ?? []).map((r) => ({ key: r, label: r }))} value={result} onChange={setResult} />
       </div>
-      <Field label="Note">
-        <Textarea value={note} onChange={(e) => setNote(e.target.value)} rows={2} placeholder="Optional" />
+      <Field label={t("Note")}>
+        <Textarea value={note} onChange={(e) => setNote(e.target.value)} rows={2} placeholder={t("Optional")} />
       </Field>
       <ErrorLine error={error} />
       <div className="flex justify-end gap-2">
-        <Button variant="secondary" onClick={onDone} disabled={busy}>Cancel</Button>
-        <Button onClick={() => void save()} disabled={busy}>{busy ? "Saving…" : "Log it"}</Button>
+        <Button variant="secondary" onClick={onDone} disabled={busy}>{t("Cancel")}</Button>
+        <Button onClick={() => void save()} disabled={busy}>{busy ? t("Saving…") : t("Log it")}</Button>
       </div>
     </div>
   );
@@ -1010,7 +1059,7 @@ function StatusDialog({ a, meta, returning, start, onClose }: { a: Applicant; me
   const again = ["viewing_scheduled", "move_in_scheduled"];
   const options = (meta?.stages ?? [])
     .filter((s) => (returning ? s.group === "closed" && s.key !== "withdrawn" : s.group === "open" && (s.key !== a.stage || again.includes(s.key))))
-    .map((s) => (s.key !== a.stage ? s : { ...s, label: s.key === "viewing_scheduled" ? "Another viewing" : "Change the move-in day" }));
+    .map((s) => (s.key !== a.stage ? s : { ...s, label: s.key === "viewing_scheduled" ? t("Another viewing") : t("Change the move-in day") }));
   const [stage, setStage] = useState(start);
   const [date, setDate] = useState(todayLocal());
   const [viewingDate, setViewingDate] = useState("");
@@ -1023,10 +1072,10 @@ function StatusDialog({ a, meta, returning, start, onClose }: { a: Applicant; me
   const hint = meta?.stages.find((s) => s.key === stage)?.hint;
 
   async function save() {
-    if (!stage) return setError(returning ? "Pick how it ended." : "Pick a status.");
-    if (stage === "viewing_scheduled" && !viewingDate) return setError("Pick the day they're seeing the unit.");
-    if (stage === "move_in_scheduled" && !moveInDate) return setError("Pick the day they're moving in.");
-    if (returning && !reason) return setError("Pick why.");
+    if (!stage) return setError(returning ? t("Pick how it ended.") : t("Pick a status."));
+    if (stage === "viewing_scheduled" && !viewingDate) return setError(t("Pick the day they're seeing the unit."));
+    if (stage === "move_in_scheduled" && !moveInDate) return setError(t("Pick the day they're moving in."));
+    if (returning && !reason) return setError(t("Pick why."));
     setBusy(true);
     setError(null);
     try {
@@ -1043,7 +1092,7 @@ function StatusDialog({ a, meta, returning, start, onClose }: { a: Applicant; me
       toast(`${saved.displayName}: ${saved.open ? saved.stageLabel : saved.outcome}.`);
       onClose();
     } catch (e) {
-      setError(errorMessage(e, "Could not save."));
+      setError(errorMessage(e, t("Could not save.")));
     } finally {
       setBusy(false);
     }
@@ -1052,39 +1101,47 @@ function StatusDialog({ a, meta, returning, start, onClose }: { a: Applicant; me
     <ResponsiveDialog
       open
       onOpenChange={(o) => !o && onClose()}
-      title={returning ? `Return referral: ${a.displayName}` : a.open ? `Referral status: ${a.displayName}` : `Reopen: ${a.displayName}`}
+      title={
+        returning
+          ? t("Return referral: {name}", { name: a.displayName })
+          : a.open
+            ? t("Referral status: {name}", { name: a.displayName })
+            : t("Reopen: {name}", { name: a.displayName })
+      }
       footer={
         <>
-          <Button variant="secondary" onClick={onClose} className={footBtn}>Cancel</Button>
-          <Button variant={returning ? "danger" : "primary"} onClick={() => void save()} disabled={busy} className={footBtn}>{busy ? "Saving…" : returning ? "Return referral" : "Save"}</Button>
+          <Button variant="secondary" onClick={onClose} className={footBtn}>{t("Cancel")}</Button>
+          <Button variant={returning ? "danger" : "primary"} onClick={() => void save()} disabled={busy} className={footBtn}>
+            {busy ? t("Saving…") : returning ? t("Return referral") : t("Save")}
+          </Button>
         </>
       }
     >
       <div className="grid gap-3">
-        <p className="text-label text-muted">Now: {a.open ? a.stageLabel : a.outcome}, since {fmtDay(a.stageDate)}.</p>
-        <StageChips options={options} value={stage} onChange={(v) => { setStage(v); setReason(""); setError(null); }} label={returning ? "How it ended" : "Referral status"} />
+        <p className="text-label text-muted">{t("Now: {status}, since {day}.", { status: a.open ? a.stageLabel : a.outcome, day: fmtDay(a.stageDate) })}</p>
+        <StageChips options={options} value={stage} onChange={(v) => { setStage(v); setReason(""); setError(null); }} label={returning ? t("How it ended") : t("Referral status")} />
         {hint && <p className="text-micro text-muted">{hint}</p>}
         {reasons.length > 0 && (
-          <Field label="Why *">
-            <Select value={reason} onChange={(e) => setReason(e.target.value)} placeholder="Pick a reason" className={big} options={reasons.map((r) => ({ value: r, label: r }))} />
+          <Field label={t("Why *")}>
+            <Select value={reason} onChange={(e) => setReason(e.target.value)} placeholder={t("Pick a reason")} className={big} options={reasons.map((r) => ({ value: r, label: r }))} />
           </Field>
         )}
         <div className="grid grid-cols-2 gap-3">
-          <Field label={returning ? "Referral returned on" : "As of"} className="col-span-2 sm:col-span-1">
+          <Field label={returning ? t("Referral returned on") : t("As of")} className="col-span-2 sm:col-span-1">
             <Input type="date" value={date} max={todayLocal()} onChange={(e) => setDate(e.target.value)} className={big} />
           </Field>
           {stage === "viewing_scheduled" && (
-            <Field label="Viewing on *" className="col-span-2 sm:col-span-1">
+            <Field label={t("Viewing on *")} className="col-span-2 sm:col-span-1">
               <Input type="date" value={viewingDate} onChange={(e) => setViewingDate(e.target.value)} className={big} />
             </Field>
           )}
           {stage === "move_in_scheduled" && (
-            <Field label="Moving in on *" className="col-span-2 sm:col-span-1">
+            <Field label={t("Moving in on *")} className="col-span-2 sm:col-span-1">
               <Input type="date" value={moveInDate} onChange={(e) => setMoveInDate(e.target.value)} className={big} />
             </Field>
           )}
         </div>
-        <Field label="Note">
+        <Field label={t("Note")}>
           <Textarea value={note} onChange={(e) => setNote(e.target.value)} maxLength={2000} rows={2} />
         </Field>
         <ErrorLine error={error} />
@@ -1124,11 +1181,11 @@ export function ApplicantMoveIn({ a: opened, meta, onClose, onDone }: { a: Appli
   async function save() {
     setFileError(null);
     if (needsLease) {
-      const wrong = file ? packetProblem(file) : "Upload their signed lease packet.";
+      const wrong = file ? packetProblem(file) : t("Upload their signed lease packet.");
       if (wrong) return setFileError(wrong);
     }
-    if (!unit) return setError("Pick the unit they're moving into.");
-    if (joining && !relation) return setError("Say how they're related to the head of household.");
+    if (!unit) return setError(t("Pick the unit they're moving into."));
+    if (joining && !relation) return setError(t("Say how they're related to the head of household."));
     setBusy(true);
     setError(null);
     try {
@@ -1139,12 +1196,16 @@ export function ApplicantMoveIn({ a: opened, meta, onClose, onDone }: { a: Appli
       }
       const r = await applicantsApi.moveIn(a.id, { version: now.version, date, relation: joining ? relation : null, ...(pickUnit ? { unitId } : {}) });
       await refresh();
-      const who = r.household.added ? `${a.displayName} and ${r.household.added} household ${r.household.added === 1 ? "member" : "members"}` : a.displayName;
-      toast(`${who} moved into ${unit.label}.`, "success", { action: { label: "Open their page", onClick: () => navigate(`/tenants/${r.residentId}`) } });
-      if (r.household.missed.length) toast(`Couldn't add ${r.household.missed.join(", ")}: add them on ${a.displayName}'s page.`, "error");
+      const moved = !r.household.added
+        ? t("{name} moved into {unit}.", { name: a.displayName, unit: unit.label })
+        : r.household.added === 1
+          ? t("{name} and 1 household member moved into {unit}.", { name: a.displayName, unit: unit.label })
+          : t("{name} and {n} household members moved into {unit}.", { name: a.displayName, n: r.household.added, unit: unit.label });
+      toast(moved, "success", { action: { label: t("Open their page"), onClick: () => navigate(`/tenants/${r.residentId}`) } });
+      if (r.household.missed.length) toast(t("Couldn't add {names}: add them on {name}'s page.", { names: r.household.missed.join(", "), name: a.displayName }), "error");
       onDone();
     } catch (e) {
-      setError(errorMessage(e, "Could not move them in."));
+      setError(errorMessage(e, t("Could not move them in.")));
       await refresh();
     } finally {
       setBusy(false);
@@ -1155,43 +1216,43 @@ export function ApplicantMoveIn({ a: opened, meta, onClose, onDone }: { a: Appli
     <ResponsiveDialog
       open
       onOpenChange={(o) => !o && !busy && onClose()}
-      title={`Move in: ${a.displayName}`}
+      title={t("Move in: {name}", { name: a.displayName })}
       footer={
         <>
-          <Button variant="secondary" onClick={onClose} disabled={busy} className={footBtn}>Cancel</Button>
-          <Button onClick={() => void save()} disabled={busy || missing || Boolean(a.unit?.problem)} className={footBtn}>{busy ? "Moving in…" : "Move in"}</Button>
+          <Button variant="secondary" onClick={onClose} disabled={busy} className={footBtn}>{t("Cancel")}</Button>
+          <Button onClick={() => void save()} disabled={busy || missing || Boolean(a.unit?.problem)} className={footBtn}>{busy ? t("Moving in…") : t("Move in")}</Button>
         </>
       }
     >
       <div className="grid grid-cols-[minmax(0,1fr)] gap-4">
         {(missing || a.unit?.problem) && (
           <p className="rounded-input bg-status-amberBg px-3 py-2 text-label text-status-amberText">
-            {a.unit?.problem ? `${unitWords(a.unit)}. Edit the application to pick another unit first.` : "Upload their intake packet on the application first."}
+            {a.unit?.problem ? `${unitWords(a.unit)}. ${t("Edit the application to pick another unit first.")}` : t("Upload their intake packet on the application first.")}
           </p>
         )}
         <div className="grid grid-cols-2 gap-3">
           {pickUnit ? (
-            <Field label="Unit *" className="col-span-2 sm:col-span-1">
-              <Select value={unitId} onChange={(e) => setUnitId(e.target.value)} placeholder="Pick a unit" className={big} options={(units ?? []).map((u) => ({ value: u.id, label: unitChoice(u) }))} />
+            <Field label={t("Unit *")} className="col-span-2 sm:col-span-1">
+              <Select value={unitId} onChange={(e) => setUnitId(e.target.value)} placeholder={t("Pick a unit")} className={big} options={(units ?? []).map((u) => ({ value: u.id, label: unitChoice(u) }))} />
             </Field>
           ) : (
             <div className="col-span-2 sm:col-span-1">
-              <p className="mb-1.5 text-label font-semibold text-ink">Unit</p>
+              <p className="mb-1.5 text-label font-semibold text-ink">{t("Unit")}</p>
               <p className="flex min-h-[44px] items-center rounded-input border border-dashed border-hairline bg-subtle px-3 text-body text-ink">
                 {[a.unit!.label, a.unit!.unitType].filter(Boolean).join(" · ")}
               </p>
             </div>
           )}
-          <Field label="Moved in on *" className="col-span-2 sm:col-span-1">
+          <Field label={t("Moved in on *")} className="col-span-2 sm:col-span-1">
             <Input type="date" value={date} max={todayLocal()} onChange={(e) => setDate(e.target.value)} className={big} />
           </Field>
         </div>
         {joining && (
-          <Field label="Relation to the head of household there *">
+          <Field label={t("Relation to the head of household there *")}>
             <Select
               value={relation}
               onChange={(e) => setRelation(e.target.value)}
-              placeholder="Pick one"
+              placeholder={t("Pick one")}
               className={big}
               options={(rmeta?.relations ?? []).filter((r) => r !== rmeta?.head).map((r) => ({ value: r, label: shortRelation(r) ?? r }))}
             />
@@ -1201,17 +1262,19 @@ export function ApplicantMoveIn({ a: opened, meta, onClose, onDone }: { a: Appli
           <PacketPicker packet="lease" meta={meta} file={file} onChange={(f) => { setFile(f); setFileError(null); }} error={fileError} disabled={busy} />
         ) : (
           <p className="flex items-center gap-2 text-label text-ink">
-            <CheckCircle2 className="h-4 w-4 shrink-0 text-status-greenText" aria-hidden /> Their lease packet is in.
+            <CheckCircle2 className="h-4 w-4 shrink-0 text-status-greenText" aria-hidden /> {t("Their lease packet is in.")}
           </p>
         )}
         {a.household.length > 0 && !a.tenantId && (
           <p className="text-label text-muted">
-            Their household moves in with them: {a.household.map((m) => `${m.displayName} (${shortRelation(m.relation)?.toLowerCase()})`).join(", ")}.
+            {t("Their household moves in with them: {list}.", { list: a.household.map((m) => `${m.displayName} (${shortRelation(m.relation)?.toLowerCase()})`).join(", ") })}
           </p>
         )}
         <p className="text-micro text-muted">
-          {a.tenantId ? "They're on the roster already; this puts them in the unit." : `They go on ${a.siteName}'s roster, with everything on their application in their client information and both packets on their record.`} Moving
-          in starts their checklist: Initial Assessment and Face Sheet in 3 days, HMIS Project Start, Psychosocial and Benefits in 30, then Benefits again every 90 days.
+          {a.tenantId
+            ? t("They're on the roster already; this puts them in the unit.")
+            : t("They go on {site}'s roster, with everything on their application in their client information and both packets on their record.", { site: a.siteName })}{" "}
+          {t("Moving in starts their checklist: Initial Assessment and Face Sheet in 3 days, HMIS Project Start, Psychosocial and Benefits in 30, then Benefits again every 90 days.")}
         </p>
         <ErrorLine error={error} />
       </div>
@@ -1243,7 +1306,7 @@ function Household({ a, edit }: { a: Applicant; edit: boolean }) {
     if (!rows) return;
     const list = rows.filter((r) => r.firstName.trim() || r.lastName.trim() || r.dateOfBirth || r.relation);
     const missing = list.findIndex((r) => !r.firstName.trim() || !r.relation);
-    if (missing >= 0) return setError(`Household member ${missing + 1}: enter a first name and how they're related to ${a.displayName}.`);
+    if (missing >= 0) return setError(t("Household member {n}: enter a first name and how they're related to {name}.", { n: missing + 1, name: a.displayName }));
     setBusy(true);
     setError(null);
     try {
@@ -1252,10 +1315,10 @@ function Household({ a, edit }: { a: Applicant; edit: boolean }) {
         members: list.map((r) => ({ firstName: r.firstName.trim(), lastName: r.lastName.trim(), dateOfBirth: r.dateOfBirth || null, relation: r.relation })),
       });
       await refresh();
-      toast(list.length ? `Household saved: ${list.length + 1} people.` : `${a.displayName} is applying on their own.`);
+      toast(list.length ? t("Household saved: {n} people.", { n: list.length + 1 }) : t("{name} is applying on their own.", { name: a.displayName }));
       setRows(null);
     } catch (e) {
-      setError(errorMessage(e, "Could not save the household."));
+      setError(errorMessage(e, t("Could not save the household.")));
     } finally {
       setBusy(false);
     }
@@ -1265,39 +1328,39 @@ function Household({ a, edit }: { a: Applicant; edit: boolean }) {
     <section className="grid grid-cols-[minmax(0,1fr)] gap-2 rounded-card border border-hairline p-3">
       <div className="flex items-center justify-between gap-2">
         <p className="text-label font-semibold text-ink">
-          Household
-          <span className="font-normal text-muted"> · {a.household.length ? `${a.household.length + 1} people` : "applying on their own"}</span>
+          {t("Household")}
+          <span className="font-normal text-muted"> · {a.household.length ? t("{n} people", { n: a.household.length + 1 }) : t("applying on their own")}</span>
         </p>
         {edit && !rows && (
           <Button size="sm" variant="secondary" onClick={() => setRows(a.household.length ? a.household.map(toDraft) : [{ firstName: "", lastName: "", dateOfBirth: "", relation: "" }])}>
-            {a.household.length ? "Change" : "Add people"}
+            {a.household.length ? t("Change") : t("Add people")}
           </Button>
         )}
       </div>
       {rows ? (
         <>
-          <p className="text-micro text-muted">{a.displayName} is head of household. Everyone here goes on the roster with them when they move in.</p>
+          <p className="text-micro text-muted">{t("{name} is head of household. Everyone here goes on the roster with them when they move in.", { name: a.displayName })}</p>
           {rows.map((r, i) => (
             <div key={i} className="grid grid-cols-2 gap-2 rounded-input bg-subtle p-2">
               <div className="col-span-2 flex items-center justify-between">
-                <span className="text-micro font-semibold text-muted">Household member {i + 1}</span>
-                <Button variant="ghost" size="sm" onClick={() => setRows((rs) => rs!.filter((_, j) => j !== i))} aria-label={`Remove household member ${i + 1}`} className="h-7 px-2">
+                <span className="text-micro font-semibold text-muted">{t("Household member {n}", { n: i + 1 })}</span>
+                <Button variant="ghost" size="sm" onClick={() => setRows((rs) => rs!.filter((_, j) => j !== i))} aria-label={t("Remove household member {n}", { n: i + 1 })} className="h-7 px-2">
                   <Trash2 className="h-3.5 w-3.5" />
                 </Button>
               </div>
-              <Input value={r.firstName} onChange={(e) => set(i, "firstName", e.target.value)} placeholder="First name" aria-label={`Household member ${i + 1} first name`} maxLength={80} className={big} />
-              <Input value={r.lastName} onChange={(e) => set(i, "lastName", e.target.value)} placeholder="Last name" aria-label={`Household member ${i + 1} last name`} maxLength={80} className={big} />
-              <Input type="date" value={r.dateOfBirth} max={todayLocal()} onChange={(e) => set(i, "dateOfBirth", e.target.value)} aria-label={`Household member ${i + 1} date of birth`} className={big} />
-              <Select value={r.relation} onChange={(e) => set(i, "relation", e.target.value)} placeholder="Relation" options={relations} aria-label={`Household member ${i + 1} relation`} className={big} />
+              <Input value={r.firstName} onChange={(e) => set(i, "firstName", e.target.value)} placeholder={t("First name")} aria-label={t("Household member {n} first name", { n: i + 1 })} maxLength={80} className={big} />
+              <Input value={r.lastName} onChange={(e) => set(i, "lastName", e.target.value)} placeholder={t("Last name")} aria-label={t("Household member {n} last name", { n: i + 1 })} maxLength={80} className={big} />
+              <Input type="date" value={r.dateOfBirth} max={todayLocal()} onChange={(e) => set(i, "dateOfBirth", e.target.value)} aria-label={t("Household member {n} date of birth", { n: i + 1 })} className={big} />
+              <Select value={r.relation} onChange={(e) => set(i, "relation", e.target.value)} placeholder={t("Relation")} options={relations} aria-label={t("Household member {n} relation", { n: i + 1 })} className={big} />
             </div>
           ))}
           <div className="flex flex-wrap items-center gap-2">
             <Button size="sm" variant="secondary" onClick={() => setRows((rs) => [...rs!, { firstName: "", lastName: "", dateOfBirth: "", relation: "" }])} disabled={rows.length >= 12}>
-              <Plus className="h-3.5 w-3.5" /> Add someone
+              <Plus className="h-3.5 w-3.5" /> {t("Add someone")}
             </Button>
             <span className="flex-1" />
-            <Button size="sm" variant="secondary" onClick={() => { setRows(null); setError(null); }} disabled={busy}>Cancel</Button>
-            <Button size="sm" onClick={() => void save()} disabled={busy}>{busy ? "Saving…" : "Save household"}</Button>
+            <Button size="sm" variant="secondary" onClick={() => { setRows(null); setError(null); }} disabled={busy}>{t("Cancel")}</Button>
+            <Button size="sm" onClick={() => void save()} disabled={busy}>{busy ? t("Saving…") : t("Save household")}</Button>
           </div>
         </>
       ) : (
@@ -1356,7 +1419,7 @@ function Documents({ a, meta, manage }: { a: Applicant; meta?: ApplicantsMeta; m
       await refresh();
       toast(done);
     } catch (e) {
-      setError(errorMessage(e, "Could not save."));
+      setError(errorMessage(e, t("Could not save.")));
     } finally {
       setBusy(null);
     }
@@ -1373,9 +1436,9 @@ function Documents({ a, meta, manage }: { a: Applicant; meta?: ApplicantsMeta; m
           size="sm"
           className="ml-auto h-7 px-2"
           disabled={Boolean(busy)}
-          aria-label={`Remove ${f.name}`}
+          aria-label={t("Remove {file}", { file: f.name })}
           onClick={() => {
-            if (window.confirm(`Remove ${f.name} from the application?`)) void run(f.id, () => applicantsApi.removeDocument(a.id, f.id), "File removed.");
+            if (window.confirm(t("Remove {file} from the application?", { file: f.name }))) void run(f.id, () => applicantsApi.removeDocument(a.id, f.id), t("File removed."));
           }}
         >
           <Trash2 className="h-3.5 w-3.5" />
@@ -1387,12 +1450,18 @@ function Documents({ a, meta, manage }: { a: Applicant; meta?: ApplicantsMeta; m
   return (
     <section className="grid grid-cols-[minmax(0,1fr)] gap-2 rounded-card border border-hairline p-3">
       <p className="text-label font-semibold text-ink">
-        Documents
-        {d.missing.length > 0 && <span className="font-normal text-status-amberText"> · missing {d.missing.map((k) => PACKET_WORDS[k]).join(" and ")}</span>}
+        {t("Documents")}
+        {d.missing.length > 0 && <span className="font-normal text-status-amberText"> · {t("missing {packets}", { packets: packetList(d.missing) })}</span>}
       </p>
       {accepted && a.resident && (
         <p className="text-micro text-muted">
-          What&apos;s in is on <Link to={`/tenants/${a.resident.id}`} className="text-accent hover:underline">their record</Link>.
+          {tx("What's in is on {record}.", {
+            record: (
+              <Link key="record" to={`/tenants/${a.resident.id}`} className="text-accent hover:underline">
+                {t("their record")}
+              </Link>
+            ),
+          })}
         </p>
       )}
       <ul className="grid grid-cols-[minmax(0,1fr)] gap-1.5">
@@ -1404,18 +1473,22 @@ function Documents({ a, meta, manage }: { a: Applicant; meta?: ApplicantsMeta; m
             <li key={i.key} className="grid grid-cols-[minmax(0,1fr)] gap-1 rounded-input bg-subtle px-2.5 py-2">
               <div className="flex flex-wrap items-center gap-2">
                 {got ? (
-                  <CheckCircle2 className="h-4 w-4 shrink-0 text-status-greenText" aria-label="Received" />
+                  <CheckCircle2 className="h-4 w-4 shrink-0 text-status-greenText" aria-label={t("Received")} />
                 ) : (
-                  <Circle className={cn("h-4 w-4 shrink-0", wanted ? "text-status-amberText" : "text-muted")} aria-label={wanted ? "Missing" : "Not in yet"} />
+                  <Circle className={cn("h-4 w-4 shrink-0", wanted ? "text-status-amberText" : "text-muted")} aria-label={wanted ? t("Missing") : t("Not in yet")} />
                 )}
                 <span className="min-w-0 flex-1 basis-[12rem]">
                   <span className="block text-label font-semibold text-ink">{i.label}</span>
                   <span className="block text-micro text-muted">
                     {got
-                      ? seeFiles || accepted ? "Received" : "Received. Only people with client information open it."
+                      ? seeFiles || accepted
+                        ? t("Received")
+                        : t("Received. Only people with client information open it.")
                       : i.key === "lease" && !wanted
-                        ? "Needed to move in."
-                        : about?.contains.length ? `One file with: ${about.contains.join(", ")}.` : about?.hint}
+                        ? t("Needed to move in.")
+                        : about?.contains.length
+                          ? t("One file with: {list}.", { list: about.contains.join(", ") })
+                          : about?.hint}
                   </span>
                 </span>
                 {canUpload(i.key) && (
@@ -1427,10 +1500,10 @@ function Documents({ a, meta, manage }: { a: Applicant; meta?: ApplicantsMeta; m
                       forPacket.current = i.key;
                       fileRef.current?.click();
                     }}
-                    aria-label={`${got ? "Replace" : "Upload"} the ${i.label.toLowerCase()}`}
+                    aria-label={got ? t("Replace the {packet}", { packet: i.label.toLowerCase() }) : t("Upload the {packet}", { packet: i.label.toLowerCase() })}
                     className="min-h-[40px] md:min-h-8"
                   >
-                    <Upload className="h-3.5 w-3.5" /> {busy === i.key ? "Uploading…" : got ? "Replace" : "Upload"}
+                    <Upload className="h-3.5 w-3.5" /> {busy === i.key ? t("Uploading…") : got ? t("Replace") : t("Upload")}
                   </Button>
                 )}
               </div>
@@ -1441,7 +1514,7 @@ function Documents({ a, meta, manage }: { a: Applicant; meta?: ApplicantsMeta; m
       </ul>
       {seeFiles && d.earlier.length > 0 && (
         <div className="grid grid-cols-[minmax(0,1fr)] gap-1">
-          <p className="text-micro font-semibold text-muted">Uploaded one by one, before packets</p>
+          <p className="text-micro font-semibold text-muted">{t("Uploaded one by one, before packets")}</p>
           <ul className="grid grid-cols-[minmax(0,1fr)] gap-1">{d.earlier.map((f) => line(f, canRemove()))}</ul>
         </div>
       )}
@@ -1450,7 +1523,7 @@ function Documents({ a, meta, manage }: { a: Applicant; meta?: ApplicantsMeta; m
         type="file"
         accept={meta?.documentAccept}
         className="hidden"
-        aria-label="Packet file"
+        aria-label={t("Packet file")}
         onChange={(e) => {
           const file = e.target.files?.[0];
           const key = forPacket.current;
@@ -1458,7 +1531,7 @@ function Documents({ a, meta, manage }: { a: Applicant; meta?: ApplicantsMeta; m
           if (!file) return;
           const wrong = packetProblem(file);
           if (wrong) return setError(wrong);
-          void run(key, () => uploadApplicantDocument(a.id, key, file), `${key === "intake" ? "Intake" : "Lease"} packet in.`);
+          void run(key, () => uploadApplicantDocument(a.id, key, file), key === "intake" ? t("Intake packet in.") : t("Lease packet in."));
         }}
       />
       <ErrorLine error={error} />

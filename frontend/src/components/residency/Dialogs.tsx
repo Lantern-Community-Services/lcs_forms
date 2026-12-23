@@ -9,12 +9,13 @@ import { Checkbox } from "@/components/ui/checkbox";
 import { useToast } from "@/components/ui/toast";
 import { useSites, useTenants } from "@/lib/queries";
 import {
-  residencyApi, shortRelation, todayLocal, useResidencyMeta, useResidencyRefresh, useUnits,
+  optionLabel, residencyApi, shortRelation, todayLocal, useResidencyMeta, useResidencyRefresh, useUnits,
   type Occupant, type UnitRow,
 } from "@/lib/residency";
 import { useVacancyMatches } from "@/lib/applicants";
 import { cn, errorMessage } from "@/lib/utils";
 import type { Site, Tenant } from "@/lib/types";
+import { t } from "@/lib/i18n";
 
 /**
  * Moving people in, between units and out; away and back; household relations
@@ -25,7 +26,8 @@ import type { Site, Tenant } from "@/lib/types";
 const big = "min-h-[44px]";
 const footBtn = "min-h-[48px] flex-1 md:h-9 md:min-h-0 md:flex-none";
 
-function Chips({ options, value, onChange, label }: { options: string[]; value: string; onChange: (v: string) => void; label: string }) {
+/** `labelOf`: how an option shows (the option itself is the value). */
+function Chips({ options, value, onChange, label, labelOf = optionLabel }: { options: string[]; value: string; onChange: (v: string) => void; label: string; labelOf?: (v: string) => string }) {
   return (
     <div className="flex flex-wrap gap-2" role="radiogroup" aria-label={label}>
       {options.map((o) => (
@@ -40,7 +42,7 @@ function Chips({ options, value, onChange, label }: { options: string[]; value: 
             value === o ? "border-navy bg-navsel text-accent dark:text-white" : "border-hairline text-ink hover:bg-rowhover"
           )}
         >
-          {o}
+          {labelOf(o)}
         </button>
       ))}
     </div>
@@ -52,9 +54,9 @@ const ErrorLine = ({ error }: { error: string | null }) =>
 
 /** A unit as a choice: vacant, or (household sites) joining whoever lives there. */
 function unitChoice(u: UnitRow, households: boolean) {
-  if (u.vacant) return { value: u.id, label: `${u.label} — vacant${u.unitType ? ` · ${u.unitType}` : ""}` };
+  if (u.vacant) return { value: u.id, label: `${t("{unit} — vacant", { unit: u.label })}${u.unitType ? ` · ${u.unitType}` : ""}` };
   const head = u.occupants.find((o) => o.head) ?? u.occupants[0];
-  return { value: u.id, label: households ? `${u.label} — join ${head?.displayName}'s household` : `${u.label} — ${head?.displayName}` };
+  return { value: u.id, label: households ? t("{unit} — join {name}'s household", { unit: u.label, name: head?.displayName }) : `${u.label} — ${head?.displayName}` };
 }
 
 // ── Move in ──────────────────────────────────────────────────────────────
@@ -110,13 +112,13 @@ export function MoveInDialog({
   const fits = new Set(fit?.ready.map((r) => r.tenantId) ?? []);
   // People on the roster who don't live in a unit: waiting to move in, or here from before units.
   const waiting = (roster?.items ?? [])
-    .filter((t) => !t.unitId)
+    .filter((tenant) => !tenant.unitId)
     .sort((a, b) => Number(fits.has(b.id)) - Number(fits.has(a.id)) || a.displayName.localeCompare(b.displayName));
   // A head of household's members (accepted with them, not in a unit) come with them, relations filled in.
   const headId = households ? people[0]?.tenantId : "";
   useEffect(() => {
     if (!headId || headId === addedFor || !roster) return;
-    const members = roster.items.filter((t) => t.householdHeadId === headId && !t.unitId);
+    const members = roster.items.filter((tenant) => tenant.householdHeadId === headId && !tenant.unitId);
     setAddedFor(headId);
     if (!members.length) return;
     setPeople((ps) => [ps[0], ...members.map((m) => ({ tenantId: m.id, relation: m.householdRelation ?? "" })), ...ps.slice(1).filter((p) => p.tenantId && !members.some((m) => m.id === p.tenantId))]);
@@ -131,10 +133,10 @@ export function MoveInDialog({
   }, [chosenUnit]); // eslint-disable-line react-hooks/exhaustive-deps
 
   async function save() {
-    if (!unitId) return setError("Pick a unit.");
+    if (!unitId) return setError(t("Pick a unit."));
     const list = people.filter((p) => p.tenantId);
-    if (!list.length) return setError("Pick who is moving in.");
-    if (list.some((p, i) => needsRelation(i) && !p.relation)) return setError("Say how each household member is related to the head of household.");
+    if (!list.length) return setError(t("Pick who is moving in."));
+    if (list.some((p, i) => needsRelation(i) && !p.relation)) return setError(t("Say how each household member is related to the head of household."));
     setBusy(true);
     setError(null);
     try {
@@ -144,10 +146,19 @@ export function MoveInDialog({
         program: program || null,
       });
       await refresh();
-      toast(`Moved ${list.length === 1 ? "them" : `${list.length} people`} into ${chosenUnit?.label ?? "the unit"}.`);
+      const into = chosenUnit?.label;
+      toast(
+        list.length === 1
+          ? into
+            ? t("Moved them into {unit}.", { unit: into })
+            : t("Moved them into the unit.")
+          : into
+            ? t("Moved {n} people into {unit}.", { n: list.length, unit: into })
+            : t("Moved {n} people into the unit.", { n: list.length })
+      );
       onOpenChange(false);
     } catch (e) {
-      setError(errorMessage(e, "Could not move them in."));
+      setError(errorMessage(e, t("Could not move them in.")));
     } finally {
       setBusy(false);
     }
@@ -158,30 +169,32 @@ export function MoveInDialog({
     <ResponsiveDialog
       open={open}
       onOpenChange={onOpenChange}
-      title={`Move in${tenant ? `: ${tenant.displayName}` : ""}`}
+      title={tenant ? t("Move in: {name}", { name: tenant.displayName }) : t("Move in")}
       footer={
         <>
-          <Button variant="secondary" onClick={() => onOpenChange(false)} className={footBtn}>Cancel</Button>
-          <Button onClick={() => void save()} disabled={busy} className={footBtn}>{busy ? "Moving in…" : "Move in"}</Button>
+          <Button variant="secondary" onClick={() => onOpenChange(false)} className={footBtn}>{t("Cancel")}</Button>
+          <Button onClick={() => void save()} disabled={busy} className={footBtn}>{busy ? t("Moving in…") : t("Move in")}</Button>
         </>
       }
     >
       <div className="grid gap-3">
         <div className="grid grid-cols-2 gap-3">
-          <Field label="Unit *" className="col-span-2 sm:col-span-1">
-            <Select value={unitId} onChange={(e) => setUnitId(e.target.value)} placeholder="Pick a unit" className={big} disabled={Boolean(unit)}
+          <Field label={t("Unit *")} className="col-span-2 sm:col-span-1">
+            <Select value={unitId} onChange={(e) => setUnitId(e.target.value)} placeholder={t("Pick a unit")} className={big} disabled={Boolean(unit)}
               options={(unit && !units.some((u) => u.id === unit.id) ? [unit, ...units] : units).map((u) => unitChoice(u, households))} />
           </Field>
-          <Field label="Move-in date *" className="col-span-2 sm:col-span-1">
+          <Field label={t("Move-in date *")} className="col-span-2 sm:col-span-1">
             <Input type="date" value={date} max={todayLocal()} onChange={(e) => setDate(e.target.value)} className={big} />
           </Field>
         </div>
-        {joining && head && <p className="text-label text-muted">Joining {head.displayName}'s household. Say how each person is related to them.</p>}
+        {joining && head && <p className="text-label text-muted">{t("Joining {name}'s household. Say how each person is related to them.", { name: head.displayName })}</p>}
         {fit && (suggest.length > 0 || fit.applicants.length > 0) && (
           <div className="rounded-input bg-navsel/50 px-3 py-2">
             {suggest.length > 0 && (
               <>
-                <p className="text-micro font-semibold text-ink">Waiting for a {fit.unitType?.toLowerCase() ?? "unit like this"}:</p>
+                <p className="text-micro font-semibold text-ink">
+                  {fit.unitType ? t("Waiting for a {type}:", { type: fit.unitType.toLowerCase() }) : t("Waiting for a unit like this:")}
+                </p>
                 <div className="mt-1.5 flex flex-wrap gap-1.5">
                   {suggest.map((r) => (
                     <Button
@@ -203,8 +216,14 @@ export function MoveInDialog({
             )}
             {fit.applicants.length > 0 && (
               <p className={cn("text-micro text-muted", suggest.length > 0 && "mt-1.5")}>
-                Referred for this unit: {fit.applicants.slice(0, 3).map((a) => `${a.name} (${a.stageLabel.toLowerCase()})`).join(", ")}
-                {fit.applicants.length > 3 ? ` and ${fit.applicants.length - 3} more` : ""}. Applicants move in from their application.
+                {fit.applicants.length > 3
+                  ? t("Referred for this unit: {list} and {n} more. Applicants move in from their application.", {
+                      list: fit.applicants.slice(0, 3).map((a) => `${a.name} (${a.stageLabel.toLowerCase()})`).join(", "),
+                      n: fit.applicants.length - 3,
+                    })
+                  : t("Referred for this unit: {list}. Applicants move in from their application.", {
+                      list: fit.applicants.map((a) => `${a.name} (${a.stageLabel.toLowerCase()})`).join(", "),
+                    })}
               </p>
             )}
           </div>
@@ -215,45 +234,52 @@ export function MoveInDialog({
               <Select
                 value={p.tenantId}
                 onChange={(e) => setPeople((ps) => ps.map((x, j) => (j === i ? { ...x, tenantId: e.target.value } : x)))}
-                placeholder={i === 0 && !joining && households ? "Head of household" : "Who is moving in"}
+                placeholder={i === 0 && !joining && households ? t("Head of household") : t("Who is moving in")}
                 className={big}
                 disabled={i === 0 && Boolean(tenant)}
-                aria-label="Person"
+                aria-label={t("Person")}
                 options={[
                   ...(tenant && i === 0 && !waiting.some((w) => w.id === tenant.id) ? [{ value: tenant.id, label: tenant.displayName }] : []),
-                  ...waiting.filter((w) => w.id === p.tenantId || !people.some((x) => x.tenantId === w.id)).map((w) => ({ value: w.id, label: `${w.displayName}${fits.has(w.id) ? " · fits this unit" : w.movedIn === false ? " · not moved in" : ""}` })),
+                  ...waiting.filter((w) => w.id === p.tenantId || !people.some((x) => x.tenantId === w.id)).map((w) => ({
+                    value: w.id,
+                    label: `${w.displayName}${fits.has(w.id) ? ` · ${t("fits this unit")}` : w.movedIn === false ? ` · ${t("not moved in")}` : ""}`,
+                  })),
                 ]}
               />
               {needsRelation(i) ? (
                 <Select
                   value={p.relation}
                   onChange={(e) => setPeople((ps) => ps.map((x, j) => (j === i ? { ...x, relation: e.target.value } : x)))}
-                  placeholder="Relation to head of household"
+                  placeholder={t("Relation to head of household")}
                   className={big}
-                  aria-label="Relation to head of household"
+                  aria-label={t("Relation to head of household")}
                   options={(meta?.relations ?? []).filter((r) => r !== meta?.head).map((r) => ({ value: r, label: shortRelation(r) ?? r }))}
                 />
               ) : (
-                <span className="hidden self-center text-micro text-muted sm:block">{households ? "Head of household" : ""}</span>
+                <span className="hidden self-center text-micro text-muted sm:block">{households ? t("Head of household") : ""}</span>
               )}
               {i > 0 ? (
-                <Button variant="ghost" size="icon" onClick={() => setPeople((ps) => ps.filter((_, j) => j !== i))} aria-label="Leave them out"><Trash2 className="h-4 w-4" /></Button>
+                <Button variant="ghost" size="icon" onClick={() => setPeople((ps) => ps.filter((_, j) => j !== i))} aria-label={t("Leave them out")}><Trash2 className="h-4 w-4" /></Button>
               ) : <span />}
             </div>
           ))}
           {households && (
             <Button variant="secondary" size="sm" className="justify-self-start" onClick={() => setPeople((ps) => [...ps, { tenantId: "", relation: "" }])}>
-              <Plus className="h-3.5 w-3.5" /> Add a household member
+              <Plus className="h-3.5 w-3.5" /> {t("Add a household member")}
             </Button>
           )}
-          {!waiting.length && !tenant && <p className="text-micro text-muted">Nobody on {site.name}'s roster is waiting to move in. New people come as applicants: add one for this unit.</p>}
+          {!waiting.length && !tenant && (
+            <p className="text-micro text-muted">{t("Nobody on {site}'s roster is waiting to move in. New people come as applicants: add one for this unit.", { site: site.name })}</p>
+          )}
         </div>
         {programs.length > 0 && (
-          <Field label="Program">
+          <Field label={t("Program")}>
             <Select value={program} onChange={(e) => setProgram(e.target.value)} placeholder="—" className={big} options={programs.map((p) => ({ value: p.value, label: p.value }))} />
           </Field>
         )}
-        <p className="text-micro text-muted">Moving in starts their checklist: Initial Assessment and Face Sheet in 3 days, HMIS Project Start, Psychosocial and Benefits in 30, then Benefits again every 90 days.</p>
+        <p className="text-micro text-muted">
+          {t("Moving in starts their checklist: Initial Assessment and Face Sheet in 3 days, HMIS Project Start, Psychosocial and Benefits in 30, then Benefits again every 90 days.")}
+        </p>
         <ErrorLine error={error} />
       </div>
     </ResponsiveDialog>
@@ -303,8 +329,8 @@ export function TransferDialog({
   const joining = Boolean(target && !target.vacant);
 
   async function save() {
-    if (!unitId) return setError("Pick the unit they're moving to.");
-    if (joining && !relation) return setError("Say how they're related to the head of that household.");
+    if (!unitId) return setError(t("Pick the unit they're moving to."));
+    if (joining && !relation) return setError(t("Say how they're related to the head of that household."));
     setBusy(true);
     setError(null);
     try {
@@ -316,10 +342,10 @@ export function TransferDialog({
         relations: joining ? { [tenant.id]: relation } : undefined,
       });
       await refresh();
-      toast(`Moved to ${target?.label}${site && site.id !== tenant.siteId ? ` at ${site.name}` : ""}.`);
+      toast(site && site.id !== tenant.siteId ? t("Moved to {unit} at {site}.", { unit: target?.label, site: site.name }) : t("Moved to {unit}.", { unit: target?.label }));
       onOpenChange(false);
     } catch (e) {
-      setError(errorMessage(e, "Could not move them."));
+      setError(errorMessage(e, t("Could not move them.")));
     } finally {
       setBusy(false);
     }
@@ -329,32 +355,42 @@ export function TransferDialog({
     <ResponsiveDialog
       open={open}
       onOpenChange={onOpenChange}
-      title={`Move ${tenant.displayName} to another unit`}
+      title={t("Move {name} to another unit", { name: tenant.displayName })}
       footer={
         <>
-          <Button variant="secondary" onClick={() => onOpenChange(false)} className={footBtn}>Cancel</Button>
-          <Button onClick={() => void save()} disabled={busy} className={footBtn}>{busy ? "Moving…" : "Move"}</Button>
+          <Button variant="secondary" onClick={() => onOpenChange(false)} className={footBtn}>{t("Cancel")}</Button>
+          <Button onClick={() => void save()} disabled={busy} className={footBtn}>{busy ? t("Moving…") : t("Move")}</Button>
         </>
       }
     >
       <div className="grid gap-3">
-        <p className="text-label text-muted">Now in {tenant.unit ? `unit ${tenant.unit} at ` : ""}{tenant.site?.name}. They stay on the roster; their stay here ends and a new one starts.</p>
+        <p className="text-label text-muted">
+          {tenant.unit
+            ? t("Now in unit {unit} at {site}. They stay on the roster; their stay here ends and a new one starts.", { unit: tenant.unit, site: tenant.site?.name })
+            : t("Now in {site}. They stay on the roster; their stay here ends and a new one starts.", { site: tenant.site?.name })}
+        </p>
         <div className="grid grid-cols-2 gap-3">
-          <Field label="Site" className="col-span-2 sm:col-span-1">
+          <Field label={t("Site")} className="col-span-2 sm:col-span-1">
             <Select value={siteCode} onChange={(e) => { setSiteCode(e.target.value); setUnitId(""); }} className={big} options={unitSites.map((s) => ({ value: s.code, label: s.name }))} />
           </Field>
-          <Field label="Unit *" className="col-span-2 sm:col-span-1">
-            <Select value={unitId} onChange={(e) => setUnitId(e.target.value)} placeholder="Pick a unit" className={big} options={units.map((u) => unitChoice(u, Boolean(site?.households)))} />
+          <Field label={t("Unit *")} className="col-span-2 sm:col-span-1">
+            <Select value={unitId} onChange={(e) => setUnitId(e.target.value)} placeholder={t("Pick a unit")} className={big} options={units.map((u) => unitChoice(u, Boolean(site?.households)))} />
           </Field>
-          <Field label="Date *" className="col-span-2 sm:col-span-1">
+          <Field label={t("Date *")} className="col-span-2 sm:col-span-1">
             <Input type="date" value={date} max={todayLocal()} onChange={(e) => setDate(e.target.value)} className={big} />
           </Field>
-          <Field label="Reason" className="col-span-2 sm:col-span-1">
+          <Field label={t("Reason")} className="col-span-2 sm:col-span-1">
             <Input value={reason} onChange={(e) => setReason(e.target.value)} maxLength={120} className={big} />
           </Field>
         </div>
         {joining && (
-          <Field label={`Relation to ${target?.occupants.find((o) => o.head)?.displayName ?? "the head of household"} *`}>
+          <Field
+            label={
+              target?.occupants.find((o) => o.head)
+                ? t("Relation to {name} *", { name: target.occupants.find((o) => o.head)!.displayName })
+                : t("Relation to the head of household *")
+            }
+          >
             <Select value={relation} onChange={(e) => setRelation(e.target.value)} placeholder="—" className={big}
               options={(meta?.relations ?? []).filter((r) => r !== meta?.head).map((r) => ({ value: r, label: shortRelation(r) ?? r }))} />
           </Field>
@@ -362,7 +398,7 @@ export function TransferDialog({
         {isHead && (
           <label className="flex items-start gap-2 text-label">
             <Checkbox checked={withHousehold} onCheckedChange={(v) => setWithHousehold(Boolean(v))} className="mt-0.5" />
-            <span>Move the whole household ({household.filter((h) => h.id !== tenant.id).map((h) => h.displayName).join(", ")})</span>
+            <span>{t("Move the whole household ({names})", { names: household.filter((h) => h.id !== tenant.id).map((h) => h.displayName).join(", ") })}</span>
           </label>
         )}
         <ErrorLine error={error} />
@@ -415,8 +451,8 @@ export function MoveOutDialog({
   const needsNewHead = isHead && staying.length > 0;
 
   async function save() {
-    if (!reason) return setError("Pick why they're moving out.");
-    if (needsNewHead && !newHeadId) return setError("Choose who becomes head of household.");
+    if (!reason) return setError(t("Pick why they're moving out."));
+    if (needsNewHead && !newHeadId) return setError(t("Choose who becomes head of household."));
     setBusy(true);
     setError(null);
     try {
@@ -432,13 +468,12 @@ export function MoveOutDialog({
       });
       await refresh();
       const left = staying.length;
-      toast(
-        `Moved out${also.size ? ` with ${also.size} household ${also.size === 1 ? "member" : "members"}` : ""}. ` +
-          (left ? `${left} ${left === 1 ? "person stays" : "people stay"} in the unit.` : "The unit is free."),
-      );
+      const moved = !also.size ? t("Moved out.") : also.size === 1 ? t("Moved out with 1 household member.") : t("Moved out with {n} household members.", { n: also.size });
+      const stays = !left ? t("The unit is free.") : left === 1 ? t("1 person stays in the unit.") : t("{n} people stay in the unit.", { n: left });
+      toast(`${moved} ${stays}`);
       onOpenChange(false);
     } catch (e) {
-      setError(errorMessage(e, "Could not move them out."));
+      setError(errorMessage(e, t("Could not move them out.")));
     } finally {
       setBusy(false);
     }
@@ -448,46 +483,47 @@ export function MoveOutDialog({
     <ResponsiveDialog
       open={open}
       onOpenChange={onOpenChange}
-      title={`Move out: ${tenant.displayName}`}
+      title={t("Move out: {name}", { name: tenant.displayName })}
       footer={
         <>
-          <Button variant="secondary" onClick={() => onOpenChange(false)} className={footBtn}>Cancel</Button>
-          <Button variant="danger" onClick={() => void save()} disabled={busy} className={footBtn}>{busy ? "Moving out…" : "Move out"}</Button>
+          <Button variant="secondary" onClick={() => onOpenChange(false)} className={footBtn}>{t("Cancel")}</Button>
+          <Button variant="danger" onClick={() => void save()} disabled={busy} className={footBtn}>{busy ? t("Moving out…") : t("Move out")}</Button>
         </>
       }
     >
       <div className="grid gap-3">
         <p className="text-label text-muted">
-          {tenant.unit ? `Unit ${tenant.unit} · ` : ""}{tenant.site?.name}. Their stay ends, they come off the roster, the unit shows as vacant, and the HMIS exit assessment is added to the checklist.
+          {tenant.unit ? `${t("Unit {unit}", { unit: tenant.unit })} · ` : ""}
+          {tenant.site?.name}. {t("Their stay ends, they come off the roster, the unit shows as vacant, and the HMIS exit assessment is added to the checklist.")}
         </p>
-        <Field label="Move-out date *">
+        <Field label={t("Move-out date *")}>
           <Input type="date" value={date} max={todayLocal()} onChange={(e) => setDate(e.target.value)} className={cn(big, "sm:w-56")} />
         </Field>
         <div>
-          <p className="mb-2 text-caption font-semibold text-muted">Reason *</p>
-          <Chips options={meta?.moveOutReasons ?? []} value={reason} onChange={setReason} label="Reason" />
+          <p className="mb-2 text-caption font-semibold text-muted">{t("Reason *")}</p>
+          <Chips options={meta?.moveOutReasons ?? []} value={reason} onChange={setReason} label={t("Reason")} />
           {onTransfer && (
             <button type="button" onClick={() => { onOpenChange(false); onTransfer(); }} className="mt-2 text-micro font-semibold text-accent hover:underline">
-              Moving to another of our units? Transfer instead
+              {t("Moving to another of our units? Transfer instead")}
             </button>
           )}
         </div>
-        <Field label="Where they went (HUD exit destination)">
+        <Field label={t("Where they went (HUD exit destination)")}>
           <Select value={destination} onChange={(e) => setDestination(e.target.value)} placeholder="—" className={big} options={(meta?.exitDestinations ?? []).map((d) => ({ value: d, label: d }))} />
         </Field>
         <details className="rounded-input border border-hairline px-3 py-2">
-          <summary className="cursor-pointer text-label font-semibold text-ink">Forwarding address</summary>
+          <summary className="cursor-pointer text-label font-semibold text-ink">{t("Forwarding address")}</summary>
           <div className="mt-2 grid grid-cols-2 gap-2">
-            <Input placeholder="Street address" value={addr.line1} onChange={(e) => setAddr({ ...addr, line1: e.target.value })} className={cn(big, "col-span-2")} />
-            <Input placeholder="Apt, suite (optional)" value={addr.line2} onChange={(e) => setAddr({ ...addr, line2: e.target.value })} className={cn(big, "col-span-2")} />
-            <Input placeholder="City" value={addr.city} onChange={(e) => setAddr({ ...addr, city: e.target.value })} className={big} />
+            <Input placeholder={t("Street address")} value={addr.line1} onChange={(e) => setAddr({ ...addr, line1: e.target.value })} className={cn(big, "col-span-2")} />
+            <Input placeholder={t("Apt, suite (optional)")} value={addr.line2} onChange={(e) => setAddr({ ...addr, line2: e.target.value })} className={cn(big, "col-span-2")} />
+            <Input placeholder={t("City")} value={addr.city} onChange={(e) => setAddr({ ...addr, city: e.target.value })} className={big} />
             <Select value={addr.state} onChange={(e) => setAddr({ ...addr, state: e.target.value })} className={big} options={(meta?.states ?? ["New York"]).map((s) => ({ value: s, label: s }))} />
-            <Input placeholder="ZIP" inputMode="numeric" value={addr.zip} onChange={(e) => setAddr({ ...addr, zip: e.target.value })} className={big} />
+            <Input placeholder={t("ZIP")} inputMode="numeric" value={addr.zip} onChange={(e) => setAddr({ ...addr, zip: e.target.value })} className={big} />
           </div>
         </details>
         {others.length > 0 && (
           <div className="rounded-input border border-hairline px-3 py-2">
-            <p className="text-label font-semibold text-ink">Household members leaving too</p>
+            <p className="text-label font-semibold text-ink">{t("Household members leaving too")}</p>
             <div className="mt-1.5 grid gap-1.5">
               {others.map((o) => (
                 <label key={o.id} className="flex items-center gap-2 text-label">
@@ -500,13 +536,13 @@ export function MoveOutDialog({
               ))}
             </div>
             {needsNewHead && (
-              <Field label="Who becomes head of household? *" className="mt-2">
+              <Field label={t("Who becomes head of household? *")} className="mt-2">
                 <Select value={newHeadId} onChange={(e) => setNewHeadId(e.target.value)} placeholder="—" className={big} options={staying.map((s) => ({ value: s.id, label: s.displayName }))} />
               </Field>
             )}
           </div>
         )}
-        <Field label="Note">
+        <Field label={t("Note")}>
           <Textarea value={note} onChange={(e) => setNote(e.target.value)} maxLength={2000} />
         </Field>
         <ErrorLine error={error} />
@@ -532,17 +568,17 @@ export function AwayDialog({ open, onOpenChange, tenant }: { open: boolean; onOp
   }, [open]);
 
   async function save() {
-    if (!reason) return setError("Pick why they're away.");
-    if (reason === "Other" && !detail.trim()) return setError("Say where they are.");
+    if (!reason) return setError(t("Pick why they're away."));
+    if (reason === "Other" && !detail.trim()) return setError(t("Say where they are."));
     setBusy(true);
     setError(null);
     try {
       await residencyApi.away(tenant.id, { lastSeen, reason, detail: detail.trim() || null, expectedReturn: expected || null });
       await refresh();
-      toast(`${tenant.displayName} is marked away. They're out of review until they're back.`);
+      toast(t("{name} is marked away. They're out of review until they're back.", { name: tenant.displayName }));
       onOpenChange(false);
     } catch (e) {
-      setError(errorMessage(e, "Could not save."));
+      setError(errorMessage(e, t("Could not save.")));
     } finally {
       setBusy(false);
     }
@@ -551,26 +587,28 @@ export function AwayDialog({ open, onOpenChange, tenant }: { open: boolean; onOp
     <ResponsiveDialog
       open={open}
       onOpenChange={onOpenChange}
-      title={`${tenant.displayName} is away`}
+      title={t("{name} is away", { name: tenant.displayName })}
       footer={
         <>
-          <Button variant="secondary" onClick={() => onOpenChange(false)} className={footBtn}>Cancel</Button>
-          <Button onClick={() => void save()} disabled={busy} className={footBtn}>{busy ? "Saving…" : "Mark away"}</Button>
+          <Button variant="secondary" onClick={() => onOpenChange(false)} className={footBtn}>{t("Cancel")}</Button>
+          <Button onClick={() => void save()} disabled={busy} className={footBtn}>{busy ? t("Saving…") : t("Mark away")}</Button>
         </>
       }
     >
       <div className="grid gap-3">
-        <p className="text-label text-muted">Out of the building for a while — in hospital, with family, in detox. They keep their unit. If they won't be back, move them out instead.</p>
+        <p className="text-label text-muted">
+          {t("Out of the building for a while — in hospital, with family, in detox. They keep their unit. If they won't be back, move them out instead.")}
+        </p>
         <div className="grid grid-cols-2 gap-3">
-          <Field label="Last seen *"><Input type="date" value={lastSeen} max={todayLocal()} onChange={(e) => setLastSeen(e.target.value)} className={big} /></Field>
-          <Field label="Expected back"><Input type="date" value={expected} min={lastSeen} onChange={(e) => setExpected(e.target.value)} className={big} /></Field>
+          <Field label={t("Last seen *")}><Input type="date" value={lastSeen} max={todayLocal()} onChange={(e) => setLastSeen(e.target.value)} className={big} /></Field>
+          <Field label={t("Expected back")}><Input type="date" value={expected} min={lastSeen} onChange={(e) => setExpected(e.target.value)} className={big} /></Field>
         </div>
         <div>
-          <p className="mb-2 text-caption font-semibold text-muted">Why *</p>
-          <Chips options={meta?.awayReasons ?? []} value={reason} onChange={setReason} label="Why they're away" />
+          <p className="mb-2 text-caption font-semibold text-muted">{t("Why *")}</p>
+          <Chips options={meta?.awayReasons ?? []} value={reason} onChange={setReason} label={t("Why they're away")} />
         </div>
-        <Field label={reason === "Other" ? "Where are they? *" : "Details"}>
-          <Input value={detail} onChange={(e) => setDetail(e.target.value)} maxLength={1000} className={big} placeholder="e.g. which hospital" />
+        <Field label={reason === "Other" ? t("Where are they? *") : t("Details")}>
+          <Input value={detail} onChange={(e) => setDetail(e.target.value)} maxLength={1000} className={big} placeholder={t("e.g. which hospital")} />
         </Field>
         <ErrorLine error={error} />
       </div>
@@ -591,10 +629,10 @@ export function ReturnedDialog({ open, onOpenChange, tenant, since }: { open: bo
     try {
       await residencyApi.returned(tenant.id, date);
       await refresh();
-      toast(`Welcome back, ${tenant.displayName}.`);
+      toast(t("Welcome back, {name}.", { name: tenant.displayName }));
       onOpenChange(false);
     } catch (e) {
-      setError(errorMessage(e, "Could not save."));
+      setError(errorMessage(e, t("Could not save.")));
     } finally {
       setBusy(false);
     }
@@ -603,16 +641,16 @@ export function ReturnedDialog({ open, onOpenChange, tenant, since }: { open: bo
     <ResponsiveDialog
       open={open}
       onOpenChange={onOpenChange}
-      title={`${tenant.displayName} is back`}
+      title={t("{name} is back", { name: tenant.displayName })}
       footer={
         <>
-          <Button variant="secondary" onClick={() => onOpenChange(false)} className={footBtn}>Cancel</Button>
-          <Button onClick={() => void save()} disabled={busy} className={footBtn}>{busy ? "Saving…" : "They're back"}</Button>
+          <Button variant="secondary" onClick={() => onOpenChange(false)} className={footBtn}>{t("Cancel")}</Button>
+          <Button onClick={() => void save()} disabled={busy} className={footBtn}>{busy ? t("Saving…") : t("They're back")}</Button>
         </>
       }
     >
       <div className="grid gap-3">
-        <Field label="Back on"><Input type="date" value={date} min={since?.slice(0, 10)} max={todayLocal()} onChange={(e) => setDate(e.target.value)} className={cn(big, "sm:w-56")} /></Field>
+        <Field label={t("Back on")}><Input type="date" value={date} min={since?.slice(0, 10)} max={todayLocal()} onChange={(e) => setDate(e.target.value)} className={cn(big, "sm:w-56")} /></Field>
         <ErrorLine error={error} />
       </div>
     </ResponsiveDialog>
@@ -640,17 +678,22 @@ export function HouseholdDialog({ open, onOpenChange, member, head }: { open: bo
     setError(null);
     try {
       if (mode === "head") {
-        if (!former) throw new Error(`Say how ${head?.displayName ?? "the current head"} is related to ${member!.displayName}.`);
+        if (!former)
+          throw new Error(
+            head
+              ? t("Say how {head} is related to {name}.", { head: head.displayName, name: member!.displayName })
+              : t("Say how the current head is related to {name}.", { name: member!.displayName })
+          );
         await residencyApi.household(member!.id, { makeHead: true, formerHeadRelation: former });
       } else {
-        if (!relation) throw new Error("Pick a relation.");
+        if (!relation) throw new Error(t("Pick a relation."));
         await residencyApi.household(member!.id, { relation });
       }
       await refresh();
-      toast("Household updated.");
+      toast(t("Household updated."));
       onOpenChange(false);
     } catch (e) {
-      setError(errorMessage(e, "Could not save."));
+      setError(errorMessage(e, t("Could not save.")));
     } finally {
       setBusy(false);
     }
@@ -662,19 +705,31 @@ export function HouseholdDialog({ open, onOpenChange, member, head }: { open: bo
       title={member.displayName}
       footer={
         <>
-          <Button variant="secondary" onClick={() => onOpenChange(false)} className={footBtn}>Cancel</Button>
-          <Button onClick={() => void save()} disabled={busy} className={footBtn}>{busy ? "Saving…" : "Save"}</Button>
+          <Button variant="secondary" onClick={() => onOpenChange(false)} className={footBtn}>{t("Cancel")}</Button>
+          <Button onClick={() => void save()} disabled={busy} className={footBtn}>{busy ? t("Saving…") : t("Save")}</Button>
         </>
       }
     >
       <div className="grid gap-3">
-        <Chips options={["Relation to head", "Make head of household"]} value={mode === "head" ? "Make head of household" : "Relation to head"} onChange={(v) => setMode(v === "Make head of household" ? "head" : "relation")} label="What to change" />
+        <Chips
+          options={["relation", "head"]}
+          labelOf={(v) => (v === "head" ? t("Make head of household") : t("Relation to head"))}
+          value={mode}
+          onChange={(v) => setMode(v === "head" ? "head" : "relation")}
+          label={t("What to change")}
+        />
         {mode === "relation" ? (
-          <Field label={`Relation to ${head?.displayName ?? "the head of household"}`}>
+          <Field label={head ? t("Relation to {name}", { name: head.displayName }) : t("Relation to the head of household")}>
             <Select value={relation} onChange={(e) => setRelation(e.target.value)} placeholder="—" className={big} options={relations} />
           </Field>
         ) : (
-          <Field label={`${head?.displayName ?? "The current head"} becomes ${member.displayName}'s…`}>
+          <Field
+            label={
+              head
+                ? t("{head} becomes {name}'s…", { head: head.displayName, name: member.displayName })
+                : t("The current head becomes {name}'s…", { name: member.displayName })
+            }
+          >
             <Select value={former} onChange={(e) => setFormer(e.target.value)} placeholder="—" className={big} options={relations} />
           </Field>
         )}

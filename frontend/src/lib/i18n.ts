@@ -36,9 +36,16 @@ function fill(text: string, vars: Record<string, string | number | null | undefi
   return text.replace(/\{(\w+)\}/g, (whole, key: string) => (vars[key] === undefined || vars[key] === null ? whole : String(vars[key])));
 }
 
+/**
+ * Where one English word needs two translations ("Open" the button, "Open" the status), the key
+ * starts with what it is in square brackets: t("[status] Open"). English shows without the brackets.
+ */
+const CONTEXT = /^\[[^\]]+\]\s*/;
+const lookup = (text: string) => current.words[text] || (text.startsWith("[") ? text.replace(CONTEXT, "") : text);
+
 /** The words in the person's language (English when it has none for them), placeholders filled in. */
 export function t(text: string, vars?: Record<string, string | number | null | undefined>): string {
-  const words = current.words[text] || text;
+  const words = lookup(text);
   return vars ? fill(words, vars) : words;
 }
 
@@ -48,7 +55,7 @@ export function t(text: string, vars?: Record<string, string | number | null | u
  *   tx("Pinned to {where}.", { where: <b>{t("Home")}</b> })
  */
 export function tx(text: string, parts: Record<string, ReactNode>): ReactNode[] {
-  const words = current.words[text] || text;
+  const words = lookup(text);
   const out: ReactNode[] = [];
   let last = 0;
   let i = 0;

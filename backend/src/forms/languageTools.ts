@@ -45,7 +45,7 @@ export function registerLanguageTools(tool: ToolRegistrar, need: (scope: string)
 
   tool(
     "get_language",
-    "One language's words, English → this language (null: still shows in English). part \"forms\": the words forms show around their questions (Next, Submit, \"This is required.\", the name and address parts…), changed with save_language's ui. part \"site\": the site's own words (menus, pages, buttons, messages; over a thousand), changed with save_language's site. Without part, both. missing: true lists only the ones still in English. Placeholders in braces ({n}, {date}, {name}…) are filled in, so keep them.",
+    "One language's words, English → this language (null: still shows in English). part \"forms\": the words forms show around their questions (Next, Submit, \"This is required.\", the name and address parts…), changed with save_language's ui. part \"site\": the site's own words (menus, pages, buttons, messages; over a thousand), changed with save_language's site; a key that starts with [something] is the same English in another sense (\"[status] Open\" vs \"Open\" the button). Without part, both. missing: true lists only the ones still in English. Placeholders in braces ({n}, {date}, {name}…) are filled in, so keep them.",
     { code, part: z.enum(["forms", "site"]).optional(), missing: z.boolean().optional().describe("Only the words it doesn't have yet") },
     async ({ code, part, missing }) => {
       need("forms:build");

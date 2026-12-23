@@ -4,6 +4,7 @@ import { Dialog, DialogContent, DialogFooter, DialogHeader } from "@/components/
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
 import { prepareZXingModule, readBarcodes } from "zxing-wasm/reader";
+import { t } from "@/lib/i18n";
 
 /**
  * The barcode scanner, for a code form's device.scanBarcode() / scanBarcodes(). Like the
@@ -161,7 +162,7 @@ export function BarcodeScanner({ request, onDone }: { request: BarcodeRequest | 
   useEffect(() => {
     if (!open) return;
     if (!navigator.mediaDevices?.getUserMedia) {
-      setFailed("This browser can't show the camera here.");
+      setFailed(t("This browser can't show the camera here."));
       return;
     }
     let live = true;
@@ -169,7 +170,7 @@ export function BarcodeScanner({ request, onDone }: { request: BarcodeRequest | 
     navigator.mediaDevices
       .getUserMedia({ video: { facingMode: { ideal: "environment" }, width: { ideal: 1920 }, height: { ideal: 1080 } }, audio: false })
       .then((st) => {
-        if (!live) return st.getTracks().forEach((t) => t.stop());
+        if (!live) return st.getTracks().forEach((tr) => tr.stop());
         s = st;
         setStream(st);
         setFailed(null);
@@ -177,12 +178,12 @@ export function BarcodeScanner({ request, onDone }: { request: BarcodeRequest | 
         const caps = (track?.getCapabilities?.() ?? {}) as { torch?: boolean };
         setTorch({ can: Boolean(caps.torch), on: false });
       })
-      .catch((e: Error) => live && setFailed(e.name === "NotAllowedError" ? "Camera access is turned off for this site." : "No camera was found."));
+      .catch((e: Error) => live && setFailed(e.name === "NotAllowedError" ? t("Camera access is turned off for this site.") : t("No camera was found.")));
     // Start loading the reader alongside the camera.
-    getDecoder().catch(() => live && setReaderError("The barcode reader couldn't load. Type the number instead."));
+    getDecoder().catch(() => live && setReaderError(t("The barcode reader couldn't load. Type the number instead.")));
     return () => {
       live = false;
-      s?.getTracks().forEach((t) => t.stop());
+      s?.getTracks().forEach((tr) => tr.stop());
       setStream(null);
     };
   }, [open]);
@@ -260,8 +261,8 @@ export function BarcodeScanner({ request, onDone }: { request: BarcodeRequest | 
     let buffer = "";
     let lastKey = 0;
     const onKey = (e: KeyboardEvent) => {
-      const t = e.target as HTMLElement | null;
-      if (t && (t.tagName === "INPUT" || t.tagName === "TEXTAREA" || t.isContentEditable)) return;
+      const el = e.target as HTMLElement | null;
+      if (el && (el.tagName === "INPUT" || el.tagName === "TEXTAREA" || el.isContentEditable)) return;
       const now = Date.now();
       if (now - lastKey > 100) buffer = "";
       lastKey = now;
@@ -281,8 +282,8 @@ export function BarcodeScanner({ request, onDone }: { request: BarcodeRequest | 
 
   useEffect(() => {
     if (!flash) return;
-    const t = window.setTimeout(() => setFlash((f) => (f?.key === flash.key ? null : f)), 900);
-    return () => window.clearTimeout(t);
+    const timer = window.setTimeout(() => setFlash((f) => (f?.key === flash.key ? null : f)), 900);
+    return () => window.clearTimeout(timer);
   }, [flash]);
 
   async function toggleTorch() {
@@ -311,7 +312,7 @@ export function BarcodeScanner({ request, onDone }: { request: BarcodeRequest | 
 
   const total = scans.reduce((n, x) => n + x.count, 0);
   const flashName = flash ? known[flash.code] : undefined;
-  const status = failed ?? readerError ?? (stream ? (multiple ? "Scan each item. Keep going, then tap Done." : "Hold the barcode inside the box.") : "Starting the camera…");
+  const status = failed ?? readerError ?? (stream ? (multiple ? t("Scan each item. Keep going, then tap Done.") : t("Hold the barcode inside the box.")) : t("Starting the camera…"));
 
   return (
     <Dialog open={open} onOpenChange={(o) => !o && onDone(null)}>
@@ -319,7 +320,7 @@ export function BarcodeScanner({ request, onDone }: { request: BarcodeRequest | 
         aria-describedby={undefined}
         className={cn(multiple ? "w-[min(1060px,calc(100vw-1rem))]" : "w-[min(720px,calc(100vw-1rem))]", "max-h-[calc(100dvh-1rem)]")}
       >
-        <DialogHeader title={request?.title || (multiple ? "Scan items" : "Scan a barcode")} subtitle={request?.hint} />
+        <DialogHeader title={request?.title || (multiple ? t("Scan items") : t("Scan a barcode"))} subtitle={request?.hint} />
         <div className={cn("min-h-0 flex-1 overflow-y-auto scroll-thin", multiple && "lg:grid lg:grid-cols-[minmax(0,1fr)_320px] lg:overflow-hidden")}>
           <div className="flex min-h-0 flex-col gap-3 p-4 md:p-5">
             <div className="relative overflow-hidden rounded-input bg-black" style={{ aspectRatio: "4 / 3" }}>
@@ -327,7 +328,7 @@ export function BarcodeScanner({ request, onDone }: { request: BarcodeRequest | 
                 <div className="flex h-full flex-col items-center justify-center gap-2 p-6 text-center text-body text-white/80">
                   <Camera className="h-8 w-8" />
                   <p>{failed}</p>
-                  <p className="text-label text-white/60">You can still type the number under the barcode, or use a Bluetooth scanner.</p>
+                  <p className="text-label text-white/60">{t("You can still type the number under the barcode, or use a Bluetooth scanner.")}</p>
                 </div>
               ) : (
                 <>
@@ -346,7 +347,7 @@ export function BarcodeScanner({ request, onDone }: { request: BarcodeRequest | 
                     <button
                       type="button"
                       onClick={toggleTorch}
-                      aria-label={torch.on ? "Turn the light off" : "Turn the light on"}
+                      aria-label={torch.on ? t("Turn the light off") : t("Turn the light on")}
                       className="absolute right-3 top-3 grid h-11 w-11 place-items-center rounded-input bg-black/55 text-white hover:bg-black/70"
                     >
                       {torch.on ? <FlashlightOff className="h-5 w-5" /> : <Flashlight className="h-5 w-5" />}
@@ -360,7 +361,7 @@ export function BarcodeScanner({ request, onDone }: { request: BarcodeRequest | 
                         flash ? "bg-status-greenBg text-status-greenText" : "bg-black/60 text-white"
                       )}
                     >
-                      {flash ? (flashName ? `✓ ${flashName}` : `✓ ${flash.code}${multiple ? " · new barcode" : ""}`) : status}
+                      {flash ? (flashName ? `✓ ${flashName}` : `✓ ${flash.code}${multiple ? ` · ${t("new barcode")}` : ""}`) : status}
                     </span>
                   </div>
                 </>
@@ -378,49 +379,49 @@ export function BarcodeScanner({ request, onDone }: { request: BarcodeRequest | 
                   autoFocus
                   inputMode="numeric"
                   autoComplete="off"
-                  aria-label="The number under the barcode"
-                  placeholder="The number under the barcode"
+                  aria-label={t("The number under the barcode")}
+                  placeholder={t("The number under the barcode")}
                   value={typed}
                   onChange={(e) => setTyped(e.target.value.replace(/[^0-9A-Za-z-]/g, "").slice(0, 40))}
                   className="h-12 min-w-0 flex-1 rounded-input border border-hairline bg-surface px-3 text-body text-ink outline-none focus:border-navy"
                 />
                 <Button type="submit" size="lg" disabled={typed.trim().length < 4}>
-                  Add
+                  {t("Add")}
                 </Button>
-                <Button type="button" variant="ghost" size="lg" aria-label="Stop typing" onClick={() => setTyping(false)}>
+                <Button type="button" variant="ghost" size="lg" aria-label={t("Stop typing")} onClick={() => setTyping(false)}>
                   <X className="h-4 w-4" />
                 </Button>
               </form>
             ) : (
               <p className="text-caption text-muted">
-                No barcode, or it won&apos;t read? Type the number printed under it. A Bluetooth scanner works while this is open.
+                {t("No barcode, or it won't read? Type the number printed under it. A Bluetooth scanner works while this is open.")}
               </p>
             )}
           </div>
           {multiple && (
             <aside className="flex min-h-[200px] flex-col border-t border-hairline bg-sidebar lg:min-h-0 lg:border-l lg:border-t-0">
               <div className="flex items-center justify-between px-4 pb-2 pt-4">
-                <h3 className="text-label font-semibold text-ink">Scanned</h3>
+                <h3 className="text-label font-semibold text-ink">{t("Scanned")}</h3>
                 <span className="rounded-pill bg-subtle px-2 py-0.5 text-caption font-semibold text-muted">{total}</span>
               </div>
               {scans.length === 0 ? (
                 <div className="flex flex-1 flex-col items-center justify-center gap-2 px-6 pb-8 text-center text-label text-muted">
                   <ScanLine className="h-7 w-7" />
-                  Each item you scan shows here.
+                  {t("Each item you scan shows here.")}
                 </div>
               ) : (
                 <ul className="min-h-0 flex-1 divide-y divide-hairline overflow-y-auto scroll-thin px-2 pb-2">
                   {scans.map((s) => (
                     <li key={s.code} className="flex items-center gap-2 px-2 py-2">
                       <div className="min-w-0 flex-1">
-                        <p className={cn("truncate text-body font-semibold", known[s.code] ? "text-ink" : "text-status-amberText")}>{known[s.code] ?? "New barcode"}</p>
+                        <p className={cn("truncate text-body font-semibold", known[s.code] ? "text-ink" : "text-status-amberText")}>{known[s.code] ?? t("New barcode")}</p>
                         <p className="truncate font-mono text-caption text-muted">{s.code}</p>
                       </div>
-                      <button type="button" aria-label="One fewer" onClick={() => change(s.code, -1)} className="grid h-11 w-11 shrink-0 place-items-center rounded-input border border-hairline bg-surface text-ink hover:bg-rowhover">
+                      <button type="button" aria-label={t("One fewer")} onClick={() => change(s.code, -1)} className="grid h-11 w-11 shrink-0 place-items-center rounded-input border border-hairline bg-surface text-ink hover:bg-rowhover">
                         <Minus className="h-4 w-4" />
                       </button>
                       <span className="w-7 shrink-0 text-center text-body font-bold tabular-nums text-ink">{s.count}</span>
-                      <button type="button" aria-label="One more" onClick={() => change(s.code, 1)} className="grid h-11 w-11 shrink-0 place-items-center rounded-input border border-hairline bg-surface text-ink hover:bg-rowhover">
+                      <button type="button" aria-label={t("One more")} onClick={() => change(s.code, 1)} className="grid h-11 w-11 shrink-0 place-items-center rounded-input border border-hairline bg-surface text-ink hover:bg-rowhover">
                         <Plus className="h-4 w-4" />
                       </button>
                     </li>
@@ -434,19 +435,19 @@ export function BarcodeScanner({ request, onDone }: { request: BarcodeRequest | 
           <div className="flex w-full flex-wrap items-center justify-between gap-2">
             {!typing ? (
               <Button variant="ghost" size="lg" onClick={() => setTyping(true)}>
-                <Keyboard className="h-4 w-4" /> Type the number
+                <Keyboard className="h-4 w-4" /> {t("Type the number")}
               </Button>
             ) : (
               <span />
             )}
             {multiple ? (
               <Button size="lg" className="min-w-[160px]" onClick={() => onDone(scans)}>
-                {request?.doneLabel || "Done"}
+                {request?.doneLabel || t("Done")}
                 {total > 0 ? ` · ${total}` : ""}
               </Button>
             ) : (
               <Button variant="secondary" size="lg" onClick={() => onDone(null)}>
-                Cancel
+                {t("Cancel")}
               </Button>
             )}
           </div>

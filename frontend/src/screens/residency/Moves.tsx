@@ -12,7 +12,8 @@ import { api } from "@/lib/api";
 import { useAuth } from "@/lib/auth";
 import { errorMessage } from "@/lib/utils";
 import { SitePicker, useSiteSelection } from "@/lib/site";
-import { fmtDay, todayLocal, useResidencyFor, useResidencyReport, type ResidencyReport } from "@/lib/residency";
+import { fmtDay, optionLabel, todayLocal, useResidencyFor, useResidencyReport, type ResidencyReport } from "@/lib/residency";
+import { dateFormat, t } from "@/lib/i18n";
 
 const yearAgo = () => {
   const d = new Date();
@@ -21,7 +22,7 @@ const yearAgo = () => {
   return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
 };
 const pct = (n: number, of: number) => (of ? `${Math.round((n / of) * 100)}%` : "—");
-const monthName = (m: string) => new Date(`${m}-01T12:00:00`).toLocaleDateString("en-US", { month: "short", year: "numeric" });
+const monthName = (m: string) => dateFormat({ month: "short", year: "numeric" }).format(new Date(`${m}-01T12:00:00`));
 
 /**
  * Move-ins and move-outs (case management): by month and site, why people left
@@ -42,21 +43,25 @@ export function MovesPage() {
   return (
     <Page className="max-w-[1040px]">
       <PageHeader
-        title="Move-ins & move-outs"
-        subtitle="Who arrived and left, why, how long they stayed, the units empty now, and the checklist done on time."
+        title={t("Move-ins & move-outs")}
+        subtitle={t("Who arrived and left, why, how long they stayed, the units empty now, and the checklist done on time.")}
         actions={<SitePicker codes={codes} onChange={setCodes} className="w-full md:w-[260px]" />}
       />
       <div className="mb-4 flex flex-wrap items-end gap-3">
-        <Field label="From"><Input type="date" value={from} max={to} onChange={(e) => setFrom(e.target.value)} className="min-h-[40px]" /></Field>
-        <Field label="To"><Input type="date" value={to} min={from} max={todayLocal()} onChange={(e) => setTo(e.target.value)} className="min-h-[40px]" /></Field>
+        <Field label={t("From")}><Input type="date" value={from} max={to} onChange={(e) => setFrom(e.target.value)} className="min-h-[40px]" /></Field>
+        <Field label={t("To")}><Input type="date" value={to} min={from} max={todayLocal()} onChange={(e) => setTo(e.target.value)} className="min-h-[40px]" /></Field>
         {data && (
           <Button variant="secondary" onClick={() => download(data)} className="min-h-[40px]">
-            <Download className="h-4 w-4" /> Spreadsheet (CSV)
+            <Download className="h-4 w-4" /> {t("Spreadsheet (CSV)")}
           </Button>
         )}
       </div>
       {!on ? (
-        <EmptyState title="Nothing to report here" hint="Move-ins and move-outs are for supportive sites while case management is on." icon={<BarChart3 className="h-8 w-8" />} />
+        <EmptyState
+          title={t("Nothing to report here")}
+          hint={t("Move-ins and move-outs are for supportive sites while case management is on.")}
+          icon={<BarChart3 className="h-8 w-8" />}
+        />
       ) : isLoading || !data ? (
         <LoadingState />
       ) : (
@@ -78,15 +83,14 @@ function HmisExport({ from, to, sites, canSsn }: { from: string; to: string; sit
   const toast = useToast();
   const [ssn, setSsn] = useState(false);
   const [busy, setBusy] = useState(false);
-  const where = sites.length === 1 ? sites[0].name : `${sites.length} sites`;
 
   async function run() {
     setBusy(true);
     try {
       await api.download("/residency/hmis-export", { from, to, sites: sites.map((s) => s.code), includeSsn: canSsn && ssn }, `hmis-csv-${from}-to-${to}.zip`);
-      toast("HMIS files downloaded.");
+      toast(t("HMIS files downloaded."));
     } catch (e) {
-      toast(errorMessage(e, "Couldn't make the HMIS files."), "error");
+      toast(errorMessage(e, t("Couldn't make the HMIS files.")), "error");
     } finally {
       setBusy(false);
     }
@@ -94,20 +98,27 @@ function HmisExport({ from, to, sites, canSsn }: { from: string; to: string; sit
 
   return (
     <Card className="p-4">
-      <p className="kicker mb-1">HMIS export</p>
+      <p className="kicker mb-1">{t("HMIS export")}</p>
       <p className="text-label text-muted">
-        HUD's HMIS CSV files (FY2026) for {where}, {fmtDay(from)} to {fmtDay(to)}: clients, enrollments and exits, income and benefits, health
-        and disabilities, in one zip to upload to the CoC's HMIS. Each export is logged.
+        {sites.length === 1
+          ? t(
+              "HUD's HMIS CSV files (FY2026) for {site}, {from} to {to}: clients, enrollments and exits, income and benefits, health and disabilities, in one zip to upload to the CoC's HMIS. Each export is logged.",
+              { site: sites[0].name, from: fmtDay(from), to: fmtDay(to) }
+            )
+          : t(
+              "HUD's HMIS CSV files (FY2026) for {n} sites, {from} to {to}: clients, enrollments and exits, income and benefits, health and disabilities, in one zip to upload to the CoC's HMIS. Each export is logged.",
+              { n: sites.length, from: fmtDay(from), to: fmtDay(to) }
+            )}
       </p>
       <div className="mt-3 flex flex-wrap items-center gap-4">
         {canSsn && (
           <label className="flex items-center gap-2 text-label">
             <Checkbox checked={ssn} onCheckedChange={(v) => setSsn(v === true)} />
-            Include whole Social Security Numbers
+            {t("Include whole Social Security Numbers")}
           </label>
         )}
         <Button variant="secondary" onClick={run} disabled={busy || !sites.length || from > to} className="min-h-[40px]">
-          <FileArchive className="h-4 w-4" /> {busy ? "Making the files…" : "Download HMIS files (zip)"}
+          <FileArchive className="h-4 w-4" /> {busy ? t("Making the files…") : t("Download HMIS files (zip)")}
         </Button>
       </div>
     </Card>
@@ -116,53 +127,88 @@ function HmisExport({ from, to, sites, canSsn }: { from: string; to: string; sit
 
 function Report({ r }: { r: ResidencyReport }) {
   const totals = r.bySite.reduce(
-    (t, s) => ({ units: t.units + s.units, vacant: t.vacant + s.vacant, moveIns: t.moveIns + s.moveIns, moveOuts: t.moveOuts + s.moveOuts, waiting: t.waiting + s.waiting, away: t.away + s.away }),
+    (sum, s) => ({ units: sum.units + s.units, vacant: sum.vacant + s.vacant, moveIns: sum.moveIns + s.moveIns, moveOuts: sum.moveOuts + s.moveOuts, waiting: sum.waiting + s.waiting, away: sum.away + s.away }),
     { units: 0, vacant: 0, moveIns: 0, moveOuts: 0, waiting: 0, away: 0 }
   );
   const c = r.checklist;
   return (
     <div className="grid grid-cols-[minmax(0,1fr)] gap-4">
       <div className="grid grid-cols-2 gap-3 md:grid-cols-6">
-        <Tile label="Moved in" value={totals.moveIns} />
-        <Tile label="Moved out" value={totals.moveOuts} />
-        <Tile label="Vacant now" value={`${totals.vacant} of ${totals.units}`} />
-        <Tile label="Waiting to move in" value={totals.waiting} />
-        <Tile label="Away now" value={totals.away} />
-        <Tile label="Median stay" value={r.lengthOfStay.medianDays === null ? "—" : `${r.lengthOfStay.medianDays} days`} hint={r.lengthOfStay.count ? `${r.lengthOfStay.count} who left` : undefined} />
+        <Tile label={t("[count] Moved in")} value={totals.moveIns} />
+        <Tile label={t("[count] Moved out")} value={totals.moveOuts} />
+        <Tile label={t("Vacant now")} value={t("{n} of {total}", { n: totals.vacant, total: totals.units })} />
+        <Tile label={t("Waiting to move in")} value={totals.waiting} />
+        <Tile label={t("Away now")} value={totals.away} />
+        <Tile
+          label={t("Median stay")}
+          value={r.lengthOfStay.medianDays === null ? "—" : r.lengthOfStay.medianDays === 1 ? t("1 day") : t("{n} days", { n: r.lengthOfStay.medianDays })}
+          hint={r.lengthOfStay.count ? t("{n} who left", { n: r.lengthOfStay.count }) : undefined}
+        />
       </div>
 
-      <Section title="By site">
+      <Section title={t("By site")}>
         <Table
-          head={["Site", "Units", "Vacant", "Moved in", "Moved out", "Waiting", "Away"]}
+          head={[t("Site"), t("Units"), t("Vacant"), t("[count] Moved in"), t("[count] Moved out"), t("Waiting"), t("Away")]}
           rows={r.bySite.map((s) => [s.siteName, s.units, s.vacant, s.moveIns, s.moveOuts, s.waiting, s.away])}
         />
       </Section>
 
-      <Section title="By month">
+      <Section title={t("By month")}>
         {r.months.length ? (
-          <Table head={["Month", "Moved in", "Transferred in", "Moved out", "Transferred out"]} rows={r.months.map((m) => [monthName(m.month), m.moveIns, m.transfersIn, m.moveOuts, m.transfersOut])} />
-        ) : <p className="text-label text-muted">No moves in these dates.</p>}
+          <Table
+            head={[t("Month"), t("[count] Moved in"), t("Transferred in"), t("[count] Moved out"), t("Transferred out")]}
+            rows={r.months.map((m) => [monthName(m.month), m.moveIns, m.transfersIn, m.moveOuts, m.transfersOut])}
+          />
+        ) : <p className="text-label text-muted">{t("No moves in these dates.")}</p>}
       </Section>
 
       <div className="grid gap-4 md:grid-cols-2">
-        <Section title="Why they moved out">
-          {r.reasons.length ? <Table head={["Reason", "People"]} rows={r.reasons.map((x) => [x.label, x.count])} /> : <p className="text-label text-muted">Nobody moved out.</p>}
+        <Section title={t("Why they moved out")}>
+          {r.reasons.length ? <Table head={[t("Reason"), t("People")]} rows={r.reasons.map((x) => [optionLabel(x.label), x.count])} /> : <p className="text-label text-muted">{t("Nobody moved out.")}</p>}
         </Section>
-        <Section title="Where they went (HUD)">
-          {r.destinations.length ? <Table head={["Destination", "People"]} rows={r.destinations.map((x) => [x.label, x.count])} /> : <p className="text-label text-muted">Nobody moved out.</p>}
+        <Section title={t("Where they went (HUD)")}>
+          {r.destinations.length ? (
+            <Table head={[t("Destination"), t("People")]} rows={r.destinations.map((x) => [x.label, x.count])} />
+          ) : (
+            <p className="text-label text-muted">{t("Nobody moved out.")}</p>
+          )}
         </Section>
       </div>
 
-      <Section title="Checklist done on time" note={`Due in these dates: ${c.due}. Done on time ${pct(c.onTime, c.due)}, late ${pct(c.late, c.due)}, still open ${pct(c.missing, c.due)}${c.skipped ? `, not needed ${c.skipped}` : ""}.`}>
+      <Section
+        title={t("Checklist done on time")}
+        note={
+          c.skipped
+            ? t("Due in these dates: {due}. Done on time {onTime}, late {late}, still open {open}, not needed {skipped}.", {
+                due: c.due,
+                onTime: pct(c.onTime, c.due),
+                late: pct(c.late, c.due),
+                open: pct(c.missing, c.due),
+                skipped: c.skipped,
+              })
+            : t("Due in these dates: {due}. Done on time {onTime}, late {late}, still open {open}.", {
+                due: c.due,
+                onTime: pct(c.onTime, c.due),
+                late: pct(c.late, c.due),
+                open: pct(c.missing, c.due),
+              })
+        }
+      >
         {c.byTask.length ? (
-          <Table head={["Paperwork", "Due", "On time", "Still open"]} rows={c.byTask.map((t) => [t.label, t.due, `${t.onTime} (${pct(t.onTime, t.due)})`, t.missing])} />
-        ) : <p className="text-label text-muted">Nothing was due.</p>}
+          <Table
+            head={[t("Paperwork"), t("Due"), t("On time"), t("Still open")]}
+            rows={c.byTask.map((task) => [task.label, task.due, `${task.onTime} (${pct(task.onTime, task.due)})`, task.missing])}
+          />
+        ) : <p className="text-label text-muted">{t("Nothing was due.")}</p>}
       </Section>
 
-      <Section title="Vacant units now">
+      <Section title={t("Vacant units now")}>
         {r.vacancies.length ? (
-          <Table head={["Site", "Unit", "Type", "Vacant since", "Days"]} rows={r.vacancies.map((v) => [v.siteName, v.label, v.unitType ?? "—", fmtDay(v.vacantSince), v.days ?? "—"])} />
-        ) : <p className="text-label text-muted">No vacant units.</p>}
+          <Table
+            head={[t("Site"), t("Unit"), t("Type"), t("Vacant since"), t("Days")]}
+            rows={r.vacancies.map((v) => [v.siteName, v.label, v.unitType ?? "—", fmtDay(v.vacantSince), v.days ?? "—"])}
+          />
+        ) : <p className="text-label text-muted">{t("No vacant units.")}</p>}
       </Section>
     </div>
   );
@@ -216,7 +262,7 @@ function download(r: ResidencyReport) {
     block("By month", ["Month", "Moved in", "Transferred in", "Moved out", "Transferred out"], r.months.map((m) => [m.month, m.moveIns, m.transfersIn, m.moveOuts, m.transfersOut])),
     block("Move-out reasons", ["Reason", "People"], r.reasons.map((x) => [x.label, x.count])),
     block("Exit destinations", ["Destination", "People"], r.destinations.map((x) => [x.label, x.count])),
-    block("Checklist", ["Paperwork", "Due", "On time", "Still open"], r.checklist.byTask.map((t) => [t.label, t.due, t.onTime, t.missing])),
+    block("Checklist", ["Paperwork", "Due", "On time", "Still open"], r.checklist.byTask.map((task) => [task.label, task.due, task.onTime, task.missing])),
     block("Vacant units", ["Site", "Unit", "Type", "Vacant since", "Days"], r.vacancies.map((v) => [v.siteName, v.label, v.unitType, v.vacantSince, v.days])),
   ].join("\r\n");
   const url = URL.createObjectURL(new Blob(["﻿" + csv], { type: "text/csv;charset=utf-8" }));

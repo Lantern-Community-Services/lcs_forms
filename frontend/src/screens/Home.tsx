@@ -13,6 +13,7 @@ import { useHomeCards } from "@/lib/homeCards";
 import { useHome } from "@/lib/queries";
 import type { HomeData } from "@/lib/types";
 import { PhoneForms, useCatalogBrowser } from "./Forms";
+import { dateFormat, t } from "@/lib/i18n";
 
 /**
  * Home: the day's work, not the forms. What needs the person, what's coming
@@ -43,7 +44,7 @@ export function HomePage() {
   const phoneCounts = initial.flatMap((it) => {
     if (!isFormCounts(it.id)) return [];
     const form = cards.forms.find((f) => f.slug === slugOf(it.id as `form:${string}`));
-    const tiles = form ? cards.tiles.filter((t) => t.form === form.slug) : [];
+    const tiles = form ? cards.tiles.filter((tile) => tile.form === form.slug) : [];
     const toCome = form && !tiles.length ? (cards.tilesToCome[form.slug] ?? 0) : 0;
     return form && (tiles.length || toCome) ? [{ form, tiles, toCome }] : [];
   });
@@ -52,10 +53,10 @@ export function HomePage() {
   const startItems = useStartForms(catalog.favoriteForms, home.data?.recentForms, catalog.categories, 3, home.data?.shortcutForms);
 
   const first = user?.name.split(" ")[0];
-  const greeting = `${greetingWord()}${first ? `, ${first}` : ""}`;
-  const today = new Date().toLocaleDateString("en-US", { weekday: "long", month: "long", day: "numeric" });
+  const greeting = greetingFor(first);
+  const today = dateFormat({ weekday: "long", month: "long", day: "numeric" }).format(new Date());
   const sites = home.data?.stats.sites;
-  const subtitle = [today, sites && sites.length > 0 && sites.length <= 3 ? sites.join(", ") : sites && sites.length > 3 ? `${sites.length} sites` : null]
+  const subtitle = [today, sites && sites.length > 0 && sites.length <= 3 ? sites.join(", ") : sites && sites.length > 3 ? t("{n} sites", { n: sites.length }) : null]
     .filter(Boolean)
     .join(" · ");
 
@@ -64,7 +65,7 @@ export function HomePage() {
       {/* ── Phone ─────────────────────────────────────────────────────── */}
       <PhoneHeader title={greeting} subtitle={subtitle} enter>
         <div data-tour="home-search" className="enter-up mt-3">
-          <SearchInput value={catalog.q} onChange={(e) => catalog.setQ(e.target.value)} placeholder="Find a form" aria-label="Find a form" />
+          <SearchInput value={catalog.q} onChange={(e) => catalog.setQ(e.target.value)} placeholder={t("Find a form")} aria-label={t("Find a form")} />
         </div>
       </PhoneHeader>
 
@@ -74,7 +75,7 @@ export function HomePage() {
             {/* What needs the person, then the forms they're most likely to start. */}
             <NeedsYouToday home={home.data} toCome={cards.attentionToCome} />
             <section className="enter-up" data-tour="home-start">
-              <h2 className="mb-2 font-heading text-body-lg font-extrabold text-ink">Start a form</h2>
+              <h2 className="mb-2 font-heading text-body-lg font-extrabold text-ink">{t("Start a form")}</h2>
               <StartFormTiles items={startItems} allFormsCount={catalog.totalForms} />
             </section>
             {phoneCounts.length > 0 && (
@@ -119,7 +120,8 @@ export function HomePage() {
   );
 }
 
-function greetingWord() {
+function greetingFor(first: string | undefined) {
   const h = new Date().getHours();
-  return h < 12 ? "Good morning" : h < 17 ? "Good afternoon" : "Good evening";
+  if (!first) return h < 12 ? t("Good morning") : h < 17 ? t("Good afternoon") : t("Good evening");
+  return h < 12 ? t("Good morning, {name}", { name: first }) : h < 17 ? t("Good afternoon, {name}", { name: first }) : t("Good evening, {name}", { name: first });
 }

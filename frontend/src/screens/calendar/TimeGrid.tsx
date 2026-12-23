@@ -1,8 +1,9 @@
 import { useEffect, useRef, useState } from "react";
 import { Repeat } from "lucide-react";
 import { cn } from "@/lib/utils";
-import { DAY_SHORT, weekdayOf } from "@/lib/recurrence";
-import { formatTime, isSpanning, layoutDay, layoutWeek, nyNowMinutes, placeText, timeOf, type Segment } from "@/lib/calendar";
+import { weekdayOf } from "@/lib/recurrence";
+import { dayName, formatTime, isSpanning, layoutDay, layoutWeek, nyNowMinutes, placeText, timeOf, type Segment } from "@/lib/calendar";
+import { t } from "@/lib/i18n";
 import type { CalendarOccurrence } from "@/lib/types";
 import { colorOf, type ColorOf } from "./colors";
 
@@ -17,8 +18,8 @@ const ALL_DAY_LANES = 3;
 function useNowMinutes() {
   const [now, setNow] = useState(nyNowMinutes);
   useEffect(() => {
-    const t = window.setInterval(() => setNow(nyNowMinutes()), 60_000);
-    return () => window.clearInterval(t);
+    const timer = window.setInterval(() => setNow(nyNowMinutes()), 60_000);
+    return () => window.clearInterval(timer);
   }, []);
   return now;
 }
@@ -80,7 +81,7 @@ export function TimeGrid({
               disabled={!onDay}
               className="flex flex-col items-center gap-0.5 border-l border-hairline py-1.5 disabled:cursor-default"
             >
-              <span className={cn("text-micro font-bold uppercase tracking-[0.04em]", d === today ? "text-accent dark:text-white" : "text-muted")}>{DAY_SHORT[weekdayOf(d)]}</span>
+              <span className={cn("text-micro font-bold uppercase tracking-[0.04em]", d === today ? "text-accent dark:text-white" : "text-muted")}>{dayName(weekdayOf(d), "short")}</span>
               <span className={cn("flex h-8 w-8 items-center justify-center rounded-full text-lead font-extrabold tabular", d === today ? "bg-navy text-navy-fg dark:bg-white dark:text-navy" : "text-ink")}>
                 {+d.slice(8, 10)}
               </span>
@@ -90,10 +91,10 @@ export function TimeGrid({
         {(segs.length > 0 || onNewAt) && (
           <div className="grid border-t border-hairline" style={{ gridTemplateColumns: `${GUTTER} minmax(0, 1fr)` }}>
             <div className="flex flex-col items-end justify-start gap-1 pr-2 pt-1.5 text-micro font-semibold text-muted">
-              All day
+              {t("All day")}
               {lanes > ALL_DAY_LANES && (
                 <button type="button" onClick={() => setExpanded((e) => !e)} className="font-bold text-accent dark:text-white">
-                  {expanded ? "Less" : "More"}
+                  {expanded ? t("Less") : t("More")}
                 </button>
               )}
             </div>
@@ -116,7 +117,7 @@ export function TimeGrid({
                       style={{ gridColumn: `${i + 1} / span 1`, gridRow: limit }}
                       className="pointer-events-auto mx-[2px] truncate rounded-[4px] px-1.5 text-left text-caption font-bold text-muted hover:bg-navsel hover:text-ink"
                     >
-                      +{n} more
+                      {t("+{n} more", { n })}
                     </button>
                   ) : null
                 )}
@@ -151,7 +152,7 @@ function AllDayBar({ seg, colors, onOpen }: { seg: Segment; colors: ColorOf; onO
     <button
       type="button"
       onClick={() => onOpen(occ)}
-      title={occ.pending ? `${occ.title} (needs approval)` : occ.title}
+      title={occ.pending ? t("{event} (needs approval)", { event: occ.title }) : occ.title}
       style={{ gridColumn: `${seg.start + 1} / ${seg.end + 2}`, gridRow: seg.lane + 1, background: color.tint, borderLeftColor: seg.fromBefore ? "transparent" : color.solid }}
       className={cn(
         "pointer-events-auto mx-[2px] flex min-w-0 items-center gap-1 border-l-[3px] px-1.5 text-left text-caption font-semibold leading-none text-ink hover:brightness-95",
@@ -262,7 +263,11 @@ function DayColumn({
               e.stopPropagation();
               onOpen(p.occ);
             }}
-            title={`${p.occ.title}, ${formatTime(p.occ.startTime!)} – ${formatTime(p.occ.endTime!)}${p.occ.pending ? " (needs approval)" : ""}`}
+            title={
+              p.occ.pending
+                ? t("{event} (needs approval)", { event: `${p.occ.title}, ${formatTime(p.occ.startTime!)} – ${formatTime(p.occ.endTime!)}` })
+                : `${p.occ.title}, ${formatTime(p.occ.startTime!)} – ${formatTime(p.occ.endTime!)}`
+            }
             style={{
               top: (p.top / 60) * HOUR_PX + 1,
               height,
@@ -281,10 +286,10 @@ function DayColumn({
               <>
                 <span className="flex items-center gap-1 font-semibold">
                   <span className="line-clamp-2">{p.occ.title}</span>
-                  {p.occ.repeats && <Repeat className="h-3 w-3 shrink-0 opacity-50" aria-label="Repeats" />}
+                  {p.occ.repeats && <Repeat className="h-3 w-3 shrink-0 opacity-50" aria-label={t("Repeats")} />}
                 </span>
                 <span className="block truncate text-micro font-medium text-muted">
-                  {p.occ.pending && "Needs approval · "}
+                  {p.occ.pending && `${t("Needs approval")} · `}
                   {formatTime(p.occ.startTime!)} – {formatTime(p.occ.endTime!)}
                   {placeText(p.occ) ? ` · ${placeText(p.occ)}` : ""}
                 </span>

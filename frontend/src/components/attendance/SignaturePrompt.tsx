@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import { X } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { SignaturePad, type SignaturePadHandle } from "./SignaturePad";
+import { t } from "@/lib/i18n";
 
 /**
  * "Sign here" — shown inside the roll call itself, crossfading in over the
@@ -41,10 +42,10 @@ export function SignaturePanel({
         <div className="min-w-0 flex-1">
           <h2 className="truncate text-title-sm font-heading font-extrabold text-ink">{tenantName}</h2>
           <p className="mt-0.5 text-label text-muted">
-            {alreadySigned ? "Already signed — sign again to replace it." : "Sign here to confirm they're present."}
+            {alreadySigned ? t("Already signed — sign again to replace it.") : t("Sign here to confirm they're present.")}
           </p>
         </div>
-        <button type="button" onClick={onClose} className="rounded-input p-2 text-muted hover:bg-rowhover" aria-label="Close">
+        <button type="button" onClick={onClose} className="rounded-input p-2 text-muted hover:bg-rowhover" aria-label={t("Close")}>
           <X className="h-5 w-5" />
         </button>
       </div>
@@ -54,7 +55,7 @@ export function SignaturePanel({
       <div className="flex flex-none flex-col gap-2 pt-3">
         <div className="flex gap-2">
           <Button variant="secondary" className="min-h-[48px] flex-1" onClick={() => padRef.current?.clear()}>
-            Clear
+            {t("Clear")}
           </Button>
           <Button
             className="min-h-[48px] flex-1"
@@ -64,15 +65,15 @@ export function SignaturePanel({
               if (data) onSign(data);
             }}
           >
-            Sign & save
+            {t("Sign & save")}
           </Button>
         </div>
         <Button variant="ghost" className="min-h-[44px]" onClick={onSkip}>
-          {alreadySigned ? "Remove signature — keep marked present" : "Skip signature — just mark present"}
+          {alreadySigned ? t("Remove signature — keep marked present") : t("Skip signature — just mark present")}
         </Button>
         {alreadyPresent && (
           <Button variant="outlineDanger" className="min-h-[44px]" onClick={onRemove}>
-            Remove from attendance
+            {t("Remove from attendance")}
           </Button>
         )}
       </div>

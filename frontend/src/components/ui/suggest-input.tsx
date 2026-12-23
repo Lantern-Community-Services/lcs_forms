@@ -2,6 +2,7 @@ import { useEffect, useId, useMemo, useRef, useState } from "react";
 import { Check, ChevronDown } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { useFitPopup } from "./use-fit-popup";
+import { t } from "@/lib/i18n";
 
 /**
  * Free text with suggestions: a language, say. The list opens under the box,
@@ -15,7 +16,7 @@ export function SuggestInput({
   onBlur,
   suggestions,
   id,
-  placeholder = "Start typing…",
+  placeholder,
   invalid,
   className,
   label,
@@ -89,7 +90,7 @@ export function SuggestInput({
         aria-activedescendant={open && active >= 0 ? `${listId}-${active}` : undefined}
         aria-invalid={invalid || undefined}
         value={value}
-        placeholder={placeholder}
+        placeholder={placeholder ?? t("Start typing…")}
         autoComplete="off"
         onFocus={() => setOpen(true)}
         onClick={() => setOpen(true)}
@@ -160,10 +161,10 @@ export function SuggestInput({
             );
           })}
           {shown.length === 0 && (
-            <li className="px-2.5 py-2 text-label text-muted">Not in the list: “{value.trim()}” is kept as typed.</li>
+            <li className="px-2.5 py-2 text-label text-muted">{t("Not in the list: “{value}” is kept as typed.", { value: value.trim() })}</li>
           )}
           {shown.length > 0 && query && !exact && (
-            <li className="border-t border-hairline px-2.5 pb-1 pt-2 text-caption text-muted">Or keep “{value.trim()}” as typed.</li>
+            <li className="border-t border-hairline px-2.5 pb-1 pt-2 text-caption text-muted">{t("Or keep “{value}” as typed.", { value: value.trim() })}</li>
           )}
         </ul>
       )}

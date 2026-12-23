@@ -6,6 +6,7 @@ import { cn } from "@/lib/utils";
 import { Avatar } from "@/components/ui/avatar";
 import { useGlobalSearch } from "@/components/shell/globalSearch";
 import { ROSTER_URL, useNavCatalog } from "@/components/shell/navData";
+import { t } from "@/lib/i18n";
 
 interface Row {
   key: string;
@@ -63,22 +64,23 @@ export function CommandPalette() {
 
   const rows = useMemo<Row[]>(() => {
     if (!q.trim()) {
-      const start: Row[] = pinned.map((p) => ({ key: `pin-${p.form.id}`, group: "Pinned forms", label: p.form.title, meta: p.category.name, Icon: p.Icon, to: p.form.url, external: !p.form.url.startsWith("/") }));
+      const start: Row[] = pinned.map((p) => ({ key: `pin-${p.form.id}`, group: t("Pinned forms"), label: p.form.title, meta: p.category.name, Icon: p.Icon, to: p.form.url, external: !p.form.url.startsWith("/") }));
+      const goTo = t("Go to");
       const go: Row[] = [
-        { key: "home", group: "Go to", label: "Home", Icon: Home, to: "/home" },
-        ...(can("roster.view") ? [{ key: "roster", group: "Go to", label: "Roster", Icon: Contact, to: ROSTER_URL }] : []),
-        ...(can("roster.view") && can("roster.archive") ? [{ key: "review", group: "Go to", label: "Check in residents", meta: "Roster review", Icon: ClipboardCheck, to: "/roster/review" }] : []),
-        ...(can("calendar.view") ? [{ key: "cal", group: "Go to", label: "Calendar", Icon: CalendarDays, to: "/calendar" }] : []),
-        { key: "forms", group: "Go to", label: "All forms", Icon: LayoutGrid, to: "/forms" },
-        { key: "notes", group: "Go to", label: "Notifications", Icon: Bell, to: "/notifications" },
-        { key: "profile", group: "Go to", label: "Profile & settings", Icon: UserRound, to: "/profile" },
+        { key: "home", group: goTo, label: t("Home"), Icon: Home, to: "/home" },
+        ...(can("roster.view") ? [{ key: "roster", group: goTo, label: t("Roster"), Icon: Contact, to: ROSTER_URL }] : []),
+        ...(can("roster.view") && can("roster.archive") ? [{ key: "review", group: goTo, label: t("Check in residents"), meta: t("Roster review"), Icon: ClipboardCheck, to: "/roster/review" }] : []),
+        ...(can("calendar.view") ? [{ key: "cal", group: goTo, label: t("Calendar"), Icon: CalendarDays, to: "/calendar" }] : []),
+        { key: "forms", group: goTo, label: t("All forms"), Icon: LayoutGrid, to: "/forms" },
+        { key: "notes", group: goTo, label: t("Notifications"), Icon: Bell, to: "/notifications" },
+        { key: "profile", group: goTo, label: t("Profile & settings"), Icon: UserRound, to: "/profile" },
       ];
       return [...start, ...go];
     }
     return [
-      ...hits.residents.map((t) => ({ key: `res-${t.id}`, group: hits.residentTotal > hits.residents.length ? `Residents (${hits.residentTotal})` : "Residents", label: t.displayName, meta: [t.unit && `Unit ${t.unit}`, t.site?.name].filter(Boolean).join(" · "), person: t.displayName, to: `/tenants/${t.id}` })),
-      ...hits.forms.map((f) => ({ key: `form-${f.form.id}`, group: "Forms", label: f.form.title, meta: f.category.name, Icon: f.Icon, to: f.form.url, external: !f.form.url.startsWith("/") })),
-      ...hits.pages.map((p) => ({ key: `page-${p.to}-${p.label}`, group: "Screens", label: p.label, Icon: p.Icon, to: p.to })),
+      ...hits.residents.map((tenant) => ({ key: `res-${tenant.id}`, group: hits.residentTotal > hits.residents.length ? t("Residents ({n})", { n: hits.residentTotal }) : t("Residents"), label: tenant.displayName, meta: [tenant.unit && t("Unit {unit}", { unit: tenant.unit }), tenant.site?.name].filter(Boolean).join(" · "), person: tenant.displayName, to: `/tenants/${tenant.id}` })),
+      ...hits.forms.map((f) => ({ key: `form-${f.form.id}`, group: t("Forms"), label: f.form.title, meta: f.category.name, Icon: f.Icon, to: f.form.url, external: !f.form.url.startsWith("/") })),
+      ...hits.pages.map((p) => ({ key: `page-${p.to}-${p.label}`, group: t("Screens"), label: p.label, Icon: p.Icon, to: p.to })),
     ];
   }, [q, hits, pinned, can]);
 
@@ -103,7 +105,7 @@ export function CommandPalette() {
   let lastGroup = "";
   return (
     <div className="glass-scrim fixed inset-0 z-[70] flex items-start justify-center px-3 pt-[12vh]" onMouseDown={close}>
-      <div role="dialog" aria-modal="true" aria-label="Search and jump" className="glass-sheet sheet-panel flex max-h-[70vh] w-full max-w-[640px] flex-col overflow-hidden rounded-sheet" data-state="open" onMouseDown={(e) => e.stopPropagation()}>
+      <div role="dialog" aria-modal="true" aria-label={t("Search and jump")} className="glass-sheet sheet-panel flex max-h-[70vh] w-full max-w-[640px] flex-col overflow-hidden rounded-sheet" data-state="open" onMouseDown={(e) => e.stopPropagation()}>
         <div className="flex items-center gap-3 border-b border-hairline px-4 py-3.5">
           <Search className="h-[18px] w-[18px] shrink-0 text-muted" />
           <input
@@ -118,8 +120,8 @@ export function CommandPalette() {
               // One control in the dialog: Tab stays on it.
               else if (e.key === "Tab") e.preventDefault();
             }}
-            placeholder="Search residents, forms and screens"
-            aria-label="Search residents, forms and screens"
+            placeholder={t("Search residents, forms and screens")}
+            aria-label={t("Search residents, forms and screens")}
             role="combobox"
             aria-expanded="true"
             aria-controls="command-palette-list"
@@ -128,8 +130,8 @@ export function CommandPalette() {
           />
           <kbd className="rounded-[5px] border border-strongline px-1.5 py-px text-micro font-semibold text-muted">Esc</kbd>
         </div>
-        <div ref={listRef} id="command-palette-list" role="listbox" aria-label="Results" className="overflow-y-auto p-1.5 scroll-thin">
-          {rows.length === 0 && <p className="px-3 py-4 text-label text-muted">Nothing matches “{q}”. Try a last name, a unit or a form's name.</p>}
+        <div ref={listRef} id="command-palette-list" role="listbox" aria-label={t("Results")} className="overflow-y-auto p-1.5 scroll-thin">
+          {rows.length === 0 && <p className="px-3 py-4 text-label text-muted">{t("Nothing matches “{q}”. Try a last name, a unit or a form's name.", { q })}</p>}
           {rows.map((r, i) => {
             const head = r.group !== lastGroup ? (lastGroup = r.group) : null;
             const Icon = r.Icon;
@@ -157,9 +159,9 @@ export function CommandPalette() {
           })}
         </div>
         <div className="hidden gap-4 border-t border-hairline px-4 py-2 text-caption text-muted md:flex">
-          <span>↑ ↓ to move</span>
-          <span>Enter to open</span>
-          <span>Ctrl K from anywhere</span>
+          <span>{t("↑ ↓ to move")}</span>
+          <span>{t("Enter to open")}</span>
+          <span>{t("Ctrl K from anywhere")}</span>
         </div>
       </div>
     </div>

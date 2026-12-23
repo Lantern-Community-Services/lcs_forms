@@ -9,16 +9,17 @@ import { calendarApi, useCalendarCategories, useCalendarMutation, useOutlookPref
 import { categoryColor } from "@/lib/calendar";
 import type { OutlookPrefsInput } from "@/lib/types";
 import { cn, errorMessage } from "@/lib/utils";
+import { t, tKey } from "@/lib/i18n";
 
 const REMINDERS = [
-  { value: "none", label: "No reminder" },
-  { value: "0", label: "When it starts" },
-  { value: "5", label: "5 minutes before" },
-  { value: "15", label: "15 minutes before" },
-  { value: "30", label: "30 minutes before" },
-  { value: "60", label: "1 hour before" },
-  { value: "120", label: "2 hours before" },
-  { value: "1440", label: "1 day before" },
+  { value: "none", label: tKey("No reminder") },
+  { value: "0", label: tKey("When it starts") },
+  { value: "5", label: tKey("5 minutes before") },
+  { value: "15", label: tKey("15 minutes before") },
+  { value: "30", label: tKey("30 minutes before") },
+  { value: "60", label: tKey("1 hour before") },
+  { value: "120", label: tKey("2 hours before") },
+  { value: "1440", label: tKey("1 day before") },
 ];
 
 /**
@@ -74,16 +75,16 @@ export function OutlookDialog({
         }
         toast(
           !data?.enabled
-            ? any ? "Saved." : "Saved. Nothing will be added to your Outlook."
+            ? any ? t("Saved.") : t("Saved. Nothing will be added to your Outlook.")
             : any
-              ? "Saved. Your Outlook updates in a few minutes."
+              ? t("Saved. Your Outlook updates in a few minutes.")
               : data.canWriteMine
-                ? "Saved. What Lantern Forms added to your Outlook comes out in a few minutes."
-                : "Saved. What Lantern Forms added to your Outlook comes out the next time you sign in with Microsoft."
+                ? t("Saved. What Lantern Forms added to your Outlook comes out in a few minutes.")
+                : t("Saved. What Lantern Forms added to your Outlook comes out the next time you sign in with Microsoft.")
         );
         onClose();
       },
-      onError: (e) => toast(errorMessage(e, "Couldn't save. Try again."), "error"),
+      onError: (e) => toast(errorMessage(e, t("Couldn't save. Try again.")), "error"),
     });
 
   const sites = data?.sites ?? [];
@@ -97,7 +98,7 @@ export function OutlookDialog({
     <ResponsiveDialog
       open={open}
       onOpenChange={(o) => !o && onClose()}
-      title="Add to my Outlook calendar"
+      title={t("Add to my Outlook calendar")}
       dialogClassName="w-[min(560px,calc(100vw-2rem))]"
       dialogBodyClassName="max-h-[min(70vh,680px)] overflow-y-auto scroll-thin"
       footer={
@@ -108,10 +109,10 @@ export function OutlookDialog({
             disabled={save.isPending || !p}
             className="min-h-[48px] flex-1 md:min-h-0 md:flex-none"
           >
-            None for me
+            {t("None for me")}
           </Button>
           <Button onClick={() => p && submit(p)} disabled={save.isPending || !p} className="min-h-[48px] flex-1 md:min-h-0 md:flex-none">
-            {save.isPending ? "Saving…" : "Save"}
+            {save.isPending ? t("Saving…") : t("Save")}
           </Button>
         </>
       }
@@ -119,73 +120,78 @@ export function OutlookDialog({
       {p && (
         <div className="space-y-6 pb-1">
           <p className="text-body text-ink">
-            Choose which calendar events go to your own Outlook calendar{data?.email ? <> ({data.email})</> : null} and how they arrive. They stay up to date when they change here. Nothing to set up in Outlook.
+            {data?.email
+              ? t("Choose which calendar events go to your own Outlook calendar ({email}) and how they arrive. They stay up to date when they change here. Nothing to set up in Outlook.", { email: data.email })
+              : t("Choose which calendar events go to your own Outlook calendar and how they arrive. They stay up to date when they change here. Nothing to set up in Outlook.")}
           </p>
           {data && !data.enabled && (
             <p className="rounded-input bg-status-amberBg px-3 py-2 text-label text-status-amberText">
-              Sending to Outlook isn't switched on yet. Your choices are kept, and events start arriving once it is.
+              {t("Sending to Outlook isn't switched on yet. Your choices are kept, and events start arriving once it is.")}
             </p>
           )}
 
           <section>
-            <SectionHead title="Sites" action={allSites ? "Clear" : "Select all"} onAction={() => (allSites ? set({ everySite: false, siteIds: [] }) : set({ everySite: true, siteIds: sites.map((s) => s.id) }))} />
+            <SectionHead title={t("Sites")} action={allSites ? t("Clear") : t("Select all")} onAction={() => (allSites ? set({ everySite: false, siteIds: [] }) : set({ everySite: true, siteIds: sites.map((s) => s.id) }))} />
             <ul className="max-h-[288px] overflow-y-auto scroll-thin rounded-card border border-hairline">
-              <Row on={p.everySite} onClick={() => set({ everySite: !p.everySite })} title="Events for every site" hint="Organization-wide: trainings, holidays, all-staff meetings" />
+              <Row on={p.everySite} onClick={() => set({ everySite: !p.everySite })} title={t("Events for every site")} hint={t("Organization-wide: trainings, holidays, all-staff meetings")} />
               {sites.map((s) => (
                 <Row key={s.id} on={p.siteIds.includes(s.id)} onClick={() => toggleSite(s.id)} title={s.name} />
               ))}
             </ul>
-            {sites.length === 0 && <p className="mt-2 text-label text-muted">You aren't assigned to any sites yet, so only every-site events can be added.</p>}
+            {sites.length === 0 && <p className="mt-2 text-label text-muted">{t("You aren't assigned to any sites yet, so only every-site events can be added.")}</p>}
           </section>
 
           <section>
-            <SectionHead title="Categories" />
+            <SectionHead title={t("Categories")} />
             <div className="flex flex-wrap gap-1.5">
               {(categories ?? []).map((c) => (
                 <CategoryToggle key={c.id} on={!p.mutedCategoryIds.includes(c.id)} color={categoryColor(c.colorSlot)} label={c.name} onClick={() => toggleCategory(c.id)} />
               ))}
-              <CategoryToggle on={!p.skipUncategorized} color={categoryColor(null)} label="No category" onClick={() => set({ skipUncategorized: !p.skipUncategorized })} />
+              <CategoryToggle on={!p.skipUncategorized} color={categoryColor(null)} label={t("No category")} onClick={() => set({ skipUncategorized: !p.skipUncategorized })} />
             </div>
-            <p className="mt-1.5 text-micro text-muted">Untick a category to leave its events out of your Outlook. Events added quietly carry the category's name, so a category of that name in your Outlook colors them.</p>
+            <p className="mt-1.5 text-micro text-muted">
+              {t("Untick a category to leave its events out of your Outlook. Events added quietly carry the category's name, so a category of that name in your Outlook colors them.")}
+            </p>
           </section>
 
           <section className="space-y-2">
-            <SectionHead title="How they arrive" />
+            <SectionHead title={t("How they arrive")} />
             <SwitchRow
               on={p.emailTeams}
               onChange={(emailTeams) => set({ emailTeams })}
-              title="Email me an invite for Teams meetings"
-              hint={p.emailTeams ? "An invite from whoever added the event, with the join link." : "Added quietly, no email. The join link is in the event."}
+              title={t("Email me an invite for Teams meetings")}
+              hint={p.emailTeams ? t("An invite from whoever added the event, with the join link.") : t("Added quietly, no email. The join link is in the event.")}
             />
             <SwitchRow
               on={p.emailOther}
               onChange={(emailOther) => set({ emailOther })}
-              title="Email me an invite for other events"
-              hint={p.emailOther ? "An invite from whoever added the event, and an email each time it changes." : "Added quietly to your calendar, no email."}
+              title={t("Email me an invite for other events")}
+              hint={p.emailOther ? t("An invite from whoever added the event, and an email each time it changes.") : t("Added quietly to your calendar, no email.")}
             />
             {data?.enabled && !data.canWriteMine && (!p.emailTeams || !p.emailOther) && (
               <p className="text-micro text-muted">
-                Adding events quietly uses your Microsoft sign-in, and Lantern Forms doesn't have it right now (you signed out, or
-                haven't signed in with Microsoft since this was turned on). Until you sign in again, they come as invites.
+                {t(
+                  "Adding events quietly uses your Microsoft sign-in, and Lantern Forms doesn't have it right now (you signed out, or haven't signed in with Microsoft since this was turned on). Until you sign in again, they come as invites."
+                )}
               </p>
             )}
           </section>
 
           <section className="space-y-2">
-            <SectionHead title="Events added quietly" />
+            <SectionHead title={t("Events added quietly")} />
             <div className="flex items-center justify-between gap-3 rounded-input border border-hairline px-3 py-2">
-              <span className="text-body font-semibold text-ink">Reminder</span>
+              <span className="text-body font-semibold text-ink">{t("Reminder")}</span>
               <div className="w-[200px]">
                 <Select
                   value={p.reminderMinutes === null ? "none" : String(p.reminderMinutes)}
                   onChange={(e) => set({ reminderMinutes: e.target.value === "none" ? null : Number(e.target.value) })}
-                  aria-label="Reminder"
-                  options={REMINDERS}
+                  aria-label={t("Reminder")}
+                  options={REMINDERS.map((r) => ({ value: r.value, label: t(r.label) }))}
                 />
               </div>
             </div>
-            <SwitchRow on={p.allDayFree} onChange={(allDayFree) => set({ allDayFree })} title="Show all-day events as free" hint="Holidays and deadlines don't block your time." />
-            <p className="text-micro text-muted">Invites follow your Outlook's own reminder and show-as settings.</p>
+            <SwitchRow on={p.allDayFree} onChange={(allDayFree) => set({ allDayFree })} title={t("Show all-day events as free")} hint={t("Holidays and deadlines don't block your time.")} />
+            <p className="text-micro text-muted">{t("Invites follow your Outlook's own reminder and show-as settings.")}</p>
           </section>
         </div>
       )}

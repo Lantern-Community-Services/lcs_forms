@@ -20,6 +20,7 @@ import { LockFormButton, useLocked } from "@/components/shell/FormLock";
 import { onQueueChange, queueStatus, type QueueStatus } from "./queue";
 import { useFormLanguage } from "@/lib/languages";
 import { LanguageMenu } from "@/components/formkit/LanguageSwitch";
+import { t } from "@/lib/i18n";
 
 /**
  * The form's Notifications tab: its routing (who's told about what), for
@@ -91,14 +92,14 @@ export function AppHostPage() {
     if (error instanceof ApiError && error.status === 401) return <Navigate to={`/signin?returnTo=${encodeURIComponent(`/apps/${slug}${page ? `/${page}` : ""}${search.toString() ? `?${search}` : ""}`)}`} replace />;
     return (
       <div className="p-6">
-        <Card><EmptyState title={errorMessage(error, "This form isn't available.")} /></Card>
+        <Card><EmptyState title={errorMessage(error, t("This form isn't available."))} /></Card>
       </div>
     );
   }
   const visible = runtime.pages.filter((p) => !p.hidden);
   const onRouting = canRoute && page === ROUTING_PAGE;
   const current = runtime.pages.find((p) => p.id === page) ?? visible[0] ?? runtime.pages[0];
-  if (!current) return <div className="p-6"><Card><EmptyState title="There's nothing here you can open." /></Card></div>;
+  if (!current) return <div className="p-6"><Card><EmptyState title={t("There's nothing here you can open.")} /></Card></div>;
   if (!onRouting && (!page || page !== current.id)) return <Navigate to={`/apps/${slug}/${current.id}${search.toString() ? `?${search}` : ""}`} replace />;
 
   // Opened from another screen (?back=, e.g. an entry from a resident's profile): a way back there, kept
@@ -136,28 +137,28 @@ export function AppHostPage() {
           ...visible.map((p) => ({ to: `/apps/${slug}/${p.id}${withDraft({})}`, label: p.label, tour: `app-tab-${p.id}` })),
           ...(canRoute
             // On a phone the bell alone: with the word, a form's fifth tab ran off the screen at "Notificat…".
-            ? [{ to: `/apps/${slug}/${ROUTING_PAGE}${withDraft({})}`, title: "Who this form tells, and when (Admins only)", label: <><Bell className="h-3.5 w-3.5" /> <span className="max-md:sr-only">Notifications</span></> }]
+            ? [{ to: `/apps/${slug}/${ROUTING_PAGE}${withDraft({})}`, title: t("Who this form tells, and when (Admins only)"), label: <><Bell className="h-3.5 w-3.5" /> <span className="max-md:sr-only">{t("Notifications")}</span></> }]
             : []),
         ]}
         actions={
           <>
-            {draft && <span className="rounded-pill bg-status-violetBg px-2 py-0.5 text-micro font-bold text-status-violetText">Draft</span>}
+            {draft && <span className="rounded-pill bg-status-violetBg px-2 py-0.5 text-micro font-bold text-status-violetText">{t("Draft")}</span>}
             <QueueBadge slug={slug} />
             {language.multiple && <LanguageMenu languages={language.languages} lang={language.lang} onChange={language.setLang} t={language.tr} />}
             {tutorial.available && (
-              <button type="button" data-tour="app-help" onClick={() => tutorial.start()} className={headerLinkClass} title="Show me how this form works">
-                <CircleHelp className="h-3.5 w-3.5" /> <span className="hidden sm:inline">Show me how</span>
+              <button type="button" data-tour="app-help" onClick={() => tutorial.start()} className={headerLinkClass} title={t("Show me how this form works")}>
+                <CircleHelp className="h-3.5 w-3.5" /> <span className="hidden sm:inline">{t("Show me how")}</span>
               </button>
             )}
             {runtime.shareable && !locked && (
-              <Link to={`/f/${slug}/share`} className={headerLinkClass} title="Your link and QR code: people without an account can fill this form in">
-                <QrCode className="h-3.5 w-3.5" /> <span className="hidden sm:inline">Share link</span>
+              <Link to={`/f/${slug}/share`} className={headerLinkClass} title={t("Your link and QR code: people without an account can fill this form in")}>
+                <QrCode className="h-3.5 w-3.5" /> <span className="hidden sm:inline">{t("Share link")}</span>
               </Link>
             )}
             {!draft && !locked && <LockFormButton base={`/apps/${slug}`} title={runtime.form.title} />}
             {runtime.canEdit && canOpenEditor && !locked && (
-              <Link to={`/admin/apps/${runtime.form.id}`} className={headerLinkClass} title="Edit this code form">
-                <Code2 className="h-3.5 w-3.5" /> <span className="hidden sm:inline">Edit</span>
+              <Link to={`/admin/apps/${runtime.form.id}`} className={headerLinkClass} title={t("Edit this code form")}>
+                <Code2 className="h-3.5 w-3.5" /> <span className="hidden sm:inline">{t("Edit")}</span>
               </Link>
             )}
           </>
@@ -231,7 +232,7 @@ export function QueueBadge({ slug }: { slug: string }) {
   return (
     <span className={cn("inline-flex items-center gap-1 rounded-pill px-2 py-0.5 text-micro font-semibold", s.failed.length ? "bg-status-redBg text-status-redText" : "bg-status-amberBg text-status-amberText")}>
       {s.online ? <RefreshCw className={cn("h-3 w-3", s.syncing && "animate-spin")} /> : <CloudOff className="h-3 w-3" />}
-      {s.failed.length ? `${s.failed.length} not saved` : s.pending ? `${s.pending} waiting to upload` : "Offline"}
+      {s.failed.length ? t("{n} not saved", { n: s.failed.length }) : s.pending ? t("{n} waiting to upload", { n: s.pending }) : t("Offline")}
     </span>
   );
 }
