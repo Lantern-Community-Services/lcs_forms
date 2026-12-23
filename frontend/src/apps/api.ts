@@ -1,4 +1,5 @@
 import { sendFile } from "@/lib/upload";
+import type { LanguageInfo } from "@/lib/languages";
 import { useQuery } from "@tanstack/react-query";
 import { api, API_BASE, ApiError } from "@/lib/api";
 import type { FormTutorial } from "@/lib/formEngine";
@@ -63,6 +64,9 @@ export interface AppRuntime {
   products?: boolean;
   /** form.json "tutorial": the guided tutorial, all of it (lib/tour/formTours.ts picks this person's steps). */
   tutorial?: FormTutorial | null;
+  /** form.json "languages" the site has on, its own first (lib/languages.tsx), and each other one's words (lang/<code>.json). */
+  languages?: LanguageInfo[];
+  strings?: Record<string, Record<string, string>>;
 }
 
 export const appKeys = {

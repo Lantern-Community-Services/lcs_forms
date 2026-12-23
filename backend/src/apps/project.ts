@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { lintTutorial } from "../forms/engine.js";
+import { BASE_LANGUAGE, LANGUAGE_CODE_RE, lintTutorial } from "../forms/engine.js";
 import { tutorialSchema } from "../tutorials/schema.js";
 import { manifestRoutingSchema } from "../forms/routingSchema.js";
 import { exportSettings } from "./exportSettings.js";
@@ -158,6 +158,19 @@ export const manifestSchema = z.object({
    * only when it starts with one of these (e.g. the old Gravity Forms page this form stands in for).
    */
   links: z.array(z.string().trim().url().startsWith("https://", "A link must start with https://").max(500)).max(20).optional(),
+  /**
+   * The languages the form can be used in, its own first (["en", "es"]; leave out for English only).
+   * Each other one has its words in lang/<code>.json — { "Words as written": "the same in that
+   * language" } — which t() from useLanguage() (@lcs/sdk) looks up; anything missing shows as
+   * written. A language is offered only while it's on the site's list (the MCP's list_languages).
+   * People switch language on the form; their Profile says which one it opens in.
+   */
+  languages: z
+    .array(z.string().trim().toLowerCase().regex(LANGUAGE_CODE_RE, "A language code is 2 or 3 letters, like \"es\" (Spanish)."))
+    .min(1)
+    .max(20)
+    .refine((l) => new Set(l).size === l.length, "A language is listed twice.")
+    .optional(),
   /** Who server code may email besides Lantern addresses: full addresses or "@domain". */
   email: z.object({ to: z.array(z.string().trim().min(3).max(200)).max(50).optional() }).strict().optional(),
   /**
@@ -414,4 +427,49 @@ A Lantern code form. Pages live in pages/, server logic in server/index.ts, and 
 who sees them, and who can read or void entries. See the SDK reference in the editor (or lcs-sdk.d.ts).
 `,
   };
+}
+
+
+// ── Languages ──────────────────────────────────────────────────────────────
+
+/** A code form's languages: its own first (form.json "languages"; English when it doesn't say). */
+export const codeFormLanguages = (manifest: Pick<Manifest, "languages">): string[] => manifest.languages ?? [BASE_LANGUAGE];
+
+/** Where a code form keeps one language's words. */
+export const languageFile = (code: string) => `lang/${code}.json`;
+
+/** One language's words (lang/<code>.json): words as written → that language. Empty when there's no usable file. */
+export function languageStrings(files: Files, code: string): Record<string, string> {
+  const text = files[languageFile(code)];
+  if (text === undefined) return {};
+  try {
+    const raw = JSON.parse(text) as unknown;
+    if (!raw || typeof raw !== "object" || Array.isArray(raw)) return {};
+    return Object.fromEntries(Object.entries(raw as Record<string, unknown>).filter((e): e is [string, string] => typeof e[1] === "string" && e[1].trim() !== ""));
+  } catch {
+    return {};
+  }
+}
+
+/** lang/*.json that won't load is an error; a listed language with no file yet, a warning. */
+export function languageFileProblems(files: Files, manifest: Manifest): { errors: FileProblem[]; warnings: FileProblem[] } {
+  const errors: FileProblem[] = [];
+  const warnings: FileProblem[] = [];
+  const [own, ...others] = codeFormLanguages(manifest);
+  for (const [path, text] of Object.entries(files)) {
+    if (!/^lang\/[^/]+\.json$/.test(path)) continue;
+    try {
+      const raw = JSON.parse(text) as unknown;
+      if (!raw || typeof raw !== "object" || Array.isArray(raw) || Object.values(raw as object).some((v) => typeof v !== "string")) {
+        errors.push({ file: path, message: "A language file is one object of words: { \"Words as written\": \"the same in that language\" }." });
+      }
+    } catch (e) {
+      errors.push({ file: path, message: `Not valid JSON: ${e instanceof Error ? e.message : String(e)}` });
+    }
+  }
+  for (const code of others) {
+    if (files[languageFile(code)] === undefined) warnings.push({ file: "form.json", message: `"${code}" is listed in "languages" but there's no ${languageFile(code)} yet, so the form shows its own words in it.` });
+  }
+  if (files[languageFile(own)] !== undefined) warnings.push({ file: languageFile(own), message: `"${own}" is the form's own language (first in "languages"): its words are the ones written in the pages, so this file isn't used.` });
+  return { errors, warnings };
 }
