@@ -19,7 +19,9 @@ import { FormRenderer, AnswerList, hasStepList, type SubmitExtra } from "@/compo
 import { DraftChooser, readLocalDraft, useDraftPick } from "@/components/formkit/serverDrafts";
 import { FillShareContext, fillApi, submitErrors, useFillForm } from "@/lib/builder";
 import { ApiError, api } from "@/lib/api";
-import { renderTemplate, type Errors, type FormDoc, type Values } from "@/lib/formEngine";
+import { localizeDoc, renderTemplate, type Errors, type FormDoc, type Tr, type Values } from "@/lib/formEngine";
+import { FormTextProvider, useFormLanguage } from "@/lib/languages";
+import { LanguageMenu } from "@/components/formkit/LanguageSwitch";
 import { useTenant } from "@/lib/queries";
 import { backFrom } from "@/lib/backLink";
 import type { TenantDetail } from "@/lib/types";
@@ -93,6 +95,13 @@ export function FillPage({ publicView = false, slug: slugProp, shareToken }: { p
   const inAccount = Boolean(caseManagement && draftKey && data && !data.form.isDraft && !data.closed && data.doc.settings.saveDrafts !== false && accessMode !== "public" && accessMode !== "link");
   const drafts = useDraftPick({ slug, draftKey, doc: data?.doc, formVersion: data?.form.version ?? null, enabled: inAccount && !done, round });
 
+  // The language it's shown in: ?lang=, what was picked on it in this tab, the person's Profile, or (signed
+  // out) the browser's — when the form has it. Answers are kept by question and choice, so switching midway
+  // keeps them, and the entry reads the same to staff whatever language it was filled in.
+  const language = useFormLanguage(slug, data?.languages, { url: search.get("lang"), profile: user?.language, signedIn: Boolean(user) && !publicView });
+  const shownDoc = useMemo(() => (data ? localizeDoc(data.doc, language.lang) : null), [data, language.lang]);
+  const t = language.tr;
+
   // The form's tutorial (its "tutorial"): the first time someone opens it, and from "Show me how".
   const values = useRef<Values>({});
   const tutorial = useFormTutorial({
@@ -124,7 +133,8 @@ export function FillPage({ publicView = false, slug: slugProp, shareToken }: { p
     );
   }
 
-  const { doc, form } = data;
+  const { form } = data;
+  const doc = shownDoc ?? data.doc;
   const prefill = tenantId && tenant.data ? prefillFor(doc, tenant.data) : null;
   // A form opened for a resident never opens with this device's unfinished answers about someone else.
   let start = drafts.state.phase === "ready" ? drafts.state.start : undefined;
@@ -147,7 +157,7 @@ export function FillPage({ publicView = false, slug: slugProp, shareToken }: { p
   /** No connection: keep it on the device; lib/fillQueue.ts uploads it later. */
   async function saveOnDevice(values: Values, extra: SubmitExtra) {
     try {
-      await enqueueFill({ clientId, slug, title: doc.title, userId: publicView ? null : (user?.id ?? null), values, siteCode: extra.siteCode, codeErrors: extra.codeErrors, formVersion: form.version, deviceKind: entryDeviceKind(), fillSeconds: extra.fillSeconds, shareToken: shareToken ?? null, draftId: extra.draftId });
+      await enqueueFill({ clientId, slug, title: doc.title, userId: publicView ? null : (user?.id ?? null), values, siteCode: extra.siteCode, codeErrors: extra.codeErrors, formVersion: form.version, deviceKind: entryDeviceKind(), fillSeconds: extra.fillSeconds, language: language.lang, shareToken: shareToken ?? null, draftId: extra.draftId });
     } catch {
       toast("No connection, and this device couldn't keep the entry. Try again once the internet is back.", "error");
       return;
@@ -165,7 +175,7 @@ export function FillPage({ publicView = false, slug: slugProp, shareToken }: { p
     try {
       // A file attached offline is only on the device, so the queue (which uploads it first) has to send this.
       if (canQueue && (!isOnline() || hasLocalFiles(values))) return await saveOnDevice(values, extra);
-      const res = await fillApi.submit(slug, { values, siteCode: extra.siteCode, clientId, codeErrors: extra.codeErrors, formVersion: form.version, deviceKind: entryDeviceKind(), fillSeconds: extra.fillSeconds, website_hp: extra.honeypot || undefined, ...(shareToken ? { shareToken } : {}), ...(extra.draftId ? { draftId: extra.draftId } : {}) });
+      const res = await fillApi.submit(slug, { values, siteCode: extra.siteCode, clientId, codeErrors: extra.codeErrors, formVersion: form.version, deviceKind: entryDeviceKind(), fillSeconds: extra.fillSeconds, language: language.lang, website_hp: extra.honeypot || undefined, ...(shareToken ? { shareToken } : {}), ...(extra.draftId ? { draftId: extra.draftId } : {}) });
       clearDraft();
       const conf = doc.settings.confirmation;
       if (conf?.type === "redirect" && conf.url) {
@@ -194,17 +204,19 @@ export function FillPage({ publicView = false, slug: slugProp, shareToken }: { p
   }
 
   const helpButton = tutorial.available && !done && (
-    <button type="button" data-tour="form-help" onClick={tutorial.start} className={headerLinkClass} title="Show me how this form works">
-      <CircleHelp className="h-3.5 w-3.5" /> <span className={publicView ? undefined : "hidden sm:inline"}>Show me how</span>
+    <button type="button" data-tour="form-help" onClick={tutorial.start} className={headerLinkClass} title={t("Show me how")}>
+      <CircleHelp className="h-3.5 w-3.5" /> <span className={publicView ? undefined : "hidden sm:inline"}>{t("Show me how")}</span>
     </button>
   );
+  // The form in another language: a menu in the header (each language in its own words).
+  const languageSwitch = language.multiple && <LanguageMenu languages={language.languages} lang={language.lang} onChange={language.setLang} t={t} />;
   // The form itself is on screen (not the confirmation, a closed notice or the list of saved drafts): it lays out its own sheet.
   const filling = !done && !data.closed && drafts.state.phase !== "checking" && drafts.state.phase !== "choose";
   // A form with a step list beside it gets a wider sheet.
   const wide = filling && hasStepList(doc);
   const content = (
     <>
-      {publicView && helpButton && <div className="mb-3 flex justify-end">{helpButton}</div>}
+      {publicView && (helpButton || languageSwitch) && <div className="mb-3 flex justify-end gap-4">{languageSwitch}{helpButton}</div>}
       {back && !locked && !done && (
         <Link to={back.to} className="mb-3 inline-flex min-h-[40px] items-center gap-1.5 text-label font-semibold text-accent hover:underline">
           <ArrowLeft className="h-4 w-4" /> {back.label}
@@ -223,7 +235,7 @@ export function FillPage({ publicView = false, slug: slugProp, shareToken }: { p
         </div>
         <div className={cn(!filling && "glass-form-pad")}>
           {done ? (
-            <Confirmation data={data} values={done.values} entryId={done.id} queued={done.queued} onAnother={another} slug={slug} locked={locked} back={back} />
+            <Confirmation data={data} doc={doc} t={t} translated={language.lang !== language.own} values={done.values} entryId={done.id} queued={done.queued} onAnother={another} slug={slug} locked={locked} back={back} />
           ) : data.closed ? (
             <div className="rounded-input border border-hairline bg-subtle px-4 py-6 text-center text-body text-ink">{data.closed}</div>
           ) : drafts.state.phase === "checking" ? (
@@ -265,22 +277,29 @@ export function FillPage({ publicView = false, slug: slugProp, shareToken }: { p
     </>
   );
 
+  // The form's words around its questions in the language it's shown in, laid out its way (right to left for Arabic).
+  const shown = (
+    <FormTextProvider value={t}>
+      <div lang={language.lang} dir={language.dir}>{content}</div>
+    </FormTextProvider>
+  );
   // In the app the form sits under its tabs (Form, Entries, Notifications), like a code form.
-  if (publicView) return <PublicShell wide={wide}>{content}</PublicShell>;
+  if (publicView) return <PublicShell wide={wide}>{shown}</PublicShell>;
   return (
     <>
-      <BuiltFormHeader slug={slug} actions={<>{helpButton}{!locked && <LockFormButton base={`/f/${slug}`} title={doc.title} />}</>} />
+      <BuiltFormHeader slug={slug} title={doc.title} actions={<>{languageSwitch}{helpButton}{!locked && <LockFormButton base={`/f/${slug}`} title={data.doc.title} />}</>} />
       {/* The form keeps a readable width, centered under the title and tabs (as a code form's narrower page is). */}
-      <Page className={BUILT_FORM_HEADER_WIDTH}><div className={cn("w-full", wide ? "max-w-[1020px]" : "max-w-[820px]")}>{content}</div></Page>
+      <Page className={BUILT_FORM_HEADER_WIDTH}><div className={cn("w-full", wide ? "max-w-[1020px]" : "max-w-[820px]")}>{shown}</div></Page>
     </>
   );
 }
 
-function Confirmation({ data, values, entryId, queued, onAnother, slug, locked, back }: { data: NonNullable<ReturnType<typeof useFillForm>["data"]>; values: Values; entryId: string | null; queued?: boolean; onAnother: () => void; slug: string; locked: boolean; back: { to: string; label: string } | null }) {
-  const conf = data.doc.settings.confirmation;
+function Confirmation({ data, doc, t, translated, values, entryId, queued, onAnother, slug, locked, back }: { data: NonNullable<ReturnType<typeof useFillForm>["data"]>; /** The form in the language it was filled in. */ doc: FormDoc; t: Tr; translated: boolean; values: Values; entryId: string | null; queued?: boolean; onAnother: () => void; slug: string; locked: boolean; back: { to: string; label: string } | null }) {
+  const conf = doc.settings.confirmation;
+  const fallback = translated ? `<p>${t("Your answers were sent.")}</p>` : "<p>Thanks — your response has been saved.</p>";
   const html = useMemo(
-    () => renderTemplate(conf?.message || "<p>Thanks — your response has been saved.</p>", { values, doc: data.doc, user: data.user, entry: { id: entryId ?? "" }, html: true }),
-    [conf?.message, values, data, entryId]
+    () => renderTemplate(conf?.message || fallback, { values, doc, user: data.user, entry: { id: entryId ?? "" }, html: true }),
+    [conf?.message, fallback, values, doc, data.user, entryId]
   );
   return (
     <div>
@@ -289,10 +308,14 @@ function Confirmation({ data, values, entryId, queued, onAnother, slug, locked, 
         // number) that only happen once the server has it, so it isn't shown.
         <div className="flex items-start gap-3 rounded-card border border-status-amberDot/40 bg-status-amberBg p-4">
           <CloudOff className="mt-0.5 h-6 w-6 shrink-0 text-status-amberText" />
-          <div className="text-body-lg text-ink">
-            <p className="font-semibold">Saved on this device.</p>
-            <p className="mt-1 text-muted">There's no connection right now. It uploads by itself as soon as the internet is back. You can fill in another or leave this screen.</p>
-          </div>
+          {translated ? (
+            <p className="text-body-lg font-semibold text-ink">{t("Saved on this device. It will be sent when you're back online.")}</p>
+          ) : (
+            <div className="text-body-lg text-ink">
+              <p className="font-semibold">Saved on this device.</p>
+              <p className="mt-1 text-muted">There's no connection right now. It uploads by itself as soon as the internet is back. You can fill in another or leave this screen.</p>
+            </div>
+          )}
         </div>
       ) : (
         <div className="flex items-start gap-3 rounded-card border border-status-greenDot/40 bg-status-greenBg p-4">
@@ -303,12 +326,12 @@ function Confirmation({ data, values, entryId, queued, onAnother, slug, locked, 
       {conf?.showSummary && (
         <div className="mt-5">
           <p className="kicker mb-1">Your answers</p>
-          <AnswerList doc={data.doc} values={values} />
+          <AnswerList doc={doc} values={values} />
         </div>
       )}
       <div className="mt-6 flex flex-wrap gap-2">
         {back && !locked && <Link to={back.to}><Button><ArrowLeft className="h-4 w-4" /> {back.label}</Button></Link>}
-        <Button variant="secondary" onClick={onAnother}>Fill in another</Button>
+        <Button variant="secondary" onClick={onAnother}>{t("Fill in another")}</Button>
         {data.canReadEntries && entryId && !locked && <Link to={`/f/${slug}/entries/${entryId}`}><Button variant="ghost">View this entry</Button></Link>}
       </div>
     </div>

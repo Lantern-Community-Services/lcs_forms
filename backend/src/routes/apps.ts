@@ -24,6 +24,7 @@ import { allowReading, readReceipt, ReceiptError, receiptReaderReady } from "../
 import { identifyProduct, readInvoice } from "../services/invoiceReader.js";
 import { LookupError, lookupProduct, productLookupReady } from "../services/productLookup.js";
 import { fillMetaFields } from "../forms/fillMeta.js";
+import { appLanguages } from "../apps/languages.js";
 import { noteActionFailure } from "../services/devlog.js";
 import {
   createProject, draftFiles, duplicateProject, exportProject, importProject, listProjects, projectDetail, publishProject, restoreProjectVersion,
@@ -245,6 +246,8 @@ appsRouter.get(
       // Optional platform features this site has switched on.
       ai: { receipts: receiptReaderReady() },
       products: productLookupReady(),
+      // form.json "languages" the site has on, and their words (apps/languages.ts).
+      ...(await appLanguages(app)),
     });
   })
 );

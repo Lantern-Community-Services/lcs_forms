@@ -24,8 +24,11 @@ export function BuiltFormHeader({
   slug,
   actions,
   fallback,
+  title: shownTitle,
 }: {
   slug: string;
+  /** The form's title in the language it's shown in (the fill page's language switch). */
+  title?: string;
   /** Extra links before the usual ones (the fill page's "Show me how" and "Hide nav bar"; a basic form locks to its own page only). */
   actions?: ReactNode;
   fallback?: { title: string; id: string; isAdmin: boolean; canReadEntries: boolean };
@@ -35,7 +38,7 @@ export function BuiltFormHeader({
   const locked = Boolean(useLocked());
   const desktop = useDeviceKind() === "desktop";
 
-  const title = data?.doc.title ?? data?.form.title ?? fallback?.title ?? "";
+  const title = shownTitle || (data?.doc.title ?? data?.form.title ?? fallback?.title ?? "");
   const formId = data?.form.id ?? fallback?.id;
   const isAdmin = (data?.isAdmin ?? fallback?.isAdmin ?? false) && can("forms.manage");
   const canReadEntries = data?.canReadEntries ?? fallback?.canReadEntries ?? false;
