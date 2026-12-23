@@ -23,6 +23,7 @@ import { usePrefs, type ThemeName } from "@/lib/prefs";
 import type { LandingPage } from "@/lib/types";
 import { errorMessage } from "@/lib/utils";
 import { useSiteLanguages } from "@/lib/languages";
+import { t } from "@/lib/i18n";
 
 const AVATAR_COLORS = [
   "#1d4ed8", "#7c3aed", "#be123c", "#c2410c",
@@ -50,7 +51,7 @@ export function ProfilePage() {
   const toast = useToast();
   const [avatarColor, setAvatarColor] = useState(user?.avatarColor ?? "#2c3453");
   const [landing, setLanding] = useState<LandingPage>(currentLanding(user?.defaultLandingPage));
-  const [formLanguage, setFormLanguage] = useState(user?.language ?? "en");
+  const [language, setLanguage] = useState(user?.language ?? "en");
   const { data: languages } = useSiteLanguages();
   const [preferenceStatus, setPreferenceStatus] = useState<"idle" | "saving" | "saved" | "error">("idle");
 
@@ -106,10 +107,11 @@ export function ProfilePage() {
     void savePreferences({ defaultLandingPage: next }, () => setLanding(previous));
   }
 
-  function changeFormLanguage(value: string) {
-    const previous = formLanguage;
-    setFormLanguage(value);
-    void savePreferences({ language: value === "en" ? null : value }, () => setFormLanguage(previous));
+  // The whole site switches to it once saved (lib/i18n.tsx remounts the app); forms open in it when they have it.
+  function changeLanguage(value: string) {
+    const previous = language;
+    setLanguage(value);
+    void savePreferences({ language: value === "en" ? null : value }, () => setLanguage(previous));
   }
 
   const themeSwatch = (option: (typeof THEMES)[number]) => (
@@ -245,6 +247,23 @@ export function ProfilePage() {
         </div>
       </Card>
 
+      {/* Only once the site has a language besides English switched on (services/languages.ts). */}
+      {languages && languages.length > 1 && (
+        <Card className="page-list-item-enter mb-4 p-5" style={{ animationDelay: "65ms" }}>
+          <p className="kicker">{t("Language")}</p>
+          <p className="mt-1 text-label text-muted">{t("Lantern Forms is shown in this language. Forms open in it when they have it, and you can switch any form from its header.")}</p>
+          <div className="mt-3">
+            <Select
+              value={language}
+              onChange={(e) => changeLanguage(e.target.value)}
+              options={languages.map((l) => ({ value: l.code, label: l.native === l.name ? l.native : `${l.native} (${l.name})` }))}
+              disabled={preferenceStatus === "saving"}
+              aria-label={t("Language")}
+            />
+          </div>
+        </Card>
+      )}
+
       <Card className="page-list-item-enter mb-4 p-5" style={{ animationDelay: "70ms" }}>
         <div className="flex min-h-4 items-center justify-between gap-3">
           <p className="kicker">Default landing page</p>
@@ -256,22 +275,6 @@ export function ProfilePage() {
         <div className="mt-3">
           <Select value={landing} onChange={(e) => changeLanding(e.target.value)} options={landingOptions} disabled={preferenceStatus === "saving"} aria-label="Default landing page" />
         </div>
-        {/* Only once the site has a language besides English (services/languages.ts). */}
-        {languages && languages.length > 1 && (
-          <div className="mt-5 border-t border-hairline pt-4">
-            <p className="kicker">Forms open in</p>
-            <p className="mt-1 text-label text-muted">The language forms open in when they have it. The rest open in English. You can still switch on any form.</p>
-            <div className="mt-3">
-              <Select
-                value={formLanguage}
-                onChange={(e) => changeFormLanguage(e.target.value)}
-                options={languages.map((l) => ({ value: l.code, label: l.native === l.name ? l.name : `${l.native} (${l.name})` }))}
-                disabled={preferenceStatus === "saving"}
-                aria-label="Forms open in"
-              />
-            </div>
-          </div>
-        )}
       </Card>
 
       <NotificationSettings delay="80ms" />

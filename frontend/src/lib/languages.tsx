@@ -18,9 +18,11 @@ export interface LanguageInfo {
   native: string;
   dir: "ltr" | "rtl";
   ui: Record<string, string>;
+  /** The site's own words (lib/i18n.tsx), from /users/languages only. */
+  site?: Record<string, string>;
 }
 
-/** The site's switched-on languages, English first (Profile's "Forms open in"). */
+/** The site's switched-on languages, English first, with their words (Profile's Language, lib/i18n.tsx). */
 export function useSiteLanguages(enabled = true) {
   return useQuery({ queryKey: ["languages"], queryFn: () => api.get<LanguageInfo[]>("/users/languages"), staleTime: 5 * 60_000, enabled });
 }
