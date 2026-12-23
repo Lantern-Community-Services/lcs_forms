@@ -2,10 +2,13 @@
 # separate switches in Settings → Code security; this file only schedules the
 # routine bumps. One grouped PR per package set per month keeps the noise down;
 # a security advisory still gets its own PR right away once alerts are on.
+# They go into dev, so a bump runs on the dev site before prod (GitHub always opens
+# security updates against main).
 version: 2
 updates:
   - package-ecosystem: npm
     directory: /backend
+    target-branch: dev
     schedule:
       interval: monthly
     groups:
@@ -16,6 +19,7 @@ updates:
 
   - package-ecosystem: npm
     directory: /frontend
+    target-branch: dev
     schedule:
       interval: monthly
     groups:
@@ -26,18 +30,21 @@ updates:
 
   - package-ecosystem: github-actions
     directory: /
+    target-branch: dev
     schedule:
       interval: monthly
     labels: [dependencies, ci]
 
   - package-ecosystem: docker
     directory: /backend
+    target-branch: dev
     schedule:
       interval: monthly
     labels: [dependencies, docker]
 
   - package-ecosystem: docker
     directory: /frontend
+    target-branch: dev
     schedule:
       interval: monthly
     labels: [dependencies, docker]
