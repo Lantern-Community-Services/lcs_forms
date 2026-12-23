@@ -57,9 +57,7 @@ const stamp = Date.now().toString(36);
 const today = todayNY();
 const SIG = `data:image/png;base64,${"A".repeat(200)}`;
 const before = await prisma.setting.findUnique({ where: { key: "caseManagement" } });
-const { setSetting } = await import("../src/services/settings.js");
-// Through the service, so its few seconds of memory of the setting are cleared too.
-const setSwitch = (on: boolean) => setSetting("caseManagement", String(on));
+const setSwitch = (on: boolean) => prisma.setting.upsert({ where: { key: "caseManagement" }, create: { key: "caseManagement", value: String(on) }, update: { value: String(on) } });
 const actor = { id: null, name: "Caseload check" };
 
 try {
@@ -94,7 +92,7 @@ try {
   await lead(r6.id, cmA.id);
   const task = (t: { id: string; siteId: string }, key: string, label: string, due: string, status = "open") =>
     prisma.tenantTask.create({ data: { tenantId: t.id, siteId: t.siteId, key, label, dueOn: day(due), status } });
-  await task(r1, "benefits_check", "Benefits Check", addDays(today, -5));
+  await task(r1, "housing_assessment", "Housing Assessment", addDays(today, -5));
   await task(r1, "face_sheet_annual", "Annual Face Sheet", addDays(today, 20));
   await task(r1, "psychosocial_annual", "Annual Psychosocial", addDays(today, -40), "done");
   await task(r1, "initial_assessment", "Initial Assessment", addDays(today, -60), "cancelled"); // no longer owed: never shown
@@ -102,11 +100,11 @@ try {
   const oldFaceSheet = await prisma.tenantTask.create({
     data: { tenantId: r1.id, siteId: siteB.id, key: "face_sheet", label: "Face Sheet", dueOn: day(addDays(today, -397)), status: "done", doneOn: day(addDays(today, -398)), doneByName: "Rowan Former" },
   });
-  await task(r2, "benefits_check", "Benefits Check", addDays(today, 3));
-  await task(r3, "benefits_check", "Benefits Check", addDays(today, 10));
+  await task(r2, "housing_assessment", "Housing Assessment", addDays(today, 3));
+  await task(r3, "housing_assessment", "Housing Assessment", addDays(today, 10));
   await task(r4, "hmis_project_exit", "HMIS Project Exit Assessment", addDays(today, 5));
-  await task(r4, "benefits_check", "Benefits Check", addDays(today, -1)); // left: only the exit assessment counts
-  await task(r6, "benefits_check", "Benefits Check", addDays(today, 1));
+  await task(r4, "housing_assessment", "Housing Assessment", addDays(today, -1)); // left: only the exit assessment counts
+  await task(r6, "housing_assessment", "Housing Assessment", addDays(today, 1));
 
   // A Contact Form (the slug the caseload reads) with a note about Arden.
   const contactSlug = "contact-form";
@@ -122,7 +120,7 @@ try {
   });
 
   // Applicants: one at each supportive site.
-  await prisma.applicant.create({ data: { siteId: siteA.id, firstName: "Hollis", lastName: `Applicant ${stamp}`, stage: "contacting", stageDate: day(addDays(today, -4)) } });
+  await prisma.applicant.create({ data: { siteId: siteA.id, firstName: "Hollis", lastName: `Applicant ${stamp}`, stage: "eligible", stageDate: day(addDays(today, -4)) } });
   await prisma.applicant.create({ data: { siteId: siteB.id, firstName: "Ives", lastName: `Applicant ${stamp}`, stage: "referred", stageDate: day(today) } });
 
   // A form with a sign-off by the site's managers; Casey files one at site A.
@@ -172,7 +170,7 @@ try {
   check(names(mine) === "Arden,Dell", `Casey's own caseload is Arden and Dell (who left): ${names(mine)}`);
   check(mine.sites.length === 1 && mine.sites[0].id === siteA.id, "only Casey's own supportive site");
   const arden = mine.residents.find((x) => x.id === r1.id)!;
-  check(arden.tasks.length === 2 && arden.tasks[0].key === "benefits_check" && mine.taskForms.benefits_check?.includes("benefits"), "Arden's open tasks, soonest first, with the form that does each (the done one left out)");
+  check(arden.tasks.length === 2 && arden.tasks[0].key === "housing_assessment" && mine.taskForms.housing_assessment?.includes("housing-assessment"), "Arden's open tasks, soonest first, with the form that does each (the done one left out)");
   check(arden.site === siteA.code, "a resident's site is its code");
   check(arden.away?.reason === "Hospital" && arden.living && arden.movedOutOn === null, "Arden is living there and away");
   check(arden.lastContact?.byName === cmA.name, "Arden's last contact is Casey's note");
@@ -198,7 +196,7 @@ try {
 
   // ── Applicants ──
   const apps = await caseloadApplicants(await as(cmA), {});
-  check(apps.items.length === 1 && apps.items[0].stage === "contacting" && apps.items[0].site.code === siteA.code && apps.items[0].daysInStage === 4, "Casey sees site A's applicant, 4 days into contacting them");
+  check(apps.items.length === 1 && apps.items[0].stage === "eligible" && apps.items[0].site.code === siteA.code && apps.items[0].daysInStage === 4, "Casey sees site A's applicant, 4 days eligible");
   const staffPerms = (await as(staffA)).permissions;
   if (!staffPerms.includes("roster.edit" as never)) await refuses(caseloadApplicants(await as(staffA), {}), /Applicants are for/, "staff who can't edit the roster can't read applicants");
   else check(true, "site staff can edit the roster, so they may read applicants (as on the Applicants page)");
@@ -212,16 +210,16 @@ try {
   check((await caseloadSignOffs(await as(admin))).every((s) => s.entryId !== filed.id), "an Admin could sign it but isn't asked to, so it isn't on theirs");
 
   // ── Ticking items off by hand ──
-  await refuses(caseloadSettleTask(await as(staffA), { tenantId: r1.id, key: "benefits_check", dueOn: addDays(today, -5), status: "done" }), /edit the roster or client information/, "staff who edit neither the roster nor client information can't tick items off");
-  await refuses(caseloadSettleTask(await as(cmA), { tenantId: r1.id, key: "benefits_check", dueOn: addDays(today, -5), status: "skipped" }), /Say why/, "Not needed needs a reason");
-  await refuses(caseloadSettleTask(await as(cmA), { tenantId: r1.id, key: "benefits_check", dueOn: addDays(today, -5), status: "done", doneOn: addDays(today, 1) }), /future/, "done on can't be in the future");
-  await refuses(caseloadSettleTask(await as(cmA), { tenantId: r6.id, key: "benefits_check", dueOn: addDays(today, 1), status: "done" }), /isn't open any more/, "an item at another site can't be ticked off");
-  const ticked = await caseloadSettleTask(await as(cmA), { tenantId: r1.id, key: "benefits_check", dueOn: addDays(today, -5), status: "done", note: "Visited, all fine" });
-  check(ticked.status === "done" && ticked.next?.key === "benefits_check", `Casey ticks Arden's benefits check off and the next one, 90 days on, is made (${ticked.next?.dueOn})`);
-  const tickedRow = await prisma.tenantTask.findFirst({ where: { tenantId: r1.id, key: "benefits_check", dueOn: day(addDays(today, -5)) } });
+  await refuses(caseloadSettleTask(await as(staffA), { tenantId: r1.id, key: "housing_assessment", dueOn: addDays(today, -5), status: "done" }), /edit the roster or client information/, "staff who edit neither the roster nor client information can't tick items off");
+  await refuses(caseloadSettleTask(await as(cmA), { tenantId: r1.id, key: "housing_assessment", dueOn: addDays(today, -5), status: "skipped" }), /Say why/, "Not needed needs a reason");
+  await refuses(caseloadSettleTask(await as(cmA), { tenantId: r1.id, key: "housing_assessment", dueOn: addDays(today, -5), status: "done", doneOn: addDays(today, 1) }), /future/, "done on can't be in the future");
+  await refuses(caseloadSettleTask(await as(cmA), { tenantId: r6.id, key: "housing_assessment", dueOn: addDays(today, 1), status: "done" }), /isn't open any more/, "an item at another site can't be ticked off");
+  const ticked = await caseloadSettleTask(await as(cmA), { tenantId: r1.id, key: "housing_assessment", dueOn: addDays(today, -5), status: "done", note: "Visited, all fine" });
+  check(ticked.status === "done" && ticked.next?.key === "housing_assessment", `Casey ticks Arden's housing assessment off and the next month's is made (${ticked.next?.dueOn})`);
+  const tickedRow = await prisma.tenantTask.findFirst({ where: { tenantId: r1.id, key: "housing_assessment", dueOn: day(addDays(today, -5)) } });
   check(tickedRow?.status === "done" && tickedRow.doneByName === cmA.name && tickedRow.note === "Visited, all fine", "the item is done, by Casey, with her note");
   check((await prisma.auditEvent.count({ where: { tenantId: r1.id, action: "tenant.task" } })) === 1, "and it's in the audit log");
-  await refuses(caseloadSettleTask(await as(cmA), { tenantId: r1.id, key: "benefits_check", dueOn: addDays(today, -5), status: "done" }), /isn't open any more/, "ticking the same item twice is refused");
+  await refuses(caseloadSettleTask(await as(cmA), { tenantId: r1.id, key: "housing_assessment", dueOn: addDays(today, -5), status: "done" }), /isn't open any more/, "ticking the same item twice is refused");
   const skippedTask = await caseloadSettleTask(await as(managerA), { tenantId: r1.id, key: "face_sheet_annual", dueOn: addDays(today, 20), status: "skipped", note: "Done in PlanStreet" });
   check(skippedTask.status === "skipped", "Mona marks Arden's annual face sheet not needed, with the reason");
 
@@ -270,28 +268,28 @@ try {
   const { checklist: ardenList, ...ardenAlone } = ardenFull;
   const ardenNow = (await caseloadResidents(await as(cmA), {})).residents.find((x) => x.id === r1.id);
   check(JSON.stringify(ardenAlone) === JSON.stringify(ardenNow), "tenant() gives Arden exactly as residents() does");
-  // Ticking one off (done or not needed) made the next one, 90 days or a year on.
+  // Ticking one off (done or not needed) made the next month's and the next year's.
   check(
-    shape(ardenList) === "face_sheet:done,psychosocial_annual:done,benefits_check:done,face_sheet_annual:skipped,benefits_check:open,face_sheet_annual:open",
+    shape(ardenList) === "face_sheet:done,psychosocial_annual:done,housing_assessment:done,face_sheet_annual:skipped,housing_assessment:open,face_sheet_annual:open",
     `with every checklist item by due date, the one done at her old site too, never the cancelled one: ${shape(ardenList)}`
   );
-  check(shape(ardenFull.tasks.map((k) => ({ ...k, status: "open" }))) === "benefits_check:open,face_sheet_annual:open", "and her open ones are her tasks, as in residents()");
-  const byHand = ardenList.find((k) => k.key === "benefits_check" && k.status === "done")!;
+  check(shape(ardenFull.tasks.map((k) => ({ ...k, status: "open" }))) === "housing_assessment:open,face_sheet_annual:open", "and her open ones are her tasks, as in residents()");
+  const byHand = ardenList.find((k) => k.key === "housing_assessment" && k.status === "done")!;
   check(
-    byHand.doneOn === today && byHand.doneByName === cmA.name && byHand.note === "Visited, all fine" && byHand.entryRef === null && byHand.forms.includes("benefits"),
+    byHand.doneOn === today && byHand.doneByName === cmA.name && byHand.note === "Visited, all fine" && byHand.entryRef === null && byHand.forms.includes("housing-assessment"),
     "the item Casey ticked off by hand: when, by whom, her note, no entry, and the form that does it"
   );
   const notNeeded = ardenList.find((k) => k.status === "skipped")!;
   check(notNeeded.doneByName === managerA.name && notNeeded.note === "Done in PlanStreet", "the one Mona marked not needed, with her reason");
   check((await caseloadTenant(await as(managerA), { id: r1.id }))?.id === r1.id, "Mona manages the roster, so she reads Arden too");
   const dellFull = await caseloadTenant(await as(cmA), { id: r4.id });
-  check(dellFull && !dellFull.living && dellFull.movedOutOn === addDays(today, -2) && shape(dellFull.checklist) === "hmis_project_exit:open" && dellFull.tasks.length === 1, "Dell has left: he owes only the exit assessment, not the benefits check from before");
+  check(dellFull && !dellFull.living && dellFull.movedOutOn === addDays(today, -2) && shape(dellFull.checklist) === "hmis_project_exit:open" && dellFull.tasks.length === 1, "Dell has left: he owes only the exit assessment, not the housing item from before");
   const emeryFull = await caseloadTenant(await as(cmA), { id: r5.id });
   check(emeryFull && !emeryFull.living && emeryFull.movedInOn === null && emeryFull.checklist.length === 0, "Emery hasn't moved in: nothing on his checklist yet");
   const ref = `entry-${stamp}`;
-  check((await completeForForm({ tenantId: r3.id, formSlug: "benefits", entryId: ref, at: new Date(), byName: cmA.name }))?.entryRef === ref, "filing Benefits about Corin ticks his item off");
+  check((await completeForForm({ tenantId: r3.id, formSlug: "housing-assessment", entryId: ref, at: new Date(), byName: cmA.name }))?.entryRef === ref, "filing a Housing Assessment about Corin ticks his item off");
   const corinList = (await caseloadTenant(await as(cmA), { id: r3.id }))?.checklist ?? [];
-  check(shape(corinList) === "benefits_check:done,benefits_check:open" && corinList[0].entryRef === ref, "tenant() names the entry that did it, and the next one is open");
+  check(shape(corinList) === "housing_assessment:done,housing_assessment:open" && corinList[0].entryRef === ref, "tenant() names the entry that did it, and next month's is open");
   check((await caseloadTenant(await as(cmA), { id: r6.id })) === null, "a resident at a site that isn't Casey's: null");
   check((await caseloadTenant(await as(admin), { id: r6.id }))?.site === siteB.code, "an Admin reads Fenn at site B");
   check((await caseloadTenant(await as(admin), { id: r7.id })) === null, "nobody at the shelter: only supportive sites have a caseload");
@@ -408,10 +406,10 @@ export default defineServer({
   check(adminPlans.ok && (adminPlans.value as { n: number }).n === 3 && (adminPlans.value as { siteless: boolean }).siteless === true, "an Admin reads all three");
   const staffPlans = await runAction(app, await as(staffA), "plans", {});
   check(staffPlans.ok && (staffPlans.value as { n: number }).n === 1, "site staff see their site's entries there too (the form's setting), so the form may read them for them");
-  const viaTick = await runAction(app, await as(cmA), "tick", { tenantId: r2.id, key: "benefits_check", dueOn: addDays(today, 3), status: "done" });
+  const viaTick = await runAction(app, await as(cmA), "tick", { tenantId: r2.id, key: "housing_assessment", dueOn: addDays(today, 3), status: "done" });
   check(viaTick.ok && (viaTick.value as { status: string }).status === "done", "a code form ticks an item off in the sandbox");
   const draftApp = await loadApp(code, true);
-  const viaDraft = await runAction(draftApp, await as(cmA), "tick", { tenantId: r6.id, key: "benefits_check", dueOn: addDays(today, 1), status: "done" });
+  const viaDraft = await runAction(draftApp, await as(cmA), "tick", { tenantId: r6.id, key: "housing_assessment", dueOn: addDays(today, 1), status: "done" });
   check(!viaDraft.ok && /draft/.test(viaDraft.error ?? ""), "but never from the draft");
   const guest = await runAction(app, guestFor((await as(cmA))!), "board", {}).catch((e: Error) => ({ ok: false, error: e.message }) as const);
   check(!guest.ok, `a share-link guest can't read it: ${"error" in guest ? guest.error : ""}`);

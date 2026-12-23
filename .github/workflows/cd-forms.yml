@@ -1,7 +1,11 @@
 # Lantern Forms – build and deploy
 #
-# push to main  -> build both images, deploy to dev, smoke test
-#               -> wait for approval on the "prod" environment, then deploy the same images to prod
+# push to dev   -> build the images, deploy to the dev site, smoke test
+# push to main  -> build the images, wait for approval on the "prod" environment, deploy to prod
+#
+# Each site has its own branch, so work can stay on the dev site for as long as it needs without
+# holding up prod, and a fix can go to prod on its own. After anything is merged into main, merge
+# main back into dev, so dev always has everything prod has (infra/README.md, How a change ships).
 #
 # Auth is OIDC against the user-assigned managed identity id-forms-deploy (no stored secrets).
 # Per-environment values live in GitHub environment *variables* (Settings -> Environments):
@@ -19,22 +23,21 @@ name: cd-forms
 
 on:
   push:
-    branches: [main]
+    branches: [main, dev]
     # Infra scripts and docs don't change the images; don't redeploy prod for them.
     paths-ignore:
       - 'infra/**'
       - '**.md'
-  # No pull_request trigger: the build job runs in the "dev" environment, whose
-  # protection rules only admit main, so a PR run is always rejected (and it would
-  # push images to ACR). ci.yml is the PR build check.
+  # No pull_request trigger: it would push images to ACR. ci.yml is the PR build check.
+  # Run by hand, it deploys the branch it's run on: dev or main, nothing else.
   workflow_dispatch:
 
-# One deploy at a time: a second merge waits for the first run to finish instead
-# of restarting the api in the middle of its health wait (run 61, 2026-11-05).
-# cancel-in-progress stays false so a run waiting on the prod approval isn't
-# cancelled; approve only the newest one so an older image never goes out last.
+# One deploy at a time for each site: a second merge waits for the first run to finish
+# instead of restarting the api in the middle of its health wait (run 61, 2026-11-05).
+# A run waiting on the prod approval holds up only later prod runs, never the dev site.
+# cancel-in-progress stays false so that waiting run isn't cancelled.
 concurrency:
-  group: cd-forms
+  group: cd-forms-${{ github.ref_name }}
   cancel-in-progress: false
 
 permissions:
@@ -46,8 +49,9 @@ env:
 
 jobs:
   build:
+    if: github.ref == 'refs/heads/dev' || github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
-    environment: dev            # build once with dev's deploy identity; images are env-agnostic except BACKEND_URL
+    environment: dev            # both branches build with dev's deploy identity, so prod's approval is only asked for the deploy
     outputs:
       tag: ${{ steps.meta.outputs.tag }}
       migration: ${{ steps.meta.outputs.migration }}
@@ -76,20 +80,20 @@ jobs:
             -t $ACR/lcs-forms-api:${{ steps.meta.outputs.tag }} backend
           docker push $ACR/lcs-forms-api:${{ steps.meta.outputs.tag }}
 
-      # BACKEND_URL is baked into the frontend at build time, so one web image per environment.
-      # If Collin moves BACKEND_URL to a runtime rewrite, drop the -prod build and reuse one tag.
-      - name: Build and push web images (dev + prod)
+      # BACKEND_URL is baked into the frontend at build time, so the web image is made for one
+      # site: the branch's own (vars.BACKEND_URL is dev's, since this job runs in dev's environment).
+      - name: Build and push the web image for this branch's site
+        env:
+          SITE: ${{ github.ref == 'refs/heads/main' && 'prod' || 'dev' }}
+          BACKEND_URL: ${{ github.ref == 'refs/heads/main' && 'https://app-forms-api-prod.azurewebsites.net' || vars.BACKEND_URL }}
         run: |
-          docker build --build-arg GIT_SHA=${{ steps.meta.outputs.tag }} --build-arg BUILD_NUMBER=${{ github.run_number }} --build-arg BACKEND_URL=${{ vars.BACKEND_URL }} \
-            -t $ACR/lcs-forms-web:${{ steps.meta.outputs.tag }}-dev frontend
-          docker build --build-arg GIT_SHA=${{ steps.meta.outputs.tag }} --build-arg BUILD_NUMBER=${{ github.run_number }} --build-arg BACKEND_URL=https://app-forms-api-prod.azurewebsites.net \
-            -t $ACR/lcs-forms-web:${{ steps.meta.outputs.tag }}-prod frontend
-          docker push $ACR/lcs-forms-web:${{ steps.meta.outputs.tag }}-dev
-          docker push $ACR/lcs-forms-web:${{ steps.meta.outputs.tag }}-prod
+          docker build --build-arg GIT_SHA=${{ steps.meta.outputs.tag }} --build-arg BUILD_NUMBER=${{ github.run_number }} --build-arg BACKEND_URL="$BACKEND_URL" \
+            -t "$ACR/lcs-forms-web:${{ steps.meta.outputs.tag }}-$SITE" frontend
+          docker push "$ACR/lcs-forms-web:${{ steps.meta.outputs.tag }}-$SITE"
 
   deploy-dev:
     needs: build
-    if: github.event_name != 'pull_request'
+    if: github.ref == 'refs/heads/dev'
     runs-on: ubuntu-latest
     environment: dev
     steps:
@@ -145,8 +149,8 @@ jobs:
           echo "smoke test failed"; exit 1
 
   deploy-prod:
-    needs: [build, deploy-dev]
-    if: ${{ github.event_name != 'pull_request' && vars.PROD_READY == 'true' }}
+    needs: build
+    if: github.ref == 'refs/heads/main' && vars.PROD_READY == 'true'
     runs-on: ubuntu-latest
     environment: prod           # required reviewers configured on the environment gate this job
     steps:

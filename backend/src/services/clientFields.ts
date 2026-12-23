@@ -71,84 +71,54 @@ const HUD_UNKNOWN = ["Client doesn't know", "Client prefers not to answer", "Dat
  * "Program Name" and intake "Referral Program" lists, 2026-11-18), without the
  * unit counts it puts in brackets. `site` is the Lantern Forms site code.
  * PlanStreet calls Huntersmoon Hall "HMH Hall" in some lists.
- *
- * `fit` is what living in one of the program's units means, from the SH Units
- * workbook (its Population, Supportive Services Funder, Project-Based Rental
- * Assistance, Referral Source and Referral System columns): the same for every
- * unit of a program, so a unit's program fills them in on an application. Two
- * PlanStreet programs aren't in the workbook and have none; the "Community"
- * programs of Schafer, Silverleaf, Stardom and Vicinitas are in it but weren't
- * in PlanStreet.
  */
-export interface ProgramFit {
-  population: string;
-  supportiveServicesFunder: readonly string[];
-  projectBasedRentalAssistance: readonly string[];
-  referralSource: string;
-  referralSystem: readonly string[];
-}
-export type Program = { value: string; site: string; fit?: ProgramFit };
-
-const fit = (
-  population: string,
-  supportiveServicesFunder: readonly string[],
-  projectBasedRentalAssistance: readonly string[],
-  referralSource: string,
-  referralSystem: readonly string[]
-): ProgramFit => ({ population, supportiveServicesFunder, projectBasedRentalAssistance, referralSource, referralSystem });
-const COMMUNITY = fit("Community", ["Not Applicable"], ["Not Applicable"], "Property Management", ["Not Applicable"]);
-const HRA_COMMUNITY = fit("Community", ["HRA"], ["Not Applicable"], "Property Management", ["Not Applicable"]);
-const HASA_COC = fit("HASA", ["HASA"], ["HPD CoC"], "HASA", ["HASA Web"]);
+export type Program = { value: string; site: string };
 
 const REAL_PROGRAMS: readonly Program[] = [
-  { site: "amber-hall", value: "Amber Hall - HASA/CoC Single Adults", fit: HASA_COC },
-  { site: "audubon-hall", value: "Audubon Hall - HASA/CoC Single Adults", fit: HASA_COC },
-  { site: "cedar-hall", value: "Cedars Hall - DOHMH/CoC Families", fit: fit("NY/NY III Pop G", ["DOHMH"], ["HPD CoC"], "DSS/HRA", ["HRA CAPS"]) },
-  { site: "cedar-hall", value: "Cedars Hall - DOHMH Families", fit: fit("NY/NY III Pop G", ["DOHMH"], ["Not Applicable"], "DSS/HRA", ["HRA CAPS"]) },
-  { site: "cedar-hall", value: "Cedars Hall - Community Families", fit: COMMUNITY },
-  { site: "clover-hall", value: "Clover Hall - HASA/CoC Single Adults", fit: HASA_COC },
-  { site: "euclid-glenmore", value: "Euclid Glenmore - DOHMH 15/15 Single Adults", fit: fit("15/15", ["DOHMH"], ["HPD 15/15"], "DSS/HRA", ["HRA CAPS"]) },
-  { site: "euclid-glenmore", value: "Euclid Glenmore - Community Single Adults", fit: COMMUNITY },
-  { site: "hunterfly-trace", value: "Hunterfly Trace - DOHMH/CoC Single Adults", fit: fit("NY/NY III Pop A", ["DOHMH", "HRA"], ["HPD CoC"], "DSS/HRA", ["HRA CAPS"]) },
-  { site: "hunterfly-trace", value: "Hunterfly Trace - HRA Community Single Adults", fit: HRA_COMMUNITY },
-  { site: "huntersmoon-hall", value: "Huntersmoon Hall - DOHMH/CoC Single Adults", fit: fit("SMI", ["DOHMH", "HRA"], ["HPD CoC"], "DSS/HRA", ["HRA CAPS"]) },
-  { site: "huntersmoon-hall", value: "Huntersmoon Hall - DOHMH/Mod SRO Single Adults", fit: fit("SMI", ["DOHMH", "HRA"], ["HPD Mod SRO"], "DSS/HRA", ["HRA CAPS"]) },
-  { site: "huntersmoon-hall", value: "Huntersmoon Hall - HASA/CoC Single Adults", fit: fit("NY/NY III Pop H", ["HASA", "HRA"], ["HPD CoC"], "HASA or DSS/HRA", ["HASA Web", "HRA CAPS"]) },
-  { site: "huntersmoon-hall", value: "Huntersmoon Hall - HASA/Mod SRO Single Adults", fit: fit("NY/NY III Pop H", ["HASA", "HRA"], ["HPD Mod SRO"], "HASA or DSS/HRA", ["HASA Web", "HRA CAPS"]) },
-  { site: "huntersmoon-hall", value: "Huntersmoon Hall - HRA Community Single Adults", fit: HRA_COMMUNITY },
-  { site: "huntersmoon-hall", value: "Huntersmoon Hall - HRA Gen Pop Single Adult", fit: fit("Gen Pop", ["HRA"], ["Not Applicable"], "DSS/HRA", ["HRA CAPS"]) },
-  { site: "jasper-hall", value: "Jasper Hall - CoC Community Single Adult", fit: fit("Gen Pop", ["Not Applicable"], ["HPD CoC"], "DSS/HRA", ["HRA CAPS"]) },
-  { site: "jasper-hall", value: "Jasper Hall - DOHMH Young Adults", fit: fit("NY/NY III Pop I", ["DOHMH"], ["Not Applicable"], "DSS/HRA", ["HRA CAPS"]) },
-  { site: "jasper-hall", value: "Jasper Hall - DOHMH/CoC Families", fit: fit("NY/NY III Pop D", ["DOHMH"], ["HPD CoC"], "DSS/HRA", ["HRA CAPS"]) },
-  { site: "jasper-hall", value: "Jasper Hall - Community Single Adults", fit: COMMUNITY },
-  { site: "leeward-hall", value: "Leeward Hall - HASA Single Adult", fit: fit("HASA", ["HASA"], ["Not Applicable"], "HASA", ["HASA Web"]) },
-  { site: "leeward-hall", value: "Leeward Hall - HASA Families", fit: fit("HASA", ["HASA"], ["Not Applicable"], "HASA", ["HASA Web"]) },
-  { site: "lindenguild-hall", value: "Lindenguild Hall - DOHMH/CoC Single Adults", fit: fit("NY/NY III Pop A", ["DOHMH"], ["HPD CoC"], "DSS/HRA", ["HRA CAPS"]) },
-  { site: "lindenguild-hall", value: "Lindenguild Hall - Community Families", fit: COMMUNITY },
-  { site: "prospero-hall", value: "Prospero Hall - DOHMH/PBV Single Adults", fit: fit("NY/NY III Pop A", ["DOHMH"], ["HPD Sec 8"], "DSS/HRA", ["HRA CAPS"]) },
-  { site: "prospero-hall", value: "Prospero Hall - Community Single Adults", fit: COMMUNITY },
-  { site: "rustin-house", value: "Rustin House - DOHMH HSN/CoC Single Adults", fit: fit("HSN II", ["DOHMH", "HRA"], ["HPD CoC"], "DSS/HRA", ["HRA CAPS"]) },
-  { site: "rustin-house", value: "Rustin House - DOHMH Pop A/CoC Single Adults", fit: fit("NY/NY III Pop A", ["DOHMH", "HRA"], ["HPD CoC"], "DSS/HRA", ["HRA CAPS"]) },
-  { site: "rustin-house", value: "Rustin House - HRA Community Single Adults", fit: HRA_COMMUNITY },
-  { site: "rustin-house", value: "Rustin House - HRA Gen Pop Single Adults", fit: fit("Gen Pop", ["HRA"], ["Not Applicable"], "DSS/HRA", ["HRA CAPS"]) },
-  { site: "rustin-house", value: "Rustin House - Pop A/CoC Single Adults", fit: fit("NY/NY III Pop A", ["HRA"], ["HPD CoC"], "DSS/HRA", ["HRA CAPS"]) },
-  { site: "savanna-hall", value: "Savanna Hall - OMH Single Adults", fit: fit("NY/NY III Pop A", ["OMH"], ["Not Applicable"], "CUCS", ["HRA CAPS"]) },
-  { site: "savanna-hall", value: "Savanna Hall - OMH Young Adults", fit: fit("NY/NY III Pop C", ["OMH"], ["Not Applicable"], "CUCS", ["HRA CAPS"]) },
-  { site: "savanna-hall", value: "Savanna Hall - Community Single Adults", fit: COMMUNITY },
-  { site: "schafer-hall", value: "Schafer Hall - HRA/CoC Single Adults", fit: fit("Gen Pop", ["HRA", "HUD"], ["HPD CoC"], "DSS/HRA", ["HRA CAPS"]) },
-  { site: "schafer-hall", value: "Schafer Hall - NYSSHP Young Adults", fit: fit("YA", ["NYSSHP"], ["Not Applicable"], "ACS", ["Not Applicable"]) },
-  { site: "schafer-hall", value: "Schafer Hall - Community", fit: COMMUNITY },
-  { site: "schafer-hall", value: "Schafer Hall/Bailey House - CoC Families", fit: fit("Gen Pop", ["Not Applicable"], ["HPD CoC"], "DSS/HRA", ["HRA CAPS"]) },
+  { site: "amber-hall", value: "Amber Hall - HASA/CoC Single Adults" },
+  { site: "audubon-hall", value: "Audubon Hall - HASA/CoC Single Adults" },
+  { site: "cedar-hall", value: "Cedars Hall - DOHMH/CoC Families" },
+  { site: "cedar-hall", value: "Cedars Hall - DOHMH Families" },
+  { site: "cedar-hall", value: "Cedars Hall - Community Families" },
+  { site: "clover-hall", value: "Clover Hall - HASA/CoC Single Adults" },
+  { site: "euclid-glenmore", value: "Euclid Glenmore - DOHMH 15/15 Single Adults" },
+  { site: "euclid-glenmore", value: "Euclid Glenmore - Community Single Adults" },
+  { site: "hunterfly-trace", value: "Hunterfly Trace - DOHMH/CoC Single Adults" },
+  { site: "hunterfly-trace", value: "Hunterfly Trace - HRA Community Single Adults" },
+  { site: "huntersmoon-hall", value: "Huntersmoon Hall - DOHMH/CoC Single Adults" },
+  { site: "huntersmoon-hall", value: "Huntersmoon Hall - DOHMH/Mod SRO Single Adults" },
+  { site: "huntersmoon-hall", value: "Huntersmoon Hall - HASA/CoC Single Adults" },
+  { site: "huntersmoon-hall", value: "Huntersmoon Hall - HASA/Mod SRO Single Adults" },
+  { site: "huntersmoon-hall", value: "Huntersmoon Hall - HRA Community Single Adults" },
+  { site: "huntersmoon-hall", value: "Huntersmoon Hall - HRA Gen Pop Single Adult" },
+  { site: "jasper-hall", value: "Jasper Hall - CoC Community Single Adult" },
+  { site: "jasper-hall", value: "Jasper Hall - DOHMH Young Adults" },
+  { site: "jasper-hall", value: "Jasper Hall - DOHMH/CoC Families" },
+  { site: "jasper-hall", value: "Jasper Hall - Community Single Adults" },
+  { site: "leeward-hall", value: "Leeward Hall - HASA Single Adult" },
+  { site: "leeward-hall", value: "Leeward Hall - HASA Families" },
+  { site: "lindenguild-hall", value: "Lindenguild Hall - DOHMH/CoC Single Adults" },
+  { site: "lindenguild-hall", value: "Lindenguild Hall - Community Families" },
+  { site: "prospero-hall", value: "Prospero Hall - DOHMH/PBV Single Adults" },
+  { site: "prospero-hall", value: "Prospero Hall - Community Single Adults" },
+  { site: "rustin-house", value: "Rustin House - DOHMH HSN/CoC Single Adults" },
+  { site: "rustin-house", value: "Rustin House - DOHMH Pop A/CoC Single Adults" },
+  { site: "rustin-house", value: "Rustin House - HRA Community Single Adults" },
+  { site: "rustin-house", value: "Rustin House - HRA Gen Pop Single Adults" },
+  { site: "rustin-house", value: "Rustin House - Pop A/CoC Single Adults" },
+  { site: "savanna-hall", value: "Savanna Hall - OMH Single Adults" },
+  { site: "savanna-hall", value: "Savanna Hall - OMH Young Adults" },
+  { site: "savanna-hall", value: "Savanna Hall - Community Single Adults" },
+  { site: "schafer-hall", value: "Schafer Hall - HRA/CoC Single Adults" },
+  { site: "schafer-hall", value: "Schafer Hall - NYSSHP Young Adults" },
+  { site: "schafer-hall", value: "Schafer Hall/Bailey House - CoC Families" },
   { site: "schafer-hall", value: "Schafer Hall/Bailey House - Families" },
-  { site: "silverleaf-hall", value: "Silverleaf Hall - NYSSHP Families", fit: fit("Gen Pop", ["NYSSHP"], ["Not Applicable"], "HPD", ["Not Applicable"]) },
+  { site: "silverleaf-hall", value: "Silverleaf Hall - NYSSHP Families" },
   { site: "silverleaf-hall", value: "Silverleaf Hall - NYSSHP Supplemental Families" },
-  { site: "silverleaf-hall", value: "Silverleaf Hall - Community", fit: COMMUNITY },
-  { site: "stardom-hall", value: "Stardom Hall - CoC Gen Pop", fit: fit("Gen Pop", ["Not Applicable"], ["HPD CoC"], "DSS/HRA", ["HRA CAPS"]) },
-  { site: "stardom-hall", value: "Stardom Hall - HASA/CoC Single Adults", fit: fit("NY/NY III Pop H", ["HASA"], ["HPD CoC"], "HASA or DSS/HRA", ["HASA Web", "HRA CAPS"]) },
-  { site: "stardom-hall", value: "Stardom Hall - Community", fit: COMMUNITY },
-  { site: "vicinitas-hall", value: "Vicinitas Hall - DOHMH/PBV Young Adults", fit: fit("NY/NY III Pop I", ["DOHMH"], ["HPD Sec 8"], "DSS/HRA", ["HRA CAPS"]) },
-  { site: "vicinitas-hall", value: "Vicinitas Hall - Pop I/PBV Young Adults", fit: fit("NY/NY III Pop I", ["Not Applicable"], ["HPD Sec 8"], "DSS/HRA", ["HRA CAPS"]) },
-  { site: "vicinitas-hall", value: "Vicinitas Hall - Community", fit: COMMUNITY },
+  { site: "stardom-hall", value: "Stardom Hall - CoC Gen Pop" },
+  { site: "stardom-hall", value: "Stardom Hall - HASA/CoC Single Adults" },
+  { site: "vicinitas-hall", value: "Vicinitas Hall - DOHMH/PBV Young Adults" },
+  { site: "vicinitas-hall", value: "Vicinitas Hall - Pop I/PBV Young Adults" },
 ];
 let PROGRAMS_NOW: readonly Program[] = REAL_PROGRAMS;
 let PROGRAM_VALUES = new Set(PROGRAMS_NOW.map((p) => p.value));
@@ -158,22 +128,9 @@ export function programs(): readonly Program[] {
   return PROGRAMS_NOW;
 }
 
-/** What a unit in this program fills in on an application, or null when the program has none on file. */
-export function programFit(value: string | null | undefined): ProgramFit | null {
-  return (value && PROGRAMS_NOW.find((p) => p.value === value)?.fit) || null;
-}
-
-/** "<site> - <kind>": a made-up program fits like a real one of its kind. */
-const kindOf = (value: string) => value.slice(value.indexOf(" - ") + 3);
-
 /** Test sites only (services/testData.ts): made-up programs for made-up sites; null goes back to the real ones. */
 export function setTestPrograms(list: readonly Program[] | null) {
-  PROGRAMS_NOW = list?.length
-    ? list.map((p) => {
-        const like = p.fit ?? REAL_PROGRAMS.find((r) => r.fit && kindOf(r.value) === kindOf(p.value))?.fit;
-        return like ? { ...p, fit: like } : p;
-      })
-    : REAL_PROGRAMS;
+  PROGRAMS_NOW = list?.length ? list : REAL_PROGRAMS;
   PROGRAM_VALUES = new Set(PROGRAMS_NOW.map((p) => p.value));
 }
 
@@ -186,9 +143,6 @@ export const US_STATES = [
   "Puerto Rico", "Rhode Island", "South Carolina", "South Dakota", "Tennessee", "Texas", "Utah", "Vermont", "Virginia",
   "Washington", "West Virginia", "Wisconsin", "Wyoming",
 ] as const;
-
-/** What a unit can be (services/residency.ts units, and the unit someone needs). */
-export const UNIT_TYPES = ["Studio", "1-Bedroom", "2-Bedrooms", "3-Bedrooms", "SRO", "SRO (Suite)"] as const;
 
 /** PlanStreet's move-out reasons (services/residency.ts). */
 export const MOVE_OUT_REASONS = [
@@ -301,8 +255,8 @@ export const CLIENT_SECTIONS: readonly ClientSection[] = [
         type: "select",
         options: ["HASA", "HASA Families", "NY/NY III Pop A", "NY/NY III Pop C", "NY/NY III Pop D", "NY/NY III Pop G", "NY/NY III Pop H", "NY/NY III Pop I", "15/15", "SMI", "HSN II", "YA", "Community", "Gen Pop", "Gen Pop Families"],
       },
-      { key: "unitType", label: "Unit type", type: "select", options: UNIT_TYPES },
-      { key: "supportiveServicesFunder", label: "Supportive services funder", type: "multi", options: ["HASA", "DOHMH", "OMH", "HRA", "OTDA", "HUD", "NYSSHP", "Not Applicable"] },
+      { key: "unitType", label: "Unit type", type: "select", options: ["Studio", "1-Bedroom", "2-Bedrooms", "3-Bedrooms", "SRO"] },
+      { key: "supportiveServicesFunder", label: "Supportive services funder", type: "multi", options: ["HASA", "DOHMH", "OMH", "HRA", "OTDA", "HUD", "Not Applicable"] },
       { key: "projectBasedRentalAssistance", label: "Project-based rental assistance", type: "multi", options: ["HPD CoC", "HPD 15/15", "HPD Mod SRO", "HPD Sec 8", "Not Applicable"] },
       { key: "tenantBasedRentalAssistance", label: "Tenant-based rental assistance", type: "select", options: ["CityFHEPS", "HPD HCV Sec 8", "NYCHA Sec 8", "Not Applicable"] },
     ],
@@ -313,8 +267,7 @@ export const CLIENT_SECTIONS: readonly ClientSection[] = [
     description: "How they came to the building. The move-in date and unit are in Details above.",
     fields: [
       { key: "referralDate", label: "Referral date", type: "date" },
-      { key: "referralSource", label: "Referral source", type: "select", options: ["HASA", "DSS/HRA", "HASA or DSS/HRA", "Property Management", "ACS", "HPD", "CUCS"] },
-      { key: "referralSystem", label: "Referral system", type: "multi", options: ["HASA Web", "HRA CAPS", "Not Applicable"], hint: "Where the referral comes in." },
+      { key: "referralSource", label: "Referral source", type: "select", options: ["HASA", "DSS/HRA", "Property Management", "ACS", "HPD"] },
       { key: "referralAgency", label: "Referred by", type: "text", hint: "The agency, worker or contact." },
       { key: "referralProgram", label: "Referred to program", type: "program", allSites: true, wide: true },
       { key: "repeatReferral", label: "Repeat referral?", type: "select", options: YES_NO },
