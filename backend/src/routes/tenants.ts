@@ -8,12 +8,12 @@ import { canAccessSite, requireAuth, requirePermission } from "../auth/middlewar
 import { resolveSite, sitesInScope } from "../services/siteScope.js";
 import { loadRoster } from "../services/rosterQuery.js";
 import { filterRoster, parseSearchParam } from "../services/rosterFilter.js";
-import { residentPrograms } from "../services/residentProgram.js";
+import { residentProgram, residentPrograms } from "../services/residentProgram.js";
 import { exportFilename, scopeLabel, toCsv, toPdf, toXlsx, type ExportContext } from "../services/rosterExport.js";
 import { actorOf, audit, auditView, diff } from "../services/audit.js";
-import { attentionHours, clientInfoEnabled } from "../services/settings.js";
-import { clientFieldsView, formatSsn, programs } from "../services/clientFields.js";
-import { checkNewClient, residentForm } from "../services/residentForm.js";
+import { attentionHours, caseManagementEnabled, clientInfoEnabled } from "../services/settings.js";
+import { clientFieldsView, formatSsn } from "../services/clientFields.js";
+import { checkNewClient } from "../services/residentForm.js";
 import { caseLeadChoices, fieldWords, PROFILE_AUDIT_ACTIONS, profileView, saveProfile } from "../services/clientProfile.js";
 import {
   assertCaresFree,
@@ -169,6 +169,7 @@ tenantsRouter.get(
       status,
       q,
       items,
+      caseManagement: await caseManagementEnabled(),
       generatedBy: req.user!.name,
       generatedAt: new Date(),
     };
@@ -234,7 +235,7 @@ tenantsRouter.get(
       ...(seesClientInfo ? [] : PROFILE_AUDIT_ACTIONS.filter((a) => !(a === "tenant.ssn_viewed" && perms.includes("clients.sensitive")))),
       ...(perms.includes("roster.intake") ? [] : INTAKE_AUDIT_ACTIONS),
     ];
-    const [{ activities, formSummary }, history, names] = await Promise.all([
+    const [{ activities, formSummary }, history, names, program] = await Promise.all([
       // Every form's entries about them, plus the activity log (services/residentActivity.ts).
       residentActivity(t, req.user),
       prisma.auditEvent.findMany({
@@ -244,9 +245,12 @@ tenantsRouter.get(
       }),
       // Every rename, however long ago: History above stops at 40 events.
       nameHistory(t),
+      // For a form opened for them (?tenant=): the same program the roster list gives.
+      residentProgram(t),
     ]);
     res.json({
       ...serializeTenant(t, await attentionHours()),
+      ...(program ? { program } : {}),
       activities,
       formSummary,
       history: history.map((h) => auditView(h, req.user?.permissions.includes("audit.view") ?? false)),
@@ -278,29 +282,6 @@ tenantsRouter.get(
   asyncHandler(async (req, res) => {
     await clientInfoGate(req, "clients.view");
     res.json(clientFieldsView());
-  })
-);
-
-/**
- * Add resident at a supportive site with case management on: the client profile
- * questions (services/residentForm.ts), the site's programs and who can be case
- * lead. Elsewhere { enabled: false }: the quick add.
- */
-tenantsRouter.get(
-  "/meta/resident-form",
-  requirePermission("roster.edit"),
-  asyncHandler(async (req, res) => {
-    const site = await resolveSite(req, typeof req.query.site === "string" ? req.query.site : "");
-    if (!site) throw notFound("Site not found.");
-    if (!(await residencyOnFor(site)) || !(await clientInfoEnabled())) return res.json({ enabled: false });
-    const canEditClient = req.user!.permissions.includes("clients.edit");
-    res.json({
-      enabled: true,
-      canEditClient,
-      form: residentForm(canEditClient),
-      programs: programs().filter((p) => p.site === site.code).map((p) => p.value),
-      staff: await caseLeadChoices(site.id),
-    });
   })
 );
 

@@ -5,20 +5,21 @@ import type { Actor } from "./audit.js";
 import { addDays, addExitTask, todayNY } from "./checklist.js";
 import { programs as programList } from "./clientFields.js";
 import { caseLeadChoices } from "./clientProfile.js";
-import { CLOSE_REASONS, type Stage } from "./applicants.js";
+import { CLOSE_REASONS, OPEN_STAGES, unitFacts, type Stage } from "./applicants.js";
 import { AWAY_REASONS, EXIT_DESTINATIONS, LEAVING_REASONS, markAway, moveIn, residencyOnFor, seedUnits } from "./residency.js";
 import { HOLD_CLOCK } from "./roster.js";
 import { makeUpPrograms } from "./testDataSites.js";
+import { VACANCY_READY, VACANCY_STATUSES } from "./vacancies.js";
 
 /**
  * Made-up case management for a test site (services/testData.ts), after its
  * made-up roster is in: units at every supportive site set up from the roster,
- * a few vacant (the people who moved out left them, with their stays), a recent
- * move-in with its first-month checklist, someone away, people waiting to move
- * in, families at two household sites, last month's housing assessments done,
- * client information for most residents, and a few applicants at each site (the
- * recent move-in and one of the people waiting among them, as accepted ones).
- * Nothing when case management is off.
+ * each with a program and a type, a few vacant (the people who moved out left
+ * them, with their stays) at different standings, a recent move-in with its
+ * first-month checklist, someone away, someone on the roster without a unit,
+ * families at two household sites, the last benefits checks done, client
+ * information for most residents, and a few applicants at each site for its
+ * vacant units (the recent move-in among them). Nothing when case management is off.
  */
 
 type Ctx = { actor: Actor; userId: string | null; byName: string };
@@ -34,8 +35,11 @@ const LAST = ["Applewood", "Birchall", "Crestmoor", "Dovecote", "Elderberry", "F
 const APPLYING = ["Aurelio", "Brielle", "Cassius", "Delphine", "Emrys", "Florian", "Gwendolyn", "Hollis", "Isadora", "Jethro", "Katrin", "Lucian", "Marisol", "Nestor"];
 const REFERRERS = ["Made-up Outreach Team", "Sample Shelter Intake", "Example Hospital Social Work", "Test Drop-in Center"];
 
+const SINGLE_TYPES = ["Studio", "1-Bedroom", "SRO"] as const;
+const FAMILY_TYPES = ["2-Bedrooms", "3-Bedrooms"] as const;
+
 /** Made-up client information: never an SSN (any nine digits could be someone's). */
-function clientInfo(t: { firstName: string; lastName: string | null }, opts: { program: string | null; caseLeadId: string | null; family: boolean }) {
+function clientInfo(t: { firstName: string; lastName: string | null }, opts: { program: string | null; unitType: string | null; caseLeadId: string | null; family: boolean }) {
   const age = 22 + crypto.randomInt(50);
   const dob = new Date(Date.UTC(new Date().getUTCFullYear() - age, crypto.randomInt(12), 1 + crypto.randomInt(28)));
   const sex = pick(["Female", "Male"] as const);
@@ -53,9 +57,8 @@ function clientInfo(t: { firstName: string; lastName: string | null }, opts: { p
     phone: `(555) 01${crypto.randomInt(10)}-${String(crypto.randomInt(10000)).padStart(4, "0")}`,
     email: `${t.firstName}.${t.lastName ?? "resident"}`.toLowerCase().replace(/[^a-z.]/g, "") + "@example.com",
     emergencyContacts: [{ name: `${pick(PARTNERS)} ${pick(LAST)}`, relationship: pick(["Sister", "Brother", "Friend", "Cousin", "Parent"]), phone: `(555) 01${crypto.randomInt(10)}-${String(crypto.randomInt(10000)).padStart(4, "0")}` }],
-    population: opts.family ? pick(["HASA Families", "Gen Pop Families"]) : pick(["HASA", "Community", "Gen Pop", "SMI", "15/15"]),
-    unitType: opts.family ? pick(["2-Bedrooms", "3-Bedrooms"]) : pick(["Studio", "1-Bedroom", "SRO"]),
-    supportiveServicesFunder: [pick(["HASA", "DOHMH", "OMH", "HRA"])],
+    // What their unit says about them, as an applicant's would (someone without one: what they need).
+    ...unitFacts({ program: opts.program, unitType: opts.unitType ?? pick(opts.family ? FAMILY_TYPES : SINGLE_TYPES) }).client,
   };
   return { dateOfBirth: dob, program: opts.program, caseLeadId: opts.caseLeadId, data: JSON.stringify(data) };
 }
@@ -141,9 +144,22 @@ export async function addCaseManagementData(ctx: Ctx): Promise<CaseManagementSum
       summary.units++;
     }
 
-    // Three added but not moved in; one of them moved in last week, into a vacant unit.
+    // A program and a type for every unit: what fills in an application for it.
+    const all = await prisma.unit.findMany({ where: { siteId: site.id }, select: { id: true }, orderBy: { label: "asc" } });
+    const types = site.households ? FAMILY_TYPES : SINGLE_TYPES;
+    const kinds = new Map<string, string[]>();
+    for (const u of all) {
+      const key = JSON.stringify([programs.length ? pick(programs) : null, pick(types)]);
+      kinds.set(key, [...(kinds.get(key) ?? []), u.id]);
+    }
+    for (const [key, ids] of kinds) {
+      const [program, unitType] = JSON.parse(key) as [string | null, string];
+      await prisma.unit.updateMany({ where: { id: { in: ids } }, data: { program, unitType } });
+    }
+
+    // Two added without a unit; one of them moved in last week, into a vacant one.
     await prisma.tenant.createMany({
-      data: [0, 1, 2].map(() => ({
+      data: [0, 1].map(() => ({
         siteId: site.id, firstName: pick(WAITING), lastName: pick(LAST), movedIn: false, attentionClockAt: HOLD_CLOCK,
         externalId: `TEST-${crypto.randomBytes(3).toString("hex").toUpperCase()}`, notes: "Made-up resident (test site).",
       })),
@@ -153,9 +169,31 @@ export async function addCaseManagementData(ctx: Ctx): Promise<CaseManagementSum
     let movedInOn: string | null = null;
     if (vacant && newcomer) {
       movedInOn = addDays(today, -(4 + crypto.randomInt(10)));
-      await moveIn(ctx, { unitId: vacant.id, date: movedInOn, people: [{ tenantId: newcomer.id }], program: programs[0] ?? null, canAccessSite: () => true });
-      summary.waiting += 2;
-    } else summary.waiting += 3;
+      await moveIn(ctx, { unitId: vacant.id, date: movedInOn, people: [{ tenantId: newcomer.id }], canAccessSite: () => true });
+      summary.waiting += 1;
+    } else summary.waiting += 2;
+
+    // The vacant units: most with a standing someone gave, some due an update; one more if everything's taken.
+    if (!(await prisma.unit.count({ where: { siteId: site.id, active: true, tenants: { none: { status: "active" } } } }))) {
+      let label = "V1";
+      for (let n = 2; await prisma.unit.count({ where: { siteId: site.id, label } }); n++) label = `V${n}`;
+      await prisma.unit.create({ data: { siteId: site.id, label, program: programs.length ? pick(programs) : null, unitType: pick(types), vacantSince: new Date(`${addDays(today, -12)}T00:00:00Z`) } });
+      summary.units++;
+    }
+    const empty = await prisma.unit.findMany({ where: { siteId: site.id, active: true, tenants: { none: { status: "active" } } }, orderBy: { label: "asc" } });
+    for (const u of empty.filter(() => chance(0.75))) {
+      const status = pick(VACANCY_STATUSES);
+      await prisma.unit.update({
+        where: { id: u.id },
+        data: {
+          vacancyStatus: status,
+          readyOn: status === VACANCY_READY ? null : new Date(`${addDays(today, 5 + crypto.randomInt(40))}T00:00:00Z`),
+          vacancyNotes: chance(0.5) ? "Made-up note (test site)." : null,
+          vacancyUpdatedAt: new Date(Date.now() - crypto.randomInt(11) * 86_400_000),
+          vacancyUpdatedByName: "Made-up staff",
+        },
+      });
+    }
 
     // Someone away: in hospital a couple of weeks, or out of contact over a month.
     const linked = await prisma.tenant.findMany({ where: { siteId: site.id, status: "active", movedIn: true, unitId: { not: null }, householdHeadId: null }, include: { site: { select: { id: true, code: true, name: true, siteType: true, households: true } } } });
@@ -166,14 +204,14 @@ export async function addCaseManagementData(ctx: Ctx): Promise<CaseManagementSum
       summary.away++;
     }
 
-    // Last month's housing assessments: most done, a few not.
-    const lastMonth = await prisma.tenant.findMany({ where: { siteId: site.id, status: "active", movedIn: true, unitId: { not: null } }, select: { id: true, stays: { where: { moveOutDate: null }, select: { id: true }, take: 1 } } });
+    // The benefits check before the one that's open: most done, a few not.
+    const living = await prisma.tenant.findMany({ where: { siteId: site.id, status: "active", movedIn: true, unitId: { not: null } }, select: { id: true, stays: { where: { moveOutDate: null }, select: { id: true }, take: 1 } } });
     const done: Prisma.TenantTaskCreateManyInput[] = [];
-    for (const t of lastMonth) {
+    for (const t of living) {
       const due = addDays(today, -(20 + crypto.randomInt(10)));
       const doneOn = chance(0.85) ? addDays(due, crypto.randomInt(9) - 4) : null;
       done.push({
-        tenantId: t.id, siteId: site.id, stayId: t.stays[0]?.id ?? null, key: "housing_assessment", label: "Housing Assessment", dueOn: new Date(`${due}T00:00:00Z`),
+        tenantId: t.id, siteId: site.id, stayId: t.stays[0]?.id ?? null, key: "benefits_check", label: "Benefits Check", dueOn: new Date(`${due}T00:00:00Z`),
         status: doneOn ? "done" : "skipped", doneOn: doneOn ? new Date(`${doneOn}T00:00:00Z`) : null, doneByName: doneOn ? "Made-up staff" : null, note: doneOn ? null : "Made-up: resident unavailable",
       });
     }
@@ -181,31 +219,28 @@ export async function addCaseManagementData(ctx: Ctx): Promise<CaseManagementSum
 
     // Client information for most people here, waiting list included.
     const people = await prisma.tenant.findMany({ where: { siteId: site.id, status: "active", profile: null } });
+    const unitBy = new Map((await prisma.unit.findMany({ where: { siteId: site.id }, select: { id: true, program: true, unitType: true } })).map((u) => [u.id, u]));
     const profiles = people
       .filter(() => chance(0.85))
-      .map((t) => ({ tenantId: t.id, updatedById: ctx.userId, ...clientInfo(t, { program: programs.length ? pick(programs) : null, caseLeadId: leads.length ? pick(leads) : null, family: site.households }) }));
+      .map((t) => ({ tenantId: t.id, updatedById: ctx.userId, ...clientInfo(t, { program: (t.unitId ? unitBy.get(t.unitId)?.program : null) ?? (programs.length ? pick(programs) : null), unitType: (t.unitId ? unitBy.get(t.unitId)?.unitType : null) ?? null, caseLeadId: leads.length ? pick(leads) : null, family: site.households }) }));
     if (profiles.length) await prisma.tenantProfile.createMany({ data: profiles });
     summary.profiles += profiles.length;
 
-    // Applicants: three in the pipeline (or turned away), and people from above as accepted ones.
-    const stillWaiting = await prisma.tenant.findFirst({ where: { siteId: site.id, status: "active", movedIn: false } });
-    summary.applicants += await madeUpApplicants(ctx, site.id, programs, [
-      ...(newcomer && movedInOn ? [{ tenant: newcomer, movedInOn }] : []),
-      ...(stillWaiting ? [{ tenant: stillWaiting, movedInOn: null }] : []),
-    ]);
+    // Applicants for the vacant units: three in the pipeline (or returned), and the person who moved in last week.
+    summary.applicants += await madeUpApplicants(ctx, site.id, empty, newcomer && movedInOn && vacant ? { tenant: newcomer, movedInOn, unit: unitBy.get(vacant.id)! } : null);
     summary.sites++;
   }
   return summary;
 }
 
-type StepPlan = { stage: Stage; date: string; viewingDate?: string; reason?: string };
+type StepPlan = { stage: Stage; date: string; viewingDate?: string; detail?: string; reason?: string };
 
-/** The stages someone went through, each on its day, from the referral to `last` `span` days later. */
+/** The statuses someone went through, each on its day, from the referral to `last` `span` days later. */
 function stepsTo(referred: string, span: number, last: Stage): StepPlan[] {
-  const path: Stage[] = ["referred", "eligibility_review", "eligible", "viewing_scheduled"];
+  const path: Stage[] = [...OPEN_STAGES];
   const reasons = (CLOSE_REASONS as Partial<Record<Stage, readonly string[]>>)[last];
-  // A closed one stopped somewhere on the way (an ineligible one at the review); an accepted one went all the way.
-  const before = reasons ? path.slice(0, last === "ineligible" ? 2 : 1 + crypto.randomInt(4)) : last === "accepted" ? path : path.slice(0, path.indexOf(last));
+  // A returned one stopped somewhere on the way (an ineligible one at the start); someone who moved in went all the way.
+  const before = reasons ? path.slice(0, last === "ineligible" ? 1 : 2 + crypto.randomInt(2)) : last === "accepted" ? path : path.slice(0, path.indexOf(last));
   const stages = [...before, last];
   return stages.map((stage, i) => {
     const date = addDays(referred, Math.round((span * i) / Math.max(1, stages.length - 1)));
@@ -213,62 +248,80 @@ function stepsTo(referred: string, span: number, last: Stage): StepPlan[] {
       stage,
       date,
       ...(stage === "viewing_scheduled" ? { viewingDate: addDays(date, 2 + crypto.randomInt(8)) } : {}),
-      ...(reasons && stage === last ? { reason: pick(reasons.filter((r) => r !== "Other")) } : {}),
+      ...(stage === "move_in_scheduled" ? { detail: addDays(date, 3 + crypto.randomInt(10)) } : {}),
+      ...(stage === "accepted" ? { detail: "moved_in" } : {}),
+      ...(reasons && stage === last ? { reason: pick(reasons) } : {}),
     };
   });
 }
 
+/** A one-page PDF saying what it is: made-up applicants' intake packets. */
+const PACKET = Buffer.from(
+  "%PDF-1.4\n1 0 obj<</Type/Catalog/Pages 2 0 R>>endobj\n2 0 obj<</Type/Pages/Kids[3 0 R]/Count 1>>endobj\n" +
+    "3 0 obj<</Type/Page/Parent 2 0 R/MediaBox[0 0 612 792]/Contents 4 0 R/Resources<</Font<</F1 5 0 R>>>>>>endobj\n" +
+    "4 0 obj<</Length 62>>stream\nBT /F1 18 Tf 72 700 Td (Made-up intake packet, test site) Tj ET\nendstream endobj\n" +
+    "5 0 obj<</Type/Font/Subtype/Type1/BaseFont/Helvetica>>endobj\ntrailer<</Root 1 0 R>>\n%%EOF\n"
+);
+
 /**
- * Made-up applicants at a site: three still going (or turned away), and the
- * residents given as accepted ones — one moved in, one waiting — so the
- * Applicants report has a referral-to-move-in time.
+ * Made-up applicants at a site: three referred for its vacant units, still going
+ * or returned, and the resident who moved in lately, so the Applicants report
+ * has a referral-to-move-in time.
  */
 async function madeUpApplicants(
   ctx: Ctx,
   siteId: string,
-  programs: string[],
-  accepted: { tenant: { id: string; firstName: string; lastName: string }; movedInOn: string | null }[]
+  vacant: { id: string; program: string | null; unitType: string | null }[],
+  movedIn: { tenant: { id: string; firstName: string; lastName: string }; movedInOn: string; unit: { id: string; program: string | null; unitType: string | null } } | null
 ): Promise<number> {
   const today = todayNY();
   const at = (d: string) => new Date(`${d}T00:00:00Z`);
-  const lasts: Stage[] = ["referred", pick<Stage>(["eligibility_review", "eligible"]), pick<Stage>(["viewing_scheduled", "viewing_scheduled", "declined", "ineligible", "withdrawn"])];
-  const plans = [
-    ...lasts.map((last) => {
-      const span = 5 + crypto.randomInt(40);
-      return { firstName: pick(APPLYING), lastName: pick(LAST), tenantId: null as string | null, steps: stepsTo(addDays(today, -(span + crypto.randomInt(10))), span, last) };
-    }),
-    ...accepted.map(({ tenant, movedInOn }) => {
-      // Referred one to four months before being accepted, a few days before moving in (or lately, still waiting).
-      const span = 30 + crypto.randomInt(90);
-      const acceptedOn = addDays(movedInOn ?? today, -(1 + crypto.randomInt(6)));
-      return { firstName: tenant.firstName, lastName: tenant.lastName, tenantId: tenant.id as string | null, steps: stepsTo(addDays(acceptedOn, -span), span, "accepted") };
-    }),
+  const lasts: Stage[] = [
+    "referred",
+    pick<Stage>(["contacting", "viewing_scheduled", "pending_documents"]),
+    pick<Stage>(["pending_funder", "move_in_scheduled", "declined", "ineligible", "rejected"]),
   ];
+  const plans = lasts.map((last) => {
+    const span = 5 + crypto.randomInt(40);
+    return { firstName: pick(APPLYING), lastName: pick(LAST), tenantId: null as string | null, unit: pick(vacant), steps: stepsTo(addDays(today, -(span + crypto.randomInt(10))), span, last) };
+  });
+  if (movedIn) {
+    // Referred one to four months before moving in.
+    const span = 30 + crypto.randomInt(90);
+    plans.push({ firstName: movedIn.tenant.firstName, lastName: movedIn.tenant.lastName, tenantId: movedIn.tenant.id, unit: movedIn.unit, steps: stepsTo(addDays(movedIn.movedInOn, -span), span, "accepted") });
+  }
   for (const p of plans) {
     const last = p.steps[p.steps.length - 1];
+    const facts = unitFacts(p.unit);
     await prisma.applicant.create({
       data: {
         siteId,
-        program: programs.length ? pick(programs) : null,
+        unitId: p.unit.id,
+        program: facts.program,
         firstName: p.firstName,
         lastName: p.lastName,
         dateOfBirth: new Date(Date.UTC(new Date().getUTCFullYear() - (20 + crypto.randomInt(50)), crypto.randomInt(12), 1 + crypto.randomInt(28))),
         phone: `(555) 01${crypto.randomInt(10)}-${String(crypto.randomInt(10000)).padStart(4, "0")}`,
         email: chance(0.6) ? `${p.firstName}.${p.lastName}`.toLowerCase().replace(/[^a-z.]/g, "") + "@example.com" : null,
-        referralSource: pick(["HASA", "DSS/HRA", "Property Management", "ACS", "HPD"]),
+        referralSource: facts.referralSource,
         referralAgency: pick(REFERRERS),
         referralDate: at(p.steps[0].date),
         eligibilityNotes: chance(0.5) ? "Made-up applicant (test site)." : null,
+        client: JSON.stringify(facts.client),
         stage: last.stage,
         stageDate: at(last.date),
         viewingDate: last.viewingDate ? at(last.viewingDate) : null,
+        moveInPlanned: last.stage === "move_in_scheduled" ? at(last.detail!) : null,
         outcomeReason: last.reason ?? null,
         tenantId: p.tenantId,
+        // Whoever moved in: both packets are on their record.
+        documentStatus: p.tenantId ? JSON.stringify({ intake: "have", lease: "have" }) : null,
         createdById: ctx.userId,
         updatedById: ctx.userId,
         steps: {
-          create: p.steps.map((st) => ({ stage: st.stage, date: at(st.date), viewingDate: st.viewingDate ? at(st.viewingDate) : null, reason: st.reason ?? null, byId: ctx.userId, byName: "Made-up staff" })),
+          create: p.steps.map((st) => ({ stage: st.stage, detail: st.detail ?? null, date: at(st.date), viewingDate: st.viewingDate ? at(st.viewingDate) : null, reason: st.reason ?? null, byId: ctx.userId, byName: "Made-up staff" })),
         },
+        ...(p.tenantId ? {} : { documents: { create: { item: "intake", name: "intake-packet.pdf", mime: "application/pdf", size: PACKET.length, data: PACKET, createdById: ctx.userId, createdByName: "Made-up staff" } } }),
       },
     });
   }
