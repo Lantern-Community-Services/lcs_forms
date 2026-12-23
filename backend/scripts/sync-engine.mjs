@@ -27,6 +27,35 @@ const COPIES = [
   ["backend/src/apps/sdk.d.ts", "backend/src/apps/sdkText.ts", (from, text) => banner(from) + "export const SDK_TYPES = " + JSON.stringify(text) + ";" + NL],
 ];
 
+// A JS string literal's value ("…", '…' or `…` with no \${}): its escapes read the way JavaScript reads them.
+const ESCAPES = { n: NL, t: "\t", r: "\r", b: "\b", f: "\f", v: "\v", 0: "\0" };
+function unquote(lit) {
+  const body = lit.slice(1, -1);
+  let out = "";
+  for (let i = 0; i < body.length; i++) {
+    if (body[i] !== "\\") {
+      out += body[i];
+      continue;
+    }
+    const c = body[++i];
+    if (c in ESCAPES) out += ESCAPES[c];
+    else if (c === "x") {
+      out += String.fromCharCode(parseInt(body.slice(i + 1, i + 3), 16));
+      i += 2;
+    } else if (c === "u" && body[i + 1] === "{") {
+      const end = body.indexOf("}", i);
+      out += String.fromCodePoint(parseInt(body.slice(i + 2, end), 16));
+      i = end;
+    } else if (c === "u") {
+      out += String.fromCharCode(parseInt(body.slice(i + 1, i + 5), 16));
+      i += 4;
+    } else if (c === NL || c === "\r") {
+      // A line continuation: nothing.
+    } else out += c; // \\ \' \" \` and any other escaped character stand for themselves
+  }
+  return out;
+}
+
 // The site's own words: the first argument of t() / tKey() in every frontend file that imports
 // lib/i18n. Only plain literals count ("…", '…', or `…` with no ${}), which is why pages pass literals.
 function siteText() {
@@ -46,11 +75,7 @@ function siteText() {
     const text = readFileSync(f, "utf8");
     if (!/from\s+["'](?:@\/lib\/i18n|(?:\.\.?\/)+(?:lib\/)?i18n)["']/.test(text)) continue;
     for (const m of text.matchAll(call)) {
-      const lit = m[1];
-      let value;
-      if (lit[0] === '"') value = JSON.parse(lit);
-      else if (lit[0] === "'") value = JSON.parse('"' + lit.slice(1, -1).replace(/\\'/g, "'").replace(/"/g, '\\"') + '"');
-      else value = lit.slice(1, -1).replace(/\\`/g, "`");
+      const value = unquote(m[1]);
       if (value.trim()) found.add(value);
     }
   }
