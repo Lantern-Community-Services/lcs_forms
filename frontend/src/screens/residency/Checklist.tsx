@@ -41,7 +41,7 @@ export function ChecklistPage() {
     <Page className="max-w-[860px]">
       <PageHeader
         title={t("Checklist")}
-        subtitle={t("Paperwork each resident is owed since moving in: assessments, face sheets, monthly housing assessments.")}
+        subtitle={t("Paperwork each resident is owed since moving in: assessments, face sheets, benefits.")}
         actions={<SitePicker codes={codes} onChange={setCodes} className="w-full md:w-[260px]" />}
       />
       <div className="mb-3 flex flex-wrap items-center gap-3">
