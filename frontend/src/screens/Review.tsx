@@ -21,6 +21,7 @@ import { useDeviceKind } from "@/lib/device";
 import { useTourSample } from "@/lib/tour/store";
 import { errorMessage, formatDate, formatDay, quietFor, relativeTime, tintFor, toggled } from "@/lib/utils";
 import type { Tenant } from "@/lib/types";
+import { t, tx } from "@/lib/i18n";
 
 /** One decision made in this session, newest last — what Undo walks back through. */
 interface Decision {
@@ -28,8 +29,15 @@ interface Decision {
   kind: "keep" | "remove" | "skip";
   tenant: Tenant;
 }
-const VERB: Record<Decision["kind"], string> = { keep: "keep", remove: "removal", skip: "skip" };
 let decisionSeq = 0;
+
+/** What Undo says it walked back: a whole sentence per kind of decision, so each language can word it. */
+function undidMessage(d: Decision) {
+  const name = d.tenant.displayName;
+  if (d.kind === "keep") return t("Undid keep — {name} is back.", { name });
+  if (d.kind === "remove") return t("Undid removal — {name} is back.", { name });
+  return t("Undid skip — {name} is back.", { name });
+}
 
 /**
  * The 48-hour review queue.
@@ -76,9 +84,9 @@ export function ReviewPage() {
   }, [param, sample]);
 
   const queue = useMemo(() => {
-    const items = (data?.items ?? []).filter((t) => !handled.has(t.id));
+    const items = (data?.items ?? []).filter((tenant) => !handled.has(tenant.id));
     // Undone first, then the queue, then skipped cards in the order they were skipped.
-    const rank = (t: Tenant) => (t.id === pinned ? -1 : skipped.includes(t.id) ? 1 + skipped.indexOf(t.id) : 0);
+    const rank = (tenant: Tenant) => (tenant.id === pinned ? -1 : skipped.includes(tenant.id) ? 1 + skipped.indexOf(tenant.id) : 0);
     return [...items].sort((a, b) => rank(a) - rank(b));
   }, [data, handled, skipped, pinned]);
 
@@ -90,19 +98,19 @@ export function ReviewPage() {
   const markHandled = (id: string, yes: boolean) => setHandled((h) => toggled(h, id, yes));
 
   const doKeep = useCallback(
-    async (t: Tenant, swiped = false) => {
+    async (tenant: Tenant, swiped = false) => {
       if (!canAct || pose) return;
       // Only the top card is on screen to animate; list rows just drop out.
-      if (t.id === queue[0]?.id) playOut(t.id, "right", swiped, () => markHandled(t.id, true));
-      else markHandled(t.id, true);
-      const decision: Decision = { id: ++decisionSeq, kind: "keep", tenant: t };
-      const ok = await keep(t, { onUndo: () => void undoRef.current(decision) });
+      if (tenant.id === queue[0]?.id) playOut(tenant.id, "right", swiped, () => markHandled(tenant.id, true));
+      else markHandled(tenant.id, true);
+      const decision: Decision = { id: ++decisionSeq, kind: "keep", tenant };
+      const ok = await keep(tenant, { onUndo: () => void undoRef.current(decision) });
       if (ok) {
         setDone((n) => n + 1);
         setHistory((h) => [...h, decision]);
       }
       // After the exit animation has marked it handled — put the card back.
-      else setTimeout(() => markHandled(t.id, false), LEAN_MS + OUT_MS + 100);
+      else setTimeout(() => markHandled(tenant.id, false), LEAN_MS + OUT_MS + 100);
     },
     [canAct, pose, keep, queue]
   );
@@ -114,10 +122,10 @@ export function ReviewPage() {
    * middle of the swipe rather than an interruption of it.
    */
   const askRemove = useCallback(
-    (t: Tenant) => {
+    (tenant: Tenant) => {
       if (!canRemove || pose) return;
-      if (t.id === queue[0]?.id) setPose({ id: t.id, dir: "left", stage: "lean" });
-      setConfirming(t);
+      if (tenant.id === queue[0]?.id) setPose({ id: tenant.id, dir: "left", stage: "lean" });
+      setConfirming(tenant);
     },
     [canRemove, pose, queue]
   );
@@ -128,21 +136,21 @@ export function ReviewPage() {
   }
 
   async function confirmRemove(reason: string, note: string) {
-    const t = confirming;
-    if (!t) return;
+    const tenant = confirming;
+    if (!tenant) return;
     setBusy(true);
     setConfirming(null);
     // Already leaning — carry straight on out.
-    if (t.id === queue[0]?.id) playOut(t.id, "left", true, () => markHandled(t.id, true));
-    else markHandled(t.id, true);
-    const decision: Decision = { id: ++decisionSeq, kind: "remove", tenant: t };
-    const ok = await remove(t, reason, note, { onUndo: () => void undoRef.current(decision) });
+    if (tenant.id === queue[0]?.id) playOut(tenant.id, "left", true, () => markHandled(tenant.id, true));
+    else markHandled(tenant.id, true);
+    const decision: Decision = { id: ++decisionSeq, kind: "remove", tenant };
+    const ok = await remove(tenant, reason, note, { onUndo: () => void undoRef.current(decision) });
     setBusy(false);
     if (ok) {
       setDone((n) => n + 1);
       setHistory((h) => [...h, decision]);
     }
-    else setTimeout(() => markHandled(t.id, false), LEAN_MS + OUT_MS + 100);
+    else setTimeout(() => markHandled(tenant.id, false), LEAN_MS + OUT_MS + 100);
   }
 
   /**
@@ -151,13 +159,13 @@ export function ReviewPage() {
    * come round again after everyone else.
    */
   const skip = useCallback(
-    (t: Tenant, swiped = false) => {
+    (tenant: Tenant, swiped = false) => {
       if (pose) return;
-      setHistory((h) => [...h, { id: ++decisionSeq, kind: "skip", tenant: t }]);
-      if (pinned === t.id) setPinned(null);
-      const toBack = () => setSkipped((s) => [...s.filter((id) => id !== t.id), t.id]);
-      if (t.id !== queue[0]?.id || queue.length === 1) return toBack();
-      playOut(t.id, "down", swiped, toBack);
+      setHistory((h) => [...h, { id: ++decisionSeq, kind: "skip", tenant }]);
+      if (pinned === tenant.id) setPinned(null);
+      const toBack = () => setSkipped((s) => [...s.filter((id) => id !== tenant.id), tenant.id]);
+      if (tenant.id !== queue[0]?.id || queue.length === 1) return toBack();
+      playOut(tenant.id, "down", swiped, toBack);
     },
     [pose, queue, pinned]
   );
@@ -181,9 +189,9 @@ export function ReviewPage() {
       markHandled(d.tenant.id, false);
       setPinned(d.tenant.id);
       await qc.invalidateQueries({ queryKey: ["roster"] });
-      toast(`Undid ${VERB[d.kind]} — ${d.tenant.displayName} is back.`, "info");
+      toast(undidMessage(d), "info");
     } catch (e) {
-      toast(errorMessage(e, "Couldn't undo that."), "error");
+      toast(errorMessage(e, t("Couldn't undo that.")), "error");
     } finally {
       setUndoing(false);
     }
@@ -215,21 +223,22 @@ export function ReviewPage() {
     return () => window.removeEventListener("keydown", onKey);
   }, [top, confirming, doKeep, askRemove, skip]);
 
-  const subtitle = `Not on any form or confirmed in ${hours}+ hours`;
+  const subtitle = t("Not on any form or confirmed in {hours}+ hours", { hours });
+  const helpText = t("Residents nobody has recorded anything for in a while. Mark each one still here or no longer here, so the roster stays right.");
 
   // overflow-clip: a card flying off the deck must not grow the page's scroll area.
   return (
     <div className="flex min-h-full flex-col overflow-clip">
-      <PhoneHeader title="Review" subtitle={subtitle} help={{ article: "roster", text: "Residents nobody has recorded anything for in a while. Mark each one still here or no longer here, so the roster stays right." }}>
+      <PhoneHeader title={t("Review")} subtitle={subtitle} help={{ article: "roster", text: helpText }}>
         <SitePicker codes={codes} onChange={setCodes} className="mt-3" />
       </PhoneHeader>
 
       <Page className="w-full max-w-[980px] flex-1">
         <div className="hidden md:block">
           <PageHeader
-            title="Review"
-            help={{ article: "roster", text: "Residents nobody has recorded anything for in a while. Mark each one still here or no longer here, so the roster stays right." }}
-            subtitle={touch ? `${subtitle}.` : `${subtitle}. The arrow keys work too.`}
+            title={t("Review")}
+            help={{ article: "roster", text: helpText }}
+            subtitle={touch ? `${subtitle}.` : `${subtitle}. ${t("The arrow keys work too.")}`}
             actions={
               <>
                 {/* In the header rather than a row of its own above the deck: on an iPad held
@@ -244,7 +253,7 @@ export function ReviewPage() {
         {selected.length === 1 && !isLoading && <SendSiteToReview site={selected[0]} onRoster={selected[0].activeCount} className="md:hidden" />}
 
         {isLoading ? (
-          <LoadingState label="Loading the queue…" />
+          <LoadingState label={t("Loading the queue…")} />
         ) : !top ? (
           <Card className="page-list-item-enter">
             {last && (
@@ -254,11 +263,13 @@ export function ReviewPage() {
             )}
             <EmptyState
               icon={<CheckCircle2 className="h-10 w-10 text-status-greenDot" />}
-              title={done ? `All caught up — ${done} reviewed` : "All caught up"}
+              title={done ? t("All caught up — {n} reviewed", { n: done }) : t("All caught up")}
               hint={
                 selected.length === 0
-                  ? "You aren't assigned to any sites yet. Ask an administrator to add you to one."
-                  : `Everyone ${multiSite ? `across ${selected.length} sites ` : "here "}has been on a form or confirmed in the last ${hours} hours.`
+                  ? t("You aren't assigned to any sites yet. Ask an administrator to add you to one.")
+                  : multiSite
+                    ? t("Everyone across {n} sites has been on a form or confirmed in the last {hours} hours.", { n: selected.length, hours })
+                    : t("Everyone here has been on a form or confirmed in the last {hours} hours.", { hours })
               }
             />
           </Card>
@@ -267,9 +278,9 @@ export function ReviewPage() {
             <div>
               <div className="flex min-h-[40px] items-center justify-between gap-3 text-label text-muted">
                 <p className="min-w-0">
-                  <strong className="tabular text-ink">{queue.length}</strong> to review
-                  {done > 0 && <> · {done} done</>}
-                  {skipped.length > 0 && <> · {skipped.length} skipped</>}
+                  {tx("{n} to review", { n: <strong className="tabular text-ink">{queue.length}</strong> })}
+                  {done > 0 && <> · {t("{n} done", { n: done })}</>}
+                  {skipped.length > 0 && <> · {t("{n} skipped", { n: skipped.length })}</>}
                 </p>
                 <UndoButton last={last} busy={undoing || Boolean(pose)} onUndo={() => void undo()} />
               </div>
@@ -279,21 +290,21 @@ export function ReviewPage() {
                   edges fade (.deck-band) so the cut is soft. */}
               <div className="deck-band -mx-4 -mb-3 overflow-y-clip px-4 pb-3 pt-3 md:-mx-6 md:px-6">
               <div className={`${DECK_CLASS} review-deck`} data-tour="review-card">
-                {queue.slice(0, 3).reverse().map((t) => {
-                  const depth = queue.indexOf(t);
+                {queue.slice(0, 3).reverse().map((tenant) => {
+                  const depth = queue.indexOf(tenant);
                   return (
                     <ReviewCard
-                      key={t.id}
-                      tenant={t}
+                      key={tenant.id}
+                      tenant={tenant}
                       depth={depth}
                       hours={hours}
                       showSite={multiSite}
-                      pose={pose?.id === t.id ? pose : null}
+                      pose={pose?.id === tenant.id ? pose : null}
                       canKeep={canAct}
                       canRemove={canRemove}
-                      onSwipeRight={() => void doKeep(t, true)}
-                      onSwipeLeft={() => askRemove(t)}
-                      onSwipeDown={() => skip(t, true)}
+                      onSwipeRight={() => void doKeep(tenant, true)}
+                      onSwipeLeft={() => askRemove(tenant)}
+                      onSwipeDown={() => skip(tenant, true)}
                     />
                   );
                 })}
@@ -302,14 +313,14 @@ export function ReviewPage() {
               {(canAct || canRemove) && (
                 <div className="mt-5 flex items-end justify-center gap-6 touch:mt-3">
                   {/* Labels on one line: the smaller Skip circle sits lower, not its label higher. */}
-                  <RoundAction label="Remove" tone="red" disabled={!canRemove || Boolean(pose)} onClick={() => askRemove(top)}>
+                  <RoundAction label={t("Remove")} tone="red" disabled={!canRemove || Boolean(pose)} onClick={() => askRemove(top)}>
                     <X className="h-7 w-7" strokeWidth={2.6} />
                   </RoundAction>
                   {/* Smaller than its neighbours: skipping decides nothing. */}
-                  <RoundAction label="Skip" tone="blue" size="sm" disabled={Boolean(pose) || queue.length < 2} onClick={() => skip(top)}>
+                  <RoundAction label={t("Skip")} tone="blue" size="sm" disabled={Boolean(pose) || queue.length < 2} onClick={() => skip(top)}>
                     <ChevronsDown className="h-6 w-6" strokeWidth={2.4} />
                   </RoundAction>
-                  <RoundAction label="Still here" tone="green" tour="review-keep" disabled={!canAct || Boolean(pose)} onClick={() => void doKeep(top)}>
+                  <RoundAction label={t("Still here")} tone="green" tour="review-keep" disabled={!canAct || Boolean(pose)} onClick={() => void doKeep(top)}>
                     <Check className="h-7 w-7" strokeWidth={2.6} />
                   </RoundAction>
                 </div>
@@ -317,9 +328,9 @@ export function ReviewPage() {
               <p className="mt-3 text-center text-micro text-muted">
                 {canAct || canRemove
                   ? touch
-                    ? "Swipe left to remove · down to skip · right if they're still here"
-                    : "Arrow keys: left to remove · down to skip · right if they're still here"
-                  : "You can look through who needs review. Your Site Manager decides who stays."}
+                    ? t("Swipe left to remove · down to skip · right if they're still here")
+                    : t("Arrow keys: left to remove · down to skip · right if they're still here")
+                  : t("You can look through who needs review. Your Site Manager decides who stays.")}
               </p>
               </div>
             </div>
@@ -327,31 +338,35 @@ export function ReviewPage() {
             {/* Wide screens: the rest of the queue, actionable in place. From 1024px up —
                 below that (iPad portrait) there is no room beside the card. */}
             <Card className="hidden lg:block">
-              <p className="kicker border-b border-hairline px-4 py-3">Up next</p>
+              <p className="kicker border-b border-hairline px-4 py-3">{t("Up next")}</p>
               <ul className="max-h-[520px] overflow-y-auto scroll-thin">
-                {queue.slice(1, 40).map((t) => (
-                  <li key={t.id} className="flex items-center gap-3 border-b border-hairline px-4 py-2.5 last:border-0">
-                    <Avatar name={t.displayName} color={tintFor(t.id)} size={30} />
-                    <Link to={`/tenants/${t.id}`} className="min-w-0 flex-1">
-                      <p className="truncate text-body font-semibold text-ink">{t.displayName}</p>
+                {queue.slice(1, 40).map((tenant) => (
+                  <li key={tenant.id} className="flex items-center gap-3 border-b border-hairline px-4 py-2.5 last:border-0">
+                    <Avatar name={tenant.displayName} color={tintFor(tenant.id)} size={30} />
+                    <Link to={`/tenants/${tenant.id}`} className="min-w-0 flex-1">
+                      <p className="truncate text-body font-semibold text-ink">{tenant.displayName}</p>
                       <p className="truncate text-micro text-muted">
-                        {[t.unit && `Unit ${t.unit}`, multiSite && t.site?.name, t.sentToReview ? "sent back to review" : `quiet ${quietFor(t.hoursQuiet)}`].filter(Boolean).join(" · ")}
+                        {[
+                          tenant.unit && t("Unit {unit}", { unit: tenant.unit }),
+                          multiSite && tenant.site?.name,
+                          tenant.sentToReview ? t("sent back to review") : t("quiet {time}", { time: quietFor(tenant.hoursQuiet) }),
+                        ].filter(Boolean).join(" · ")}
                       </p>
                     </Link>
                     {/* The usual answer is the green one; removing is a quiet icon (it asks first). */}
                     {canRemove && (
-                      <Button size="icon" variant="ghost" onClick={() => askRemove(t)} title="Remove" aria-label={`Remove ${t.displayName}`} className="h-8 w-8 text-muted hover:bg-status-redBg hover:text-status-redText">
+                      <Button size="icon" variant="ghost" onClick={() => askRemove(tenant)} title={t("Remove")} aria-label={t("Remove {name}", { name: tenant.displayName })} className="h-8 w-8 text-muted hover:bg-status-redBg hover:text-status-redText">
                         <X className="h-4 w-4" />
                       </Button>
                     )}
                     {canAct && (
-                      <Button size="sm" variant="secondary" onClick={() => void doKeep(t)} title="Still here" aria-label={`${t.displayName} is still here`} className="border-status-greenDot/40 bg-status-greenBg text-status-greenText hover:bg-status-greenBg">
-                        <Check className="h-3.5 w-3.5" /> Still here
+                      <Button size="sm" variant="secondary" onClick={() => void doKeep(tenant)} title={t("Still here")} aria-label={t("{name} is still here", { name: tenant.displayName })} className="border-status-greenDot/40 bg-status-greenBg text-status-greenText hover:bg-status-greenBg">
+                        <Check className="h-3.5 w-3.5" /> {t("Still here")}
                       </Button>
                     )}
                   </li>
                 ))}
-                {queue.length === 1 && <li className="px-4 py-6 text-center text-label text-muted">This is the last one.</li>}
+                {queue.length === 1 && <li className="px-4 py-6 text-center text-label text-muted">{t("This is the last one.")}</li>}
               </ul>
             </Card>
           </div>
@@ -373,19 +388,25 @@ function UndoButton({ last, busy, onUndo }: { last?: Decision; busy: boolean; on
       type="button"
       onClick={onUndo}
       disabled={busy}
-      title={`Undo ${VERB[last.kind]} of ${last.tenant.displayName} (Ctrl/⌘+Z)`}
+      title={
+        last.kind === "keep"
+          ? t("Undo keep of {name} (Ctrl/⌘+Z)", { name: last.tenant.displayName })
+          : last.kind === "remove"
+            ? t("Undo removal of {name} (Ctrl/⌘+Z)", { name: last.tenant.displayName })
+            : t("Undo skip of {name} (Ctrl/⌘+Z)", { name: last.tenant.displayName })
+      }
       className="inline-flex min-h-[40px] max-w-[60%] shrink-0 items-center gap-1.5 rounded-pill border border-hairline bg-surface px-3 text-label font-semibold text-ink shadow-card transition-colors hover:border-strongline disabled:opacity-50"
     >
       <Undo2 className="h-3.5 w-3.5 shrink-0 text-accent dark:text-white" />
       <span className="truncate">
-        Undo {VERB[last.kind]} <span className="text-muted">· {first}{initial}</span>
+        {last.kind === "keep" ? t("Undo keep") : last.kind === "remove" ? t("Undo removal") : t("Undo skip")} <span className="text-muted">· {first}{initial}</span>
       </span>
     </button>
   );
 }
 
 function ReviewCard({
-  tenant: t, depth, hours, showSite, pose, canKeep, canRemove, onSwipeLeft, onSwipeRight, onSwipeDown,
+  tenant, depth, hours, showSite, pose, canKeep, canRemove, onSwipeLeft, onSwipeRight, onSwipeDown,
 }: {
   tenant: Tenant;
   depth: number;
@@ -398,38 +419,41 @@ function ReviewCard({
   onSwipeRight: () => void;
   onSwipeDown: () => void;
 }) {
-  const lastSeen = t.lastActivityAt
-    ? { label: `Last on a form ${relativeTime(t.lastActivityAt)}`, detail: t.lastActivitySource }
-    : t.lastKeptAt
-      ? { label: `Last confirmed ${relativeTime(t.lastKeptAt)}`, detail: null }
-      : { label: "No form activity on record", detail: `on roster since ${formatDate(t.createdAt)}` };
+  const lastSeen = tenant.lastActivityAt
+    ? { label: t("Last on a form {when}", { when: relativeTime(tenant.lastActivityAt) }), detail: tenant.lastActivitySource }
+    : tenant.lastKeptAt
+      ? { label: t("Last confirmed {when}", { when: relativeTime(tenant.lastKeptAt) }), detail: null }
+      : { label: t("No form activity on record"), detail: t("on roster since {date}", { date: formatDate(tenant.createdAt) }) };
 
   return (
     <SwipeCard
       depth={depth}
       pose={pose}
-      rightLabel="KEEP"
-      leftLabel="REMOVE"
+      rightLabel={t("KEEP")}
+      leftLabel={t("REMOVE")}
       canRight={canKeep}
       canLeft={canRemove}
       onSwipeLeft={onSwipeLeft}
       onSwipeRight={onSwipeRight}
       onSwipeDown={onSwipeDown}
     >
-      <ResidentCardHeader tenant={t} showSite={showSite} />
-      <SwipeNote tone="bg-status-amberBg text-status-amberText" icon={<Clock3 className="h-4 w-4" />} title={t.sentToReview ? "Sent back to review" : `Quiet for ${quietFor(t.hoursQuiet)}`}>
+      <ResidentCardHeader tenant={tenant} showSite={showSite} />
+      <SwipeNote tone="bg-status-amberBg text-status-amberText" icon={<Clock3 className="h-4 w-4" />} title={tenant.sentToReview ? t("Sent back to review") : t("Quiet for {time}", { time: quietFor(tenant.hoursQuiet) })}>
         {lastSeen.label}
         {lastSeen.detail ? ` · ${lastSeen.detail}` : ""}
       </SwipeNote>
 
       <span className="flex-1" />
       <Link
-        to={`/tenants/${t.id}`}
+        to={`/tenants/${tenant.id}`}
         className="inline-flex min-h-[40px] items-center gap-1 text-label font-semibold text-accent dark:text-white touch:min-h-11"
       >
-        Open profile <ChevronRight className="h-4 w-4" />
+        {t("Open profile")} <ChevronRight className="h-4 w-4" />
       </Link>
-      <p className="text-micro text-muted">Threshold {hours}h{t.moveInDate ? ` · moved in ${formatDay(t.moveInDate)}` : ""}</p>
+      <p className="text-micro text-muted">
+        {t("Threshold {hours}h", { hours })}
+        {tenant.moveInDate ? ` · ${t("moved in {date}", { date: formatDay(tenant.moveInDate) })}` : ""}
+      </p>
     </SwipeCard>
   );
 }

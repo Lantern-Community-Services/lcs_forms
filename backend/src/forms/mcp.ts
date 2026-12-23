@@ -124,7 +124,7 @@ language: the form's own language ("en" when left out). translations: { "<code>"
 confirmation, closedMessage, fields: { "<field id>": { label, description, placeholder, content, consentText, nextLabel,
 addLabel, patternMessage, suffix, choices: { "<choice value>": label }, statements: { "<row value>": label } } } }.
 A form is offered in a language once it has an entry here and the site has it on (list_languages); the fill page then
-shows a language switch and opens in the person's Profile language. Answers stay keyed by field id and choice value,
+shows a language switch and opens in the person's Profile language (which also sets the language of the whole site). Answers stay keyed by field id and choice value,
 so an entry reads the same to staff whatever language it was filled in (the entry records which). Anything left out
 shows in the form's own words; the words around the questions (Next, Submit, "This is required."…) come from the
 site's language list. Use get_form_translation / set_form_translation rather than editing this by hand.

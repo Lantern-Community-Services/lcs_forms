@@ -6,6 +6,7 @@ import { useAuth } from "@/lib/auth";
 import { canOpenForm, formIcon, formLinkIcon, isInternalForm } from "@/lib/formIcons";
 import type { FormCategory, FormLink, HomeData, HomeRecentForm } from "@/lib/types";
 import { cn } from "@/lib/utils";
+import { t } from "@/lib/i18n";
 
 type Entry = { form: FormLink; category: FormCategory };
 
@@ -30,7 +31,7 @@ export function useStartForms(favorites: Entry[], recent: HomeRecentForm[] | und
   for (const { form, category } of favorites) {
     if (items.length >= limit || seen.has(form.url) || !canOpenForm(form.url, can)) continue;
     seen.add(form.url);
-    items.push({ key: form.id, title: form.title, url: form.url, icon: formLinkIcon(form, category.icon), meta: "Pinned" });
+    items.push({ key: form.id, title: form.title, url: form.url, icon: formLinkIcon(form, category.icon), meta: t("Pinned") });
   }
   const byUrl = new Map(categories.flatMap((c) => c.forms.map((f) => [f.url, { f, c }] as const)));
   for (const r of recent ?? []) {
@@ -51,7 +52,7 @@ export function useStartForms(favorites: Entry[], recent: HomeRecentForm[] | und
 
 function usedWhen(iso: string) {
   const days = Math.floor((Date.now() - new Date(iso).getTime()) / 86_400_000);
-  return days <= 0 ? "Used today" : days === 1 ? "Used yesterday" : days < 7 ? `Used ${days} days ago` : "Used lately";
+  return days <= 0 ? t("Used today") : days === 1 ? t("Used yesterday") : days < 7 ? t("Used {n} days ago", { n: days }) : t("Used lately");
 }
 
 function FormLinkWrap({ url, className, children }: { url: string; className?: string; children: React.ReactNode }) {
@@ -90,7 +91,7 @@ export function StartFormTiles({ items, allFormsCount, columns = "grid-cols-2", 
               <span className="line-clamp-2 block text-body font-semibold leading-snug text-ink">{it.title}</span>
               <span className="block truncate text-caption text-muted">{it.meta}</span>
             </span>
-            {!isInternalForm(it.url) && <ExternalLink className="h-3.5 w-3.5 shrink-0 text-muted" aria-label="opens in a new tab" />}
+            {!isInternalForm(it.url) && <ExternalLink className="h-3.5 w-3.5 shrink-0 text-muted" aria-label={t("opens in a new tab")} />}
           </FormLinkWrap>
         );
       })}
@@ -103,8 +104,8 @@ export function StartFormTiles({ items, allFormsCount, columns = "grid-cols-2", 
             <LayoutGrid className="h-5 w-5" aria-hidden />
           </span>
           <span className="min-w-0 flex-1">
-            <span className="block text-body font-semibold leading-snug text-ink">All {allFormsCount} forms</span>
-            <span className="block truncate text-caption text-muted">By category</span>
+            <span className="block text-body font-semibold leading-snug text-ink">{t("All {n} forms", { n: allFormsCount })}</span>
+            <span className="block truncate text-caption text-muted">{t("By category")}</span>
           </span>
           <ChevronRight className="h-4 w-4 shrink-0 text-muted" aria-hidden />
         </Link>
@@ -115,8 +116,8 @@ export function StartFormTiles({ items, allFormsCount, columns = "grid-cols-2", 
             <LayoutGrid className="h-5 w-5" aria-hidden />
           </span>
           <span className="min-w-0 flex-1">
-            <span className="block text-body-lg font-bold leading-snug text-ink">All {allFormsCount} forms</span>
-            <span className="block text-caption text-muted">Pin the ones you use most and they'll wait for you here.</span>
+            <span className="block text-body-lg font-bold leading-snug text-ink">{t("All {n} forms", { n: allFormsCount })}</span>
+            <span className="block text-caption text-muted">{t("Pin the ones you use most and they'll wait for you here.")}</span>
           </span>
           <ChevronRight className="h-4 w-4 shrink-0 text-muted" aria-hidden />
         </Link>
@@ -139,7 +140,7 @@ export function NeedsYouToday({ home, first = 3, toCome = 0 }: { home?: HomeData
   return (
     <section id="attention" data-tour="home-attention" className="enter-up">
       <h2 className="mb-2 flex items-center gap-2 font-heading text-body-lg font-extrabold text-ink">
-        Needs you today
+        {t("Needs you today")}
         <span className={cn("rounded-pill px-2 text-micro font-bold", warn ? "bg-status-amberBg text-status-amberText" : "bg-subtle2 text-muted")}>{items.length || "…"}</span>
       </h2>
       <ul className={cn("overflow-hidden rounded-card border bg-surface", warn ? "border-status-amberDot/50" : "border-hairline")}>
@@ -163,7 +164,7 @@ export function NeedsYouToday({ home, first = 3, toCome = 0 }: { home?: HomeData
         {items.length > first && (
           <li>
             <button type="button" onClick={() => setAll((v) => !v)} aria-expanded={all} className="flex min-h-[48px] w-full items-center justify-between px-3.5 text-body font-bold text-accent dark:text-white">
-              {all ? "Show fewer" : `See all ${items.length}`}
+              {all ? t("Show fewer") : t("See all {n}", { n: items.length })}
               <ChevronDown className={cn("h-4 w-4 transition-transform", all && "rotate-180")} aria-hidden />
             </button>
           </li>

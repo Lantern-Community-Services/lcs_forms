@@ -16,6 +16,7 @@ import {
   useNotification, useNotificationActions, useNotificationList, useUnreadCount, useUrgentCount, type AppNotification, type NotificationFilter,
 } from "@/lib/notifications";
 import { cn, errorMessage, relativeTime } from "@/lib/utils";
+import { dateFormat, t } from "@/lib/i18n";
 
 const TYPE_ICONS: Record<string, React.ElementType> = {
   "forms.message": MessageSquare,
@@ -34,9 +35,9 @@ function dayLabel(iso: string) {
   const now = new Date();
   const yesterday = new Date(now);
   yesterday.setDate(now.getDate() - 1);
-  if (day(d) === day(now)) return "Today";
-  if (day(d) === day(yesterday)) return "Yesterday";
-  return d.toLocaleDateString("en-US", { weekday: "long", month: "long", day: "numeric", ...(d.getFullYear() !== now.getFullYear() ? { year: "numeric" } : {}) });
+  if (day(d) === day(now)) return t("Today");
+  if (day(d) === day(yesterday)) return t("Yesterday");
+  return dateFormat({ weekday: "long", month: "long", day: "numeric", ...(d.getFullYear() !== now.getFullYear() ? { year: "numeric" } : {}) }).format(d);
 }
 
 /**
@@ -55,23 +56,26 @@ export function NotificationsPage() {
   const toast = useToast();
 
   const items = list.data?.pages.flatMap((p) => p.items) ?? [];
-  const subtitle = unread ? [urgent && `${urgent} urgent`, `${unread} unread`].filter(Boolean).join(" · ") : "You're all caught up";
+  const subtitle = unread
+    ? [urgent && (urgent === 1 ? t("1 urgent") : t("{n} urgent", { n: urgent })), t("{n} unread", { n: unread })].filter(Boolean).join(" · ")
+    : t("You're all caught up");
+  const helpText = t("What forms and the site have told you. Urgent ones are red and stay at the top. Choose what's emailed to you in Profile.");
   // Pinned above the days: urgent and not yet read (the Urgent filter lists them by day instead).
   const pinned = filter === "urgent" ? [] : items.filter((n) => n.urgent && !n.read);
 
   const markAll = () =>
-    readAll.mutate(undefined, { onError: (e) => toast(errorMessage(e, "Couldn't mark them read."), "error") });
+    readAll.mutate(undefined, { onError: (e) => toast(errorMessage(e, t("Couldn't mark them read.")), "error") });
   const clear = () =>
     clearRead.mutate(undefined, {
-      onSuccess: (r) => toast(r.count ? `Cleared ${r.count} read notification${r.count === 1 ? "" : "s"}.` : "Nothing read to clear."),
-      onError: (e) => toast(errorMessage(e, "Couldn't clear them."), "error"),
+      onSuccess: (r) => toast(r.count ? (r.count === 1 ? t("Cleared 1 read notification.") : t("Cleared {n} read notifications.", { n: r.count })) : t("Nothing read to clear.")),
+      onError: (e) => toast(errorMessage(e, t("Couldn't clear them.")), "error"),
     });
 
   const filters = (
     <div className="glass-tabs">
-      <Chip active={filter === "all"} onClick={() => setFilterParam(null)}>All</Chip>
-      <Chip active={filter === "unread"} onClick={() => setFilterParam("unread")}>Unread{unread ? ` · ${unread}` : ""}</Chip>
-      <Chip active={filter === "urgent"} onClick={() => setFilterParam("urgent")}>Urgent{urgent ? ` · ${urgent}` : ""}</Chip>
+      <Chip active={filter === "all"} onClick={() => setFilterParam(null)}>{t("All")}</Chip>
+      <Chip active={filter === "unread"} onClick={() => setFilterParam("unread")}>{t("Unread")}{unread ? ` · ${unread}` : ""}</Chip>
+      <Chip active={filter === "urgent"} onClick={() => setFilterParam("urgent")}>{t("Urgent")}{urgent ? ` · ${urgent}` : ""}</Chip>
     </div>
   );
 
@@ -86,25 +90,25 @@ export function NotificationsPage() {
   const body = list.isLoading ? (
     <LoadingState />
   ) : list.isError ? (
-    <EmptyState title="Your notifications didn't load" hint="Check your connection and try again." />
+    <EmptyState title={t("Your notifications didn't load")} hint={t("Check your connection and try again.")} />
   ) : items.length === 0 ? (
     <EmptyState
       icon={<Bell className="h-8 w-8" />}
-      title={filter === "unread" ? "Nothing unread" : filter === "urgent" ? "Nothing urgent" : "No notifications"}
+      title={filter === "unread" ? t("Nothing unread") : filter === "urgent" ? t("Nothing urgent") : t("No notifications")}
       hint={
         filter === "unread"
-          ? "You've read everything."
+          ? t("You've read everything.")
           : filter === "urgent"
-            ? "Urgent notifications are the ones that need attention now. They show up here and stay at the top until you read them."
-            : "When a form or an admin has something for you, it shows up here."
+            ? t("Urgent notifications are the ones that need attention now. They show up here and stay at the top until you read them.")
+            : t("When a form or an admin has something for you, it shows up here.")
       }
     />
   ) : (
     <>
       {pinned.length > 0 && (
-        <section className="mb-4 px-3 md:mb-5 md:px-0" aria-label="Urgent, needs attention now">
+        <section className="mb-4 px-3 md:mb-5 md:px-0" aria-label={t("Urgent, needs attention now")}>
           <p className="kicker mb-1.5 flex items-center gap-1.5 px-1 text-status-redText md:px-0">
-            <AlertTriangle className="h-3.5 w-3.5" /> Needs attention now
+            <AlertTriangle className="h-3.5 w-3.5" /> {t("Needs attention now")}
           </p>
           <Card className="overflow-hidden border-status-redDot/40">
             <ul>
@@ -131,12 +135,12 @@ export function NotificationsPage() {
   return (
     <div className="flex min-h-full flex-col">
       <PhoneHeader
-        title="Notifications"
-        help={{ article: "your-notifications", text: "What forms and the site have told you. Urgent ones are red and stay at the top. Choose what's emailed to you in Profile." }}
+        title={t("Notifications")}
+        help={{ article: "your-notifications", text: helpText }}
         subtitle={subtitle}
-        back={{ to: "/home", label: "Home" }}
+        back={{ to: "/home", label: t("Home") }}
         actions={
-          <Button variant="ghost" size="icon" onClick={markAll} disabled={!unread || readAll.isPending} aria-label="Mark all read">
+          <Button variant="ghost" size="icon" onClick={markAll} disabled={!unread || readAll.isPending} aria-label={t("Mark all read")}>
             <CheckCheck className="h-[18px] w-[18px]" />
           </Button>
         }
@@ -144,7 +148,7 @@ export function NotificationsPage() {
         <div className="mt-3 flex items-center justify-between gap-2">
           {filters}
           <Link to="/profile#notifications" className="inline-flex min-h-[36px] items-center gap-1.5 px-1 text-label font-semibold text-accent dark:text-white touch:min-h-11">
-            <Settings2 className="h-4 w-4" /> Settings
+            <Settings2 className="h-4 w-4" /> {t("Settings")}
           </Link>
         </div>
       </PhoneHeader>
@@ -155,19 +159,19 @@ export function NotificationsPage() {
 
       <Page className="hidden max-w-[820px] md:block">
         <PageHeader
-          title="Notifications"
-          help={{ article: "your-notifications", text: "What forms and the site have told you. Urgent ones are red and stay at the top. Choose what's emailed to you in Profile." }}
+          title={t("Notifications")}
+          help={{ article: "your-notifications", text: helpText }}
           subtitle={subtitle}
           actions={
             <>
               <Button variant="secondary" size="sm" onClick={markAll} disabled={!unread || readAll.isPending}>
-                <CheckCheck className="h-4 w-4" /> Mark all read
+                <CheckCheck className="h-4 w-4" /> {t("Mark all read")}
               </Button>
               <Button variant="secondary" size="sm" onClick={clear} disabled={clearRead.isPending || !items.some((n) => n.read)}>
-                <Trash2 className="h-4 w-4" /> Clear read
+                <Trash2 className="h-4 w-4" /> {t("Clear read")}
               </Button>
               <Link to="/profile#notifications" className="inline-flex h-8 items-center gap-1.5 rounded-input border border-strongline bg-surface px-3 font-heading text-label font-semibold text-ink hover:bg-rowhover touch:min-h-11">
-                <Settings2 className="h-4 w-4" /> Settings
+                <Settings2 className="h-4 w-4" /> {t("Settings")}
               </Link>
             </>
           }
@@ -196,7 +200,11 @@ function NotificationRow({ n }: { n: AppNotification }) {
         type="button"
         onClick={open}
         className="flex min-w-0 flex-1 items-start gap-3 text-left focus-visible:outline focus-visible:outline-2 focus-visible:outline-navy"
-        aria-label={`${n.urgent ? "Urgent. " : ""}${n.read ? "" : "Unread: "}${n.title}`}
+        aria-label={
+          n.urgent
+            ? n.read ? t("Urgent. {title}", { title: n.title }) : t("Urgent. Unread: {title}", { title: n.title })
+            : n.read ? n.title : t("Unread: {title}", { title: n.title })
+        }
       >
         <span
           className={cn(
@@ -208,7 +216,7 @@ function NotificationRow({ n }: { n: AppNotification }) {
         </span>
         <span className="min-w-0 flex-1">
           <span className={cn("block text-body leading-snug text-ink", n.read ? "font-semibold" : "font-bold")}>
-            {n.urgent && <Tag tone="red" className="mr-1.5 align-[1px]">Urgent</Tag>}
+            {n.urgent && <Tag tone="red" className="mr-1.5 align-[1px]">{t("Urgent")}</Tag>}
             {n.title}
           </span>
           {n.body && <span className="mt-0.5 line-clamp-3 block whitespace-pre-line text-label text-muted">{n.body}</span>}
@@ -220,20 +228,20 @@ function NotificationRow({ n }: { n: AppNotification }) {
       </button>
       <DropdownMenu>
         <DropdownMenuTrigger asChild>
-          <Button variant="ghost" size="icon" className="-mr-2 h-8 w-8 shrink-0 text-muted" aria-label={`Actions for ${n.title}`}>
+          <Button variant="ghost" size="icon" className="-mr-2 h-8 w-8 shrink-0 text-muted" aria-label={t("Actions for {title}", { title: n.title })}>
             <MoreHorizontal className="h-4 w-4" />
           </Button>
         </DropdownMenuTrigger>
         <DropdownMenuContent align="end">
           <DropdownMenuItem onSelect={() => setRead.mutate({ id: n.id, read: !n.read })}>
-            {n.read ? "Mark as unread" : "Mark as read"}
+            {n.read ? t("Mark as unread") : t("Mark as read")}
           </DropdownMenuItem>
           <DropdownMenuSeparator />
           <DropdownMenuItem
             className="text-status-redText"
-            onSelect={() => remove.mutate(n.id, { onError: (e) => toast(errorMessage(e, "Couldn't delete it."), "error") })}
+            onSelect={() => remove.mutate(n.id, { onError: (e) => toast(errorMessage(e, t("Couldn't delete it.")), "error") })}
           >
-            <Trash2 className="h-4 w-4" /> Delete
+            <Trash2 className="h-4 w-4" /> {t("Delete")}
           </DropdownMenuItem>
         </DropdownMenuContent>
       </DropdownMenu>
@@ -274,26 +282,26 @@ export function NotificationOpenPage() {
   const gone = error instanceof ApiError && error.status === 404;
   return (
     <Page className="max-w-[720px]">
-      <DesktopBackLink to="/notifications">Notifications</DesktopBackLink>
+      <DesktopBackLink to="/notifications">{t("Notifications")}</DesktopBackLink>
       {!stuck ? (
-        <LoadingState label="Opening…" />
+        <LoadingState label={t("Opening…")} />
       ) : gone ? (
         <EmptyState
           icon={<Bell className="h-8 w-8" />}
-          title="This link doesn't open anything now"
-          hint="It's from an older email whose notification has since been cleared. What it was about is still in Lantern Forms: open the form it came from and look under Entries."
+          title={t("This link doesn't open anything now")}
+          hint={t("It's from an older email whose notification has since been cleared. What it was about is still in Lantern Forms: open the form it came from and look under Entries.")}
         />
       ) : (
         <EmptyState
           icon={<Bell className="h-8 w-8" />}
-          title="Couldn't open that just now"
-          hint={errorMessage(error, "Check your connection and try again.")}
+          title={t("Couldn't open that just now")}
+          hint={errorMessage(error, t("Check your connection and try again."))}
         />
       )}
       {stuck && (
         <div className="flex justify-center gap-2">
-          {!gone && <Button disabled={isFetching} onClick={() => void refetch()}>Try again</Button>}
-          <Button variant="secondary" onClick={() => navigate(gone ? "/forms" : "/notifications")}>{gone ? "Go to Forms" : "See your notifications"}</Button>
+          {!gone && <Button disabled={isFetching} onClick={() => void refetch()}>{t("Try again")}</Button>}
+          <Button variant="secondary" onClick={() => navigate(gone ? "/forms" : "/notifications")}>{gone ? t("Go to Forms") : t("See your notifications")}</Button>
         </div>
       )}
     </Page>

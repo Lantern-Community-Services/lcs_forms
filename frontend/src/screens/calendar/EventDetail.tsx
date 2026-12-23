@@ -6,6 +6,7 @@ import { Button } from "@/components/ui/button";
 import { relativeDayName, whenText } from "@/lib/calendar";
 import type { CalendarOccurrence, CalendarScope } from "@/lib/types";
 import { cn } from "@/lib/utils";
+import { t, tKey, tx } from "@/lib/i18n";
 import { colorOf, type ColorOf } from "./colors";
 
 /**
@@ -42,15 +43,15 @@ export function EventDetail({
       footer={
         occ?.source ? (
           <Button variant="secondary" onClick={() => navigate(sourceLink(occ.source!))} className="min-h-[44px] flex-1 md:min-h-0 md:flex-none">
-            <ExternalLink className="h-4 w-4" /> Open in {occ.source.title}
+            <ExternalLink className="h-4 w-4" /> {t("Open in {form}", { form: occ.source.title })}
           </Button>
         ) : occ?.canEdit ? (
           <>
             <Button variant="outlineDanger" onClick={() => onDelete(occ)} className="min-h-[44px] flex-1 md:min-h-0 md:flex-none">
-              <Trash2 className="h-4 w-4" /> Delete
+              <Trash2 className="h-4 w-4" /> {t("Delete")}
             </Button>
             <Button onClick={() => onEdit(occ)} className="min-h-[44px] flex-1 md:min-h-0 md:flex-none">
-              <Pencil className="h-4 w-4" /> Edit
+              <Pencil className="h-4 w-4" /> {t("Edit")}
             </Button>
           </>
         ) : undefined
@@ -62,8 +63,12 @@ export function EventDetail({
             <div className="flex items-start gap-2.5 rounded-card bg-status-amberBg px-3 py-2.5 text-label text-status-amberText">
               <Hourglass className="mt-0.5 h-4 w-4 shrink-0" />
               <span>
-                <span className="font-semibold">Needs approval.</span> It goes to Outlook once it's approved
-                {occ.source ? ` in ${occ.source.title}` : ""}.
+                {occ.source
+                  ? tx("{needs} It goes to Outlook once it's approved in {form}.", {
+                      needs: <span className="font-semibold">{t("Needs approval.")}</span>,
+                      form: occ.source.title,
+                    })
+                  : tx("{needs} It goes to Outlook once it's approved.", { needs: <span className="font-semibold">{t("Needs approval.")}</span> })}
               </span>
             </div>
           )}
@@ -77,15 +82,15 @@ export function EventDetail({
           {occ.repeats && (
             <Row icon={<Repeat className="h-4 w-4" />}>
               {occ.repeatText}
-              {occ.changed && <span className="mt-0.5 block text-label text-muted">This one was changed on its own.</span>}
+              {occ.changed && <span className="mt-0.5 block text-label text-muted">{t("This one was changed on its own.")}</span>}
             </Row>
           )}
-          <Row icon={<Building2 className="h-4 w-4" />}>{occ.allSites ? "Every site" : occ.sites.map((s) => s.name).join(", ")}</Row>
+          <Row icon={<Building2 className="h-4 w-4" />}>{occ.allSites ? t("Every site") : occ.sites.map((s) => s.name).join(", ")}</Row>
           {color.name && <Row icon={<TagIcon className="h-4 w-4" />}>{color.name}</Row>}
           {occ.teamsJoinUrl && (
             <Row icon={<Video className="h-4 w-4" />}>
               <a href={occ.teamsJoinUrl} target="_blank" rel="noopener noreferrer" className="font-semibold text-accent underline underline-offset-2 dark:text-white">
-                Join the Teams meeting
+                {t("Join the Teams meeting")}
               </a>
             </Row>
           )}
@@ -116,9 +121,9 @@ function Row({ icon, children }: { icon: React.ReactNode; children: React.ReactN
 }
 
 const SCOPES: { value: CalendarScope; label: string; hint: string }[] = [
-  { value: "this", label: "This event", hint: "Only this day. The rest of the series stays as it is." },
-  { value: "following", label: "This and following events", hint: "From this day on. Earlier ones stay as they are." },
-  { value: "all", label: "All events", hint: "Every day in the series, past and future." },
+  { value: "this", label: tKey("This event"), hint: tKey("Only this day. The rest of the series stays as it is.") },
+  { value: "following", label: tKey("This and following events"), hint: tKey("From this day on. Earlier ones stay as they are.") },
+  { value: "all", label: tKey("All events"), hint: tKey("Every day in the series, past and future.") },
 ];
 
 /** Which occurrences of a repeating event an edit or a delete is for. */
@@ -139,13 +144,13 @@ export function ScopeDialog({
     <ResponsiveDialog
       open={action !== null}
       onOpenChange={(open) => !open && onClose()}
-      title={action === "delete" ? "Delete a repeating event" : "Edit a repeating event"}
+      title={action === "delete" ? t("Delete a repeating event") : t("Edit a repeating event")}
       dialogClassName="w-[min(440px,calc(100vw-2rem))]"
       footer={
         <>
-          <Button variant="secondary" onClick={onClose} className="min-h-[44px] flex-1 md:min-h-0 md:flex-none">Cancel</Button>
+          <Button variant="secondary" onClick={onClose} className="min-h-[44px] flex-1 md:min-h-0 md:flex-none">{t("Cancel")}</Button>
           <Button variant={action === "delete" ? "danger" : "primary"} onClick={() => onPick(scope)} className="min-h-[44px] flex-1 md:min-h-0 md:flex-none">
-            {action === "delete" ? "Delete" : "Continue"}
+            {action === "delete" ? t("Delete") : t("Continue")}
           </Button>
         </>
       }
@@ -167,8 +172,8 @@ export function ScopeDialog({
               {scope === s.value && <span className="h-2 w-2 rounded-full bg-navy dark:bg-white" />}
             </span>
             <span>
-              <span className="block text-body font-semibold text-ink">{s.label}</span>
-              <span className="block text-label text-muted">{s.hint}</span>
+              <span className="block text-body font-semibold text-ink">{t(s.label)}</span>
+              <span className="block text-label text-muted">{t(s.hint)}</span>
             </span>
           </button>
         ))}

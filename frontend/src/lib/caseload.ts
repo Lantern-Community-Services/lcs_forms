@@ -1,6 +1,7 @@
 import { useQuery } from "@tanstack/react-query";
 import { api } from "./api";
 import { useAuth, useCaseManagement } from "./auth";
+import { tKey } from "@/lib/i18n";
 import type { TaskRow } from "./residency";
 
 /**
@@ -81,7 +82,7 @@ export function useShowCaseload(): boolean {
 export function useCaseManagementNav(): { to: string; label: string; board: boolean } {
   const home = useAuth().user?.features?.caseManagementHome;
   const board = typeof home === "string" && home.startsWith("/apps/");
-  return { to: board ? home : "/caseload", label: board ? "Case Management" : "Caseload", board };
+  return { to: board ? home : "/caseload", label: board ? tKey("Case Management") : tKey("Caseload"), board };
 }
 
 const leadQs = (lead: string | null | undefined) => (lead ? `?${new URLSearchParams({ lead })}` : "");

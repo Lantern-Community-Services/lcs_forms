@@ -28,19 +28,20 @@ import { useAuth, useCaseManagement } from "@/lib/auth";
 import { ApiError } from "@/lib/api";
 import { cn, errorMessage, formatDate, formatDateInput, formatDateTime, formatDay, quietFor, relativeTime, tintFor } from "@/lib/utils";
 import type { Tenant, TenantDetail } from "@/lib/types";
+import { t } from "@/lib/i18n";
 
 type FormState = { unit: string; bed: string; firstName: string; lastName: string; preferredName: string; moveInDate: string; notes: string; externalId: string; caresId: string; highAcuity: boolean };
-const toForm = (t: Tenant): FormState => ({
-  unit: t.unit ?? "",
-  bed: t.bed ?? "",
-  firstName: t.firstName,
-  lastName: t.lastName,
-  preferredName: t.preferredName ?? "",
-  moveInDate: formatDateInput(t.moveInDate),
-  notes: t.notes ?? "",
-  externalId: t.externalId ?? "",
-  caresId: t.caresId ?? "",
-  highAcuity: t.highAcuity,
+const toForm = (tenant: Tenant): FormState => ({
+  unit: tenant.unit ?? "",
+  bed: tenant.bed ?? "",
+  firstName: tenant.firstName,
+  lastName: tenant.lastName,
+  preferredName: tenant.preferredName ?? "",
+  moveInDate: formatDateInput(tenant.moveInDate),
+  notes: tenant.notes ?? "",
+  externalId: tenant.externalId ?? "",
+  caresId: tenant.caresId ?? "",
+  highAcuity: tenant.highAcuity,
 });
 
 export function TenantDetailPage() {
@@ -50,7 +51,7 @@ export function TenantDetailPage() {
   const { data: allSites } = useSites();
   const residencyFor = useResidencyFor();
   const toast = useToast();
-  const { data: t, isLoading } = useTenant(id);
+  const { data: tenant, isLoading } = useTenant(id);
   const { remove, keep, restore, sendToReview } = useRosterActions();
   const [form, setForm] = useState<FormState | null>(null);
   /** The version of the record the form was filled from — what a save is checked against. */
@@ -68,34 +69,34 @@ export function TenantDetailPage() {
   // a colleague's edit). With unsaved edits, leave the form alone — the save
   // will surface the conflict instead of the typing vanishing.
   useEffect(() => {
-    if (!t) return;
-    if (!loaded || (!dirty && t.version !== loaded.version) || t.id !== loaded.id) {
-      setLoaded(t);
-      setForm(toForm(t));
+    if (!tenant) return;
+    if (!loaded || (!dirty && tenant.version !== loaded.version) || tenant.id !== loaded.id) {
+      setLoaded(tenant);
+      setForm(toForm(tenant));
     }
-  }, [t]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [tenant]); // eslint-disable-line react-hooks/exhaustive-deps
 
-  if (isLoading || !t || !form || !loaded) return <LoadingState />;
+  if (isLoading || !tenant || !form || !loaded) return <LoadingState />;
   const baseVersion = loaded.version;
 
-  const editable = can("roster.edit") && t.status === "active";
+  const editable = can("roster.edit") && tenant.status === "active";
   // Case management at a supportive site: the unit and move-in come from Move in / transfers (Home, below).
-  const units = residencyFor(allSites?.find((s) => s.id === t.siteId));
+  const units = residencyFor(allSites?.find((s) => s.id === tenant.siteId));
   // Shelters: the CARES number is the client's ID, and the move-in is their admission.
-  const shelter = allSites?.find((s) => s.id === t.siteId)?.siteType === "shelter";
+  const shelter = allSites?.find((s) => s.id === tenant.siteId)?.siteType === "shelter";
   // At a shelter, one Client profile card (roster details + intake + client information) replaces Details.
   // Not for someone who doesn't see intakes (Arete Staff), nor the welcome tour's sample residents.
-  const profileCard = shelter && can("roster.intake") && !isSample(t.id);
+  const profileCard = shelter && can("roster.intake") && !isSample(tenant.id);
   // At a supportive site with case management, the same: one Client profile card (Details + client
   // information). Not for someone who doesn't see client information (they keep Details), nor the tour's samples.
-  const clientProfile = Boolean(units) && can("clients.view") && !isSample(t.id);
+  const clientProfile = Boolean(units) && can("clients.view") && !isSample(tenant.id);
   // Away, or not moved in yet: out of review, so no Still here / Send to review.
-  const onHold = t.movedIn === false || Boolean(t.awaySince);
+  const onHold = tenant.movedIn === false || Boolean(tenant.awaySince);
   const set = (k: Exclude<keyof FormState, "highAcuity">) => (e: React.ChangeEvent<HTMLInputElement | HTMLTextAreaElement>) =>
     setForm((f) => ({ ...f!, [k]: e.target.value }));
 
   async function onSave() {
-    if (!form!.firstName.trim()) return toast("First name is required.", "error");
+    if (!form!.firstName.trim()) return toast(t("First name is required."), "error");
     try {
       const updated = await save.mutateAsync({
         version: baseVersion,
@@ -114,15 +115,15 @@ export function TenantDetailPage() {
       setForm(toForm(updated));
       setConflict(null);
       setEditing(false);
-      toast("Saved.");
+      toast(t("Saved."));
     } catch (e) {
       if (e instanceof ApiError && e.status === 409) {
         setConflict((e.details as { current: Tenant }).current);
-      } else toast(errorMessage(e, "Could not save."), "error");
+      } else toast(errorMessage(e, t("Could not save.")), "error");
     }
   }
 
-  const where = [t.unit && `Unit ${t.unit}`, t.bed && `Bed ${t.bed}`, t.site?.name].filter(Boolean).join(" · ");
+  const where = [tenant.unit && t("Unit {unit}", { unit: tenant.unit }), tenant.bed && t("Bed {bed}", { bed: tenant.bed }), tenant.site?.name].filter(Boolean).join(" · ");
 
   // The three roster actions: a row of buttons on a computer, three big tiles on a phone or tablet.
   const actionClass = "md:flex-none touch:h-auto touch:min-h-[64px] touch:flex-col touch:gap-1 touch:px-1 touch:py-2 touch:whitespace-normal touch:text-center";
@@ -131,75 +132,76 @@ export function TenantDetailPage() {
   const detailsCard = (
     <Card className="page-list-item-enter mb-4 p-5" style={{ animationDelay: "35ms" }}>
       <div className="mb-3 flex items-center justify-between gap-3">
-        <h2 className="font-heading text-lead font-extrabold text-ink">Details</h2>
+        <h2 className="font-heading text-lead font-extrabold text-ink">{t("Details")}</h2>
         {editable && !editing && (
           <Button variant="secondary" size="sm" onClick={() => setEditing(true)}>
-            <Pencil className="h-3.5 w-3.5" /> Edit
+            <Pencil className="h-3.5 w-3.5" /> {t("Edit")}
           </Button>
         )}
       </div>
       {!editing && (
         <dl className="grid grid-cols-2 gap-x-4 gap-y-3 text-body">
-          <Detail label={shelter ? "Unit" : "Unit / bed"} value={t.unit} />
-          {(shelter || t.bed) && <Detail label="Bed" value={t.bed} />}
-          <Detail label={shelter ? "Date of admission" : "Move-in date"} value={t.moveInDate ? formatDay(t.moveInDate) : null} />
-          {(shelter || t.caresId) && <Detail label="CARES #" value={t.caresId} />}
-          <Detail label="First name" value={t.firstName} />
-          <Detail label="Last name" value={t.lastName} />
-          <Detail label={shelter ? "Preferred name / AKA" : "Goes by"} value={t.preferredName} />
-          <Detail label="Yardi ID" value={t.externalId} />
-          <Detail label="High Acuity" value={t.highAcuity ? "Yes" : "No"} />
-          <Detail label="Staff notes" value={t.notes} className="col-span-2 whitespace-pre-wrap" />
+          <Detail label={shelter ? t("Unit") : t("Unit / bed")} value={tenant.unit} />
+          {(shelter || tenant.bed) && <Detail label={t("Bed")} value={tenant.bed} />}
+          <Detail label={shelter ? t("Date of admission") : t("Move-in date")} value={tenant.moveInDate ? formatDay(tenant.moveInDate) : null} />
+          {(shelter || tenant.caresId) && <Detail label={t("CARES #")} value={tenant.caresId} />}
+          <Detail label={t("First name")} value={tenant.firstName} />
+          <Detail label={t("Last name")} value={tenant.lastName} />
+          <Detail label={shelter ? t("Preferred name / AKA") : t("Goes by")} value={tenant.preferredName} />
+          <Detail label={t("Yardi ID")} value={tenant.externalId} />
+          <Detail label={t("High Acuity")} value={tenant.highAcuity ? t("Yes") : t("No")} />
+          <Detail label={t("Staff notes")} value={tenant.notes} className="col-span-2 whitespace-pre-wrap" />
         </dl>
       )}
       {editing && conflict && (
         <div className="mb-4 rounded-card border border-status-amberDot/40 bg-status-amberBg p-3 text-label text-status-amberText">
           <p className="flex items-center gap-2 font-bold">
-            <AlertTriangle className="h-4 w-4" /> Someone else saved changes while you were editing
+            <AlertTriangle className="h-4 w-4" /> {t("Someone else saved changes while you were editing")}
           </p>
           <p className="mt-1">
-            Their version: {conflict.displayName}
-            {conflict.unit ? `, unit ${conflict.unit}` : ""}. Your edits haven't been saved.
+            {conflict.unit
+              ? t("Their version: {name}, unit {unit}. Your edits haven't been saved.", { name: conflict.displayName, unit: conflict.unit })
+              : t("Their version: {name}. Your edits haven't been saved.", { name: conflict.displayName })}
           </p>
           <div className="mt-2 flex gap-2">
             <Button size="sm" variant="secondary" onClick={() => { setLoaded(conflict); setForm(toForm(conflict)); setConflict(null); }}>
-              Use their version
+              {t("Use their version")}
             </Button>
             <Button size="sm" onClick={() => {
               // Rebase: check the next save against their version, keep my typing.
               setLoaded(conflict);
               setConflict(null);
-              toast("Save again to apply your edits on top of theirs.", "info");
+              toast(t("Save again to apply your edits on top of theirs."), "info");
             }}>
-              Keep mine
+              {t("Keep mine")}
             </Button>
           </div>
         </div>
       )}
       {editing && (
         <fieldset disabled={!editable} className="grid grid-cols-2 gap-3">
-          <Field label={shelter ? "Unit" : "Unit / bed"} hint={units ? "Set by Move in or Move to another unit, under Home." : undefined}>
+          <Field label={shelter ? t("Unit") : t("Unit / bed")} hint={units ? t("Set by Move in or Move to another unit, under Home.") : undefined}>
             <Input value={form.unit} onChange={set("unit")} disabled={units} className="min-h-[44px] md:min-h-9" />
           </Field>
-          {(shelter || t.bed) && (
-            <Field label="Bed"><Input value={form.bed} onChange={set("bed")} className="min-h-[44px] md:min-h-9" /></Field>
+          {(shelter || tenant.bed) && (
+            <Field label={t("Bed")}><Input value={form.bed} onChange={set("bed")} className="min-h-[44px] md:min-h-9" /></Field>
           )}
-          <Field label={shelter ? "Date of admission" : "Move-in date"} hint={units ? "Set by Move in." : undefined}>
+          <Field label={shelter ? t("Date of admission") : t("Move-in date")} hint={units ? t("Set by Move in.") : undefined}>
             <Input type="date" value={form.moveInDate} onChange={set("moveInDate")} disabled={units} className="min-h-[44px] md:min-h-9" />
           </Field>
-          {(shelter || t.caresId) && (
-            <Field label="CARES #" className="col-span-2 sm:col-span-1" hint="Their ID on every DHS form. Digits only.">
+          {(shelter || tenant.caresId) && (
+            <Field label={t("CARES #")} className="col-span-2 sm:col-span-1" hint={t("Their ID on every DHS form. Digits only.")}>
               <Input value={form.caresId} onChange={set("caresId")} inputMode="numeric" autoComplete="off" className="min-h-[44px] font-mono md:min-h-9" />
             </Field>
           )}
-          <Field label="First name" className="col-span-2 sm:col-span-1"><Input value={form.firstName} onChange={set("firstName")} className="min-h-[44px] md:min-h-9" /></Field>
-          <Field label="Last name" className="col-span-2 sm:col-span-1"><Input value={form.lastName} onChange={set("lastName")} className="min-h-[44px] md:min-h-9" /></Field>
-          <Field label="Goes by" className="col-span-2 sm:col-span-1"><Input value={form.preferredName} onChange={set("preferredName")} className="min-h-[44px] md:min-h-9" /></Field>
-          <Field label="Yardi ID" className="col-span-2 sm:col-span-1" hint="The property-management ID, if there is one.">
+          <Field label={t("First name")} className="col-span-2 sm:col-span-1"><Input value={form.firstName} onChange={set("firstName")} className="min-h-[44px] md:min-h-9" /></Field>
+          <Field label={t("Last name")} className="col-span-2 sm:col-span-1"><Input value={form.lastName} onChange={set("lastName")} className="min-h-[44px] md:min-h-9" /></Field>
+          <Field label={t("Goes by")} className="col-span-2 sm:col-span-1"><Input value={form.preferredName} onChange={set("preferredName")} className="min-h-[44px] md:min-h-9" /></Field>
+          <Field label={t("Yardi ID")} className="col-span-2 sm:col-span-1" hint={t("The property-management ID, if there is one.")}>
             <Input value={form.externalId} onChange={set("externalId")} className="min-h-[44px] md:min-h-9" />
           </Field>
           <HighAcuityToggle className="col-span-2" checked={form.highAcuity} onChange={(v) => setForm((f) => ({ ...f!, highAcuity: v }))} disabled={!editable} />
-          <Field label="Staff notes" className="col-span-2" hint="Staff only: never sent outside Lantern Forms.">
+          <Field label={t("Staff notes")} className="col-span-2" hint={t("Staff only: never sent outside Lantern Forms.")}>
             <Textarea value={form.notes} onChange={set("notes")} />
           </Field>
         </fieldset>
@@ -209,16 +211,16 @@ export function TenantDetailPage() {
           <Button
             variant="secondary"
             onClick={() => {
-              setLoaded(t);
-              setForm(toForm(t));
+              setLoaded(tenant);
+              setForm(toForm(tenant));
               setConflict(null);
               setEditing(false);
             }}
           >
-            Cancel
+            {t("Cancel")}
           </Button>
           <Button onClick={onSave} disabled={!dirty || save.isPending} className="min-h-[44px] md:h-9 md:min-h-0">
-            {save.isPending ? "Saving…" : "Save changes"}
+            {save.isPending ? t("Saving…") : t("Save changes")}
           </Button>
         </div>
       )}
@@ -228,59 +230,59 @@ export function TenantDetailPage() {
   return (
     <div className="flex min-h-full flex-col">
       {/* The card below carries the name, so the phone header is just the way back. */}
-      <PhoneHeader back={{ to: "/roster", label: t.site?.name ?? "Roster" }} />
+      <PhoneHeader back={{ to: "/roster", label: tenant.site?.name ?? t("Roster") }} />
       <Page className="w-full max-w-[880px]">
-        <DesktopBackLink to="/roster">{t.site?.name ?? "Roster"}</DesktopBackLink>
+        <DesktopBackLink to="/roster">{tenant.site?.name ?? t("Roster")}</DesktopBackLink>
 
         <Card className="page-list-item-enter mb-4 p-5">
           <div className="flex flex-wrap items-center gap-4">
-            <Avatar name={t.displayName} color={tintFor(t.id)} size={56} />
+            <Avatar name={tenant.displayName} color={tintFor(tenant.id)} size={56} />
             <div className="min-w-0 flex-1">
-              <h1 className="text-title-sm font-heading font-extrabold text-ink md:text-title">{t.displayName}</h1>
+              <h1 className="text-title-sm font-heading font-extrabold text-ink md:text-title">{tenant.displayName}</h1>
               <p className="text-label text-muted">
                 {where}
-                {t.preferredName && ` · legal name ${t.firstName} ${t.lastName}`}
+                {tenant.preferredName && ` · ${t("legal name {name}", { name: `${tenant.firstName} ${tenant.lastName}` })}`}
               </p>
               <div className="mt-1.5 flex flex-wrap items-center gap-1.5">
-                <TenantStatusBadge status={t.status} needsAttention={t.needsAttention && can("roster.archive")} />
-                {t.highAcuity && <HighAcuityFlag />}
-                {t.caresId && <span className="rounded-pill bg-subtle2 px-2 py-0.5 text-micro font-bold tabular text-ink">CARES # {t.caresId}</span>}
-                {shelter && !t.caresId && t.status === "active" && (
-                  <span className="rounded-pill bg-status-amberBg px-2 py-0.5 text-micro font-bold text-status-amberText">No CARES #</span>
+                <TenantStatusBadge status={tenant.status} needsAttention={tenant.needsAttention && can("roster.archive")} />
+                {tenant.highAcuity && <HighAcuityFlag />}
+                {tenant.caresId && <span className="rounded-pill bg-subtle2 px-2 py-0.5 text-micro font-bold tabular text-ink">{t("CARES # {id}", { id: tenant.caresId })}</span>}
+                {shelter && !tenant.caresId && tenant.status === "active" && (
+                  <span className="rounded-pill bg-status-amberBg px-2 py-0.5 text-micro font-bold text-status-amberText">{t("No CARES #")}</span>
                 )}
-                {t.status === "active" && t.movedIn === false && (
-                  <span className="rounded-pill bg-status-amberBg px-2 py-0.5 text-micro font-bold text-status-amberText">Not moved in</span>
+                {tenant.status === "active" && tenant.movedIn === false && (
+                  <span className="rounded-pill bg-status-amberBg px-2 py-0.5 text-micro font-bold text-status-amberText">{t("Not moved in")}</span>
                 )}
-                {t.status === "active" && t.awaySince && (
-                  <span className="rounded-pill bg-subtle2 px-2 py-0.5 text-micro font-bold text-ink" title={t.awayReason ?? undefined}>Away</span>
+                {tenant.status === "active" && tenant.awaySince && (
+                  <span className="rounded-pill bg-subtle2 px-2 py-0.5 text-micro font-bold text-ink" title={tenant.awayReason ?? undefined}>{t("Away")}</span>
                 )}
               </div>
             </div>
             {/* Equal columns that wrap to whatever is offered, so nothing runs off a phone screen. */}
             <div className="grid w-full auto-cols-fr grid-flow-col gap-2 md:flex md:w-auto">
-              {t.status === "active" ? (
+              {tenant.status === "active" ? (
                 <>
                   {can("roster.edit") && !onHold && (
-                    <Button variant="secondary" onClick={() => void keep(t)} className={actionClass}>
-                      <CheckCircle2 className="h-4 w-4 touch:h-5 touch:w-5" /> Still here
+                    <Button variant="secondary" onClick={() => void keep(tenant)} className={actionClass}>
+                      <CheckCircle2 className="h-4 w-4 touch:h-5 touch:w-5" /> {t("Still here")}
                     </Button>
                   )}
-                  {can("roster.edit") && !t.needsAttention && !onHold && (
-                    <Button variant="secondary" onClick={() => void sendToReview(t)} className={actionClass} aria-label="Send to review">
+                  {can("roster.edit") && !tenant.needsAttention && !onHold && (
+                    <Button variant="secondary" onClick={() => void sendToReview(tenant)} className={actionClass} aria-label={t("Send to review")}>
                       <ListChecks className="h-4 w-4 touch:h-5 touch:w-5" />
-                      Send to review
+                      {t("Send to review")}
                     </Button>
                   )}
                   {can("roster.archive") && (
                     <Button variant="outlineDanger" onClick={() => setRemoving(true)} className={actionClass}>
-                      <RemoveResidentIcon className="h-4 w-4 touch:h-5 touch:w-5" /> Remove
+                      <RemoveResidentIcon className="h-4 w-4 touch:h-5 touch:w-5" /> {t("Remove")}
                     </Button>
                   )}
                 </>
               ) : (
                 can("roster.restore") && (
-                  <Button onClick={() => void restore(t)} className="min-h-[44px] md:h-9 md:min-h-0">
-                    <RotateCcw className="h-4 w-4" /> Restore to roster
+                  <Button onClick={() => void restore(tenant)} className="min-h-[44px] md:h-9 md:min-h-0">
+                    <RotateCcw className="h-4 w-4" /> {t("Restore to roster")}
                   </Button>
                 )
               )}
@@ -288,63 +290,63 @@ export function TenantDetailPage() {
           </div>
 
           <dl className="mt-4 grid grid-cols-3 gap-3 border-t border-hairline pt-4 text-label">
-            <Stat label="Last on a form" value={t.lastActivityAt ? relativeTime(t.lastActivityAt) : "Never"} hint={t.lastActivitySource ?? undefined} />
-            <Stat label="Last confirmed" value={t.lastKeptAt ? relativeTime(t.lastKeptAt) : "Not yet"} />
-            <Stat label="Quiet for" value={t.status === "active" ? quietFor(t.hoursQuiet) : "—"} />
+            <Stat label={t("Last on a form")} value={tenant.lastActivityAt ? relativeTime(tenant.lastActivityAt) : t("Never")} hint={tenant.lastActivitySource ?? undefined} />
+            <Stat label={t("Last confirmed")} value={tenant.lastKeptAt ? relativeTime(tenant.lastKeptAt) : t("Not yet")} />
+            <Stat label={t("Quiet for")} value={tenant.status === "active" ? quietFor(tenant.hoursQuiet) : "—"} />
           </dl>
-          {t.sentToReview && can("roster.archive") && (
+          {tenant.sentToReview && can("roster.archive") && (
             <p className="mt-4 rounded-input bg-status-amberBg px-3 py-2 text-label text-status-amberText">
-              Sent back to review. They stay in Review until someone confirms they're still here or removes them.
+              {t("Sent back to review. They stay in Review until someone confirms they're still here or removes them.")}
             </p>
           )}
-          {t.status === "archived" && (
+          {tenant.status === "archived" && (
             <p className="mt-4 rounded-input bg-subtle px-3 py-2 text-label text-ink">
-              Removed {formatDate(t.archivedAt)} — {t.archiveReason}
+              {t("Removed")} {formatDate(tenant.archivedAt)} — {tenant.archiveReason ? t(tenant.archiveReason) : null}
             </p>
           )}
         </Card>
 
         {profileCard ? (
-          <ShelterProfileCard tenant={t} />
+          <ShelterProfileCard tenant={tenant} />
         ) : clientProfile ? (
-          <ClientInfoCard tenant={t} withRoster fallback={detailsCard} />
+          <ClientInfoCard tenant={tenant} withRoster fallback={detailsCard} />
         ) : (
           detailsCard
         )}
 
         {/* Part of the case management rework: only when it's on for this site (Admin → Settings). */}
-        {units && <ResidencyCards tenant={t} />}
+        {units && <ResidencyCards tenant={tenant} />}
         {/* A shelter's or supportive Client profile carries the client information inside it. */}
-        {caseManagement && !profileCard && !clientProfile && <ClientInfoCard tenant={t} />}
+        {caseManagement && !profileCard && !clientProfile && <ClientInfoCard tenant={tenant} />}
         {caseManagement && can("clients.view") && (
           <>
-            <DocumentsCard tenant={t} />
-            <TimelineCard tenant={t} />
+            <DocumentsCard tenant={tenant} />
+            <TimelineCard tenant={tenant} />
           </>
         )}
 
         <div className="grid items-start gap-4 md:grid-cols-2">
-          <FormActivityCard tenant={t} />
-          {(t.nameHistory?.length ?? 0) > 0 && (
+          <FormActivityCard tenant={tenant} />
+          {(tenant.nameHistory?.length ?? 0) > 0 && (
             <Card className="page-list-item-enter p-5" style={{ animationDelay: "90ms" }}>
-              <p className="kicker mb-3 flex items-center gap-1.5"><UserPen className="h-3.5 w-3.5" /> Previous names</p>
+              <p className="kicker mb-3 flex items-center gap-1.5"><UserPen className="h-3.5 w-3.5" /> {t("Previous names")}</p>
               <ul className="space-y-3">
-                {t.nameHistory!.map((n, i) => (
+                {tenant.nameHistory!.map((n, i) => (
                   <li key={`${n.at}-${i}`} className="text-label">
                     <p className="text-ink"><span className="font-semibold">{n.from}</span> <span className="text-muted">→</span> {n.to}</p>
-                    <p className="text-micro text-muted">Changed by {n.by} · {formatDateTime(n.at)}</p>
+                    <p className="text-micro text-muted">{t("Changed by {who}", { who: n.by })} · {formatDateTime(n.at)}</p>
                   </li>
                 ))}
               </ul>
             </Card>
           )}
           <Card className="page-list-item-enter p-5" style={{ animationDelay: "105ms" }}>
-            <p className="kicker mb-3 flex items-center gap-1.5"><History className="h-3.5 w-3.5" /> History</p>
-            {t.history.length === 0 ? (
-              <p className="text-label text-muted">Imported {formatDate(t.createdAt)}. No changes since.</p>
+            <p className="kicker mb-3 flex items-center gap-1.5"><History className="h-3.5 w-3.5" /> {t("History")}</p>
+            {tenant.history.length === 0 ? (
+              <p className="text-label text-muted">{t("Imported {date}. No changes since.", { date: formatDate(tenant.createdAt) })}</p>
             ) : (
               <ul className="space-y-3">
-                {t.history.map((h) => (
+                {tenant.history.map((h) => (
                   <li key={h.id} className="text-label">
                     <p className="text-ink">{h.summary}</p>
                     <ChangeList event={h} />
@@ -359,11 +361,11 @@ export function TenantDetailPage() {
       </Page>
 
       <RemoveDialog
-        tenant={removing ? t : null}
+        tenant={removing ? tenant : null}
         onCancel={() => setRemoving(false)}
         onConfirm={async (reason, note) => {
           setRemoving(false);
-          await remove(t, reason, note);
+          await remove(tenant, reason, note);
         }}
       />
     </div>
@@ -371,8 +373,8 @@ export function TenantDetailPage() {
 }
 
 /** An entry's link, with Back returning to this resident's profile. */
-const withBack = (link: string, t: TenantDetail) =>
-  `${link}${link.includes("?") ? "&" : "?"}${new URLSearchParams({ back: `/tenants/${t.id}`, backLabel: t.displayName })}`;
+const withBack = (link: string, tenant: TenantDetail) =>
+  `${link}${link.includes("?") ? "&" : "?"}${new URLSearchParams({ back: `/tenants/${tenant.id}`, backLabel: tenant.displayName })}`;
 
 /** How many of the newest show before "Show all". */
 const ACTIVITY_SHOWN = 8;
@@ -382,24 +384,28 @@ const ACTIVITY_SHOWN = 8;
  * latest on hover), then the newest entries from all of them, with old-site
  * (Gravity Forms) submissions and check-ins from the activity log mixed in.
  */
-function FormActivityCard({ tenant: t }: { tenant: TenantDetail }) {
+function FormActivityCard({ tenant }: { tenant: TenantDetail }) {
   const [all, setAll] = useState(false);
-  const summary = t.formSummary ?? [];
-  const shown = all ? t.activities : t.activities.slice(0, ACTIVITY_SHOWN);
+  const summary = tenant.formSummary ?? [];
+  const shown = all ? tenant.activities : tenant.activities.slice(0, ACTIVITY_SHOWN);
   return (
     <Card className="page-list-item-enter p-5" style={{ animationDelay: "70ms" }}>
-      <p className="kicker mb-3 flex items-center gap-1.5"><ClipboardList className="h-3.5 w-3.5" /> Form activity</p>
-      {t.activities.length === 0 && summary.length === 0 ? (
-        <EmptyState title="No form activity yet" hint="When a form names this person, it shows here and resets the review clock." />
+      <p className="kicker mb-3 flex items-center gap-1.5"><ClipboardList className="h-3.5 w-3.5" /> {t("Form activity")}</p>
+      {tenant.activities.length === 0 && summary.length === 0 ? (
+        <EmptyState title={t("No form activity yet")} hint={t("When a form names this person, it shows here and resets the review clock.")} />
       ) : (
         <>
           {summary.length > 0 && (
-            <ul className="mb-4 flex flex-wrap gap-1.5" aria-label="Forms about this person">
+            <ul className="mb-4 flex flex-wrap gap-1.5" aria-label={t("Forms about this person")}>
               {summary.map((f) => (
                 <li
                   key={f.formId}
                   className="rounded-pill bg-subtle px-2.5 py-1 text-micro"
-                  title={`${f.count} ${f.count === 1 ? "entry" : "entries"}, latest ${formatDateTime(f.lastAt)}`}
+                  title={
+                    f.count === 1
+                      ? t("1 entry, latest {when}", { when: formatDateTime(f.lastAt) })
+                      : t("{n} entries, latest {when}", { n: f.count, when: formatDateTime(f.lastAt) })
+                  }
                 >
                   <span className="font-bold text-ink">{f.title}</span> <span className="text-muted">{f.count}</span>
                 </li>
@@ -414,7 +420,7 @@ function FormActivityCard({ tenant: t }: { tenant: TenantDetail }) {
                   <p className="text-micro text-muted">
                     {formatDateTime(a.occurredAt)}
                     {a.recordedBy ? ` · ${a.recordedBy}` : ""}
-                    {a.source === "gravity_forms" ? " · old site" : ""}
+                    {a.source === "gravity_forms" ? ` · ${t("old site")}` : ""}
                   </p>
                 </>
               );
@@ -422,7 +428,7 @@ function FormActivityCard({ tenant: t }: { tenant: TenantDetail }) {
                 <li key={a.id} className="text-label">
                   {a.link ? (
                     // The entry, with a way back to this profile (lib/backLink.ts).
-                    <Link to={withBack(a.link, t)} className="group -mx-2 flex items-center gap-2 rounded-input px-2 py-1 hover:bg-rowhover touch:min-h-11">
+                    <Link to={withBack(a.link, tenant)} className="group -mx-2 flex items-center gap-2 rounded-input px-2 py-1 hover:bg-rowhover touch:min-h-11">
                       <span className="min-w-0 flex-1">{text}</span>
                       <ChevronRight className="h-4 w-4 flex-none text-muted" />
                     </Link>
@@ -433,9 +439,9 @@ function FormActivityCard({ tenant: t }: { tenant: TenantDetail }) {
               );
             })}
           </ul>
-          {t.activities.length > ACTIVITY_SHOWN && (
+          {tenant.activities.length > ACTIVITY_SHOWN && (
             <Button variant="ghost" size="sm" className="mt-3 -ml-3" onClick={() => setAll((v) => !v)}>
-              {all ? "Show fewer" : `Show all ${t.activities.length}`}
+              {all ? t("Show fewer") : t("Show all {n}", { n: tenant.activities.length })}
             </Button>
           )}
         </>
@@ -449,7 +455,7 @@ function Detail({ label, value, className }: { label: string; value: string | nu
   return (
     <div className={cn("min-w-0", className)}>
       <dt className="text-caption font-semibold text-muted">{label}</dt>
-      <dd className={cn("mt-0.5 break-words", value ? "font-semibold text-ink" : "text-muted")}>{value || "Not set"}</dd>
+      <dd className={cn("mt-0.5 break-words", value ? "font-semibold text-ink" : "text-muted")}>{value || t("Not set")}</dd>
     </div>
   );
 }

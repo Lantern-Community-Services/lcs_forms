@@ -1,6 +1,6 @@
 import { clsx, type ClassValue } from "clsx";
 import { extendTailwindMerge } from "tailwind-merge";
-import { dateFormat } from "./i18n";
+import { dateFormat, t } from "./i18n";
 
 // tailwind.theme.ts names the type scale's steps. Untold, tailwind-merge reads
 // `text-micro` (or `text-body`) as a colour and drops it whenever a text colour
@@ -70,25 +70,26 @@ export function formatDateInput(value: string | Date | null | undefined): string
   return iso.slice(0, 10);
 }
 
+/** "just now", "5m ago", "3h ago", "2d ago", then the date: in the person's language. */
 export function relativeTime(value: string | Date | null | undefined): string {
-  if (!value) return "never";
+  if (!value) return t("never");
   const d = typeof value === "string" ? new Date(value) : value;
   const diff = Date.now() - d.getTime();
   const mins = Math.round(diff / 60000);
-  if (mins < 1) return "just now";
-  if (mins < 60) return `${mins}m ago`;
+  if (mins < 1) return t("just now");
+  if (mins < 60) return t("{n}m ago", { n: mins });
   const hrs = Math.round(mins / 60);
-  if (hrs < 24) return `${hrs}h ago`;
+  if (hrs < 24) return t("{n}h ago", { n: hrs });
   const days = Math.round(hrs / 24);
-  if (days < 30) return `${days}d ago`;
+  if (days < 30) return t("{n}d ago", { n: days });
   return formatDate(d);
 }
 
 /** "3 days" / "52 hours" — how long someone has been quiet. */
 export function quietFor(hours: number): string {
-  if (hours < 72) return `${hours} hour${hours === 1 ? "" : "s"}`;
+  if (hours < 72) return hours === 1 ? t("1 hour") : t("{n} hours", { n: hours });
   const days = Math.floor(hours / 24);
-  return `${days} day${days === 1 ? "" : "s"}`;
+  return days === 1 ? t("1 day") : t("{n} days", { n: days });
 }
 
 export function initials(name: string): string {

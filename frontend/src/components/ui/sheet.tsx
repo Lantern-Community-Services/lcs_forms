@@ -2,6 +2,7 @@ import * as DialogPrimitive from "@radix-ui/react-dialog";
 import { X } from "lucide-react";
 import { forwardRef } from "react";
 import { cn } from "@/lib/utils";
+import { t } from "@/lib/i18n";
 
 /**
  * A popup with a scrolling body and a footer that stays put: a list to pick
@@ -47,7 +48,7 @@ export function SheetHeader({ title, action }: { title: string; action?: React.R
       <DialogPrimitive.Title className="line-clamp-2 min-w-0 flex-1 text-title-sm font-heading font-extrabold leading-tight text-ink" title={title}>{title}</DialogPrimitive.Title>
       {action ?? (
         <DialogPrimitive.Close
-          aria-label="Close"
+          aria-label={t("Close")}
           className="grid h-9 w-9 shrink-0 place-items-center rounded-input bg-ink/[0.05] text-muted hover:bg-ink/10 hover:text-ink focus-visible:outline focus-visible:outline-2 focus-visible:outline-navy touch:h-11 touch:w-11"
         >
           <X className="h-4 w-4" />

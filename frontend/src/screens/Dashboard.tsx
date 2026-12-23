@@ -10,6 +10,7 @@ import { useAuth } from "@/lib/auth";
 import { SitePicker, selectionLabel, useSiteSelection } from "@/lib/site";
 import { cn, relativeTime } from "@/lib/utils";
 import { useDeviceKind } from "@/lib/device";
+import { numberFormat, t } from "@/lib/i18n";
 
 export function DashboardPage() {
   const { user, can } = useAuth();
@@ -24,14 +25,14 @@ export function DashboardPage() {
 
   return (
     <div className="flex min-h-full flex-col">
-      <PhoneHeader title={`Hi ${first ?? ""}`} subtitle={scope}>
+      <PhoneHeader title={first ? t("Hi {name}", { name: first }) : t("Hi")} subtitle={scope}>
         <SitePicker codes={codes} onChange={setCodes} className="mt-3" />
       </PhoneHeader>
       <Page className="w-full">
         <div className="hidden md:block">
           <PageHeader
-            title="Dashboard"
-            help={{ article: "roster", text: "The numbers across your sites at a glance." }}
+            title={t("Dashboard")}
+            help={{ article: "roster", text: t("The numbers across your sites at a glance.") }}
             subtitle={scope}
             actions={<SitePicker codes={codes} onChange={setCodes} className="w-[260px]" />}
           />
@@ -47,8 +48,8 @@ export function DashboardPage() {
               >
                 <Layers className="h-5 w-5 shrink-0" />
                 <span className="min-w-0 flex-1">
-                  <span className="block text-body-lg font-bold">{data.totals.attention} people to review</span>
-                  <span className="block text-label opacity-90">Not on any form in {data.attentionHours}+ hours. {touch ? "Swipe through them in a minute." : "Go through them one at a time."}</span>
+                  <span className="block text-body-lg font-bold">{data.totals.attention === 1 ? t("1 person to review") : t("{n} people to review", { n: data.totals.attention })}</span>
+                  <span className="block text-label opacity-90">{t("Not on any form in {n}+ hours.", { n: data.attentionHours })} {touch ? t("Swipe through them in a minute.") : t("Go through them one at a time.")}</span>
                 </span>
                 <ArrowRight className="h-5 w-5 shrink-0" />
               </Link>
@@ -57,17 +58,17 @@ export function DashboardPage() {
             <div className="grid gap-4 lg:grid-cols-[minmax(0,1.5fr)_minmax(0,1fr)]">
               <Card className="page-list-item-enter overflow-hidden">
                 <div className={cn("grid gap-2 border-b border-hairline px-4 py-2.5 text-caption font-semibold text-muted", cols)}>
-                  <span>Site</span>
-                  <span className="text-right">On roster</span>
-                  {reviews && <span className="text-right">To review</span>}
-                  <span className="hidden text-right md:block">Added, 7 days</span>
-                  <span className="hidden text-right md:block">Removed, 7 days</span>
+                  <span>{t("Site")}</span>
+                  <span className="text-right">{t("On roster")}</span>
+                  {reviews && <span className="text-right">{t("To review")}</span>}
+                  <span className="hidden text-right md:block">{t("Added, 7 days")}</span>
+                  <span className="hidden text-right md:block">{t("{removed}, 7 days", { removed: t("Removed") })}</span>
                 </div>
                 <ul>
                   {data.sites.length > 1 && (
                     <li className={cn("grid min-h-[44px] items-center gap-2 border-b border-hairline bg-subtle px-4", cols)}>
-                      <span className="truncate text-body font-bold text-ink">All {data.sites.length} sites</span>
-                      <span className="text-right text-body font-bold tabular text-ink">{data.totals.active.toLocaleString()}</span>
+                      <span className="truncate text-body font-bold text-ink">{t("All {n} sites", { n: data.sites.length })}</span>
+                      <span className="text-right text-body font-bold tabular text-ink">{numberFormat().format(data.totals.active)}</span>
                       {reviews && <span className="text-right text-body font-bold tabular text-ink">{data.totals.attention || "—"}</span>}
                       <span className="hidden text-right text-label font-semibold tabular text-ink md:block">{data.totals.addedWeek || "—"}</span>
                       <span className="hidden text-right text-label font-semibold tabular text-ink md:block">{data.totals.removedWeek || "—"}</span>
@@ -100,11 +101,11 @@ export function DashboardPage() {
 
               <Card className="page-list-item-enter self-start p-4" style={{ animationDelay: "50ms" }}>
                 <div className="mb-3 flex items-center justify-between">
-                  <h2 className="kicker">Recent changes</h2>
-                  <Link to="/roster/activity" className="-my-2 inline-flex min-h-[36px] items-center text-label font-semibold text-accent hover:underline dark:text-white touch:min-h-11">All activity</Link>
+                  <h2 className="kicker">{t("Recent changes")}</h2>
+                  <Link to="/roster/activity" className="-my-2 inline-flex min-h-[36px] items-center text-label font-semibold text-accent hover:underline dark:text-white touch:min-h-11">{t("All activity")}</Link>
                 </div>
                 {data.recent.length === 0 ? (
-                  <p className="text-label text-muted">Nothing yet. Moves, removals and edits show up here.</p>
+                  <p className="text-label text-muted">{t("Nothing yet. Moves, removals and edits show up here.")}</p>
                 ) : (
                   <ul className="space-y-3">
                     {data.recent.map((e) => (

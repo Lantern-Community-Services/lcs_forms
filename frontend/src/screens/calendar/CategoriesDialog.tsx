@@ -8,6 +8,7 @@ import { calendarApi, useCalendarCategories, useCalendarMutation } from "@/lib/q
 import { categoryColor } from "@/lib/calendar";
 import type { CalendarCategory } from "@/lib/types";
 import { cn, errorMessage } from "@/lib/utils";
+import { t } from "@/lib/i18n";
 
 const SLOTS = [0, 1, 2, 3, 4, 5, 6, 7];
 
@@ -23,7 +24,7 @@ export function CategoriesDialog({ open, onClose }: { open: boolean; onClose: ()
   const list = categories ?? [];
   const [name, setName] = useState("");
   const [slot, setSlot] = useState(0);
-  const onError = (e: unknown) => toast(errorMessage(e, "Couldn't save. Try again."), "error");
+  const onError = (e: unknown) => toast(errorMessage(e, t("Couldn't save. Try again.")), "error");
 
   const create = useCalendarMutation((body: { name: string; colorSlot: number }) => calendarApi.createCategory(body));
   const update = useCalendarMutation(({ id, ...body }: { id: string; name?: string; colorSlot?: number }) => calendarApi.updateCategory(id, body));
@@ -52,8 +53,13 @@ export function CategoriesDialog({ open, onClose }: { open: boolean; onClose: ()
   };
 
   const del = (c: CalendarCategory) => {
-    const used = c.eventCount > 0 ? ` ${c.eventCount} ${c.eventCount === 1 ? "event keeps" : "events keep"} their place on the calendar, with no category.` : "";
-    if (!window.confirm(`Delete the category “${c.name}”?${used}`)) return;
+    const ask =
+      c.eventCount === 0
+        ? t("Delete the category “{name}”?", { name: c.name })
+        : c.eventCount === 1
+          ? t("Delete the category “{name}”? 1 event keeps their place on the calendar, with no category.", { name: c.name })
+          : t("Delete the category “{name}”? {n} events keep their place on the calendar, with no category.", { name: c.name, n: c.eventCount });
+    if (!window.confirm(ask)) return;
     remove.mutate(c.id, { onError });
   };
 
@@ -61,10 +67,10 @@ export function CategoriesDialog({ open, onClose }: { open: boolean; onClose: ()
     <ResponsiveDialog
       open={open}
       onOpenChange={(o) => !o && onClose()}
-      title="Event categories"
+      title={t("Event categories")}
       dialogClassName="w-[min(560px,calc(100vw-2rem))]"
       dialogBodyClassName="max-h-[min(70vh,640px)] overflow-y-auto scroll-thin"
-      footer={<Button onClick={onClose} className="min-h-[48px] flex-1 md:min-h-0 md:flex-none">Done</Button>}
+      footer={<Button onClick={onClose} className="min-h-[48px] flex-1 md:min-h-0 md:flex-none">{t("Done")}</Button>}
     >
       <div className="space-y-4">
         <ul className="divide-y divide-hairline overflow-hidden rounded-card border border-hairline">
@@ -72,23 +78,23 @@ export function CategoriesDialog({ open, onClose }: { open: boolean; onClose: ()
             <li key={c.id} className="space-y-2 px-3 py-2.5">
               <div className="flex items-center gap-2">
                 <NameInput category={c} onSave={(n) => update.mutate({ id: c.id, name: n }, { onError })} />
-                <span className="shrink-0 text-micro tabular text-muted">{c.eventCount} {c.eventCount === 1 ? "event" : "events"}</span>
-                <IconButton label="Move up" disabled={i === 0} onClick={() => move(i, -1)}><ArrowUp className="h-4 w-4" /></IconButton>
-                <IconButton label="Move down" disabled={i === list.length - 1} onClick={() => move(i, 1)}><ArrowDown className="h-4 w-4" /></IconButton>
-                <IconButton label={`Delete ${c.name}`} onClick={() => del(c)} danger><Trash2 className="h-4 w-4" /></IconButton>
+                <span className="shrink-0 text-micro tabular text-muted">{c.eventCount === 1 ? t("1 event") : t("{n} events", { n: c.eventCount })}</span>
+                <IconButton label={t("Move up")} disabled={i === 0} onClick={() => move(i, -1)}><ArrowUp className="h-4 w-4" /></IconButton>
+                <IconButton label={t("Move down")} disabled={i === list.length - 1} onClick={() => move(i, 1)}><ArrowDown className="h-4 w-4" /></IconButton>
+                <IconButton label={t("Delete {name}", { name: c.name })} onClick={() => del(c)} danger><Trash2 className="h-4 w-4" /></IconButton>
               </div>
               <Swatches value={c.colorSlot} onChange={(colorSlot) => update.mutate({ id: c.id, colorSlot }, { onError })} />
             </li>
           ))}
-          {list.length === 0 && <li className="px-3 py-4 text-center text-label text-muted">No categories. Events can still go on the calendar without one.</li>}
+          {list.length === 0 && <li className="px-3 py-4 text-center text-label text-muted">{t("No categories. Events can still go on the calendar without one.")}</li>}
         </ul>
 
         <div className="space-y-2 rounded-card border border-dashed border-hairline p-3">
-          <p className="text-caption font-semibold text-muted">Add a category</p>
+          <p className="text-caption font-semibold text-muted">{t("Add a category")}</p>
           <div className="flex gap-2">
-            <Input value={name} onChange={(e) => setName(e.target.value)} onKeyDown={(e) => e.key === "Enter" && add()} placeholder="e.g. Fire drill" maxLength={60} className="min-h-[44px] md:min-h-9" />
+            <Input value={name} onChange={(e) => setName(e.target.value)} onKeyDown={(e) => e.key === "Enter" && add()} placeholder={t("e.g. Fire drill")} maxLength={60} className="min-h-[44px] md:min-h-9" />
             <Button onClick={add} disabled={!name.trim() || create.isPending} className="min-h-[44px] shrink-0 md:min-h-9">
-              <Plus className="h-4 w-4" /> Add
+              <Plus className="h-4 w-4" /> {t("Add")}
             </Button>
           </div>
           <Swatches value={slot} onChange={setSlot} />
@@ -112,7 +118,7 @@ function NameInput({ category, onSave }: { category: CalendarCategory; onSave: (
       onChange={(e) => setValue(e.target.value)}
       onBlur={commit}
       onKeyDown={(e) => e.key === "Enter" && (e.currentTarget as HTMLInputElement).blur()}
-      aria-label="Category name"
+      aria-label={t("Category name")}
       maxLength={60}
       className="min-h-[40px] min-w-0 flex-1 font-semibold md:min-h-9"
     />
@@ -121,14 +127,14 @@ function NameInput({ category, onSave }: { category: CalendarCategory; onSave: (
 
 function Swatches({ value, onChange }: { value: number; onChange: (slot: number) => void }) {
   return (
-    <div role="radiogroup" aria-label="Color" className="flex flex-wrap gap-1.5">
+    <div role="radiogroup" aria-label={t("Color")} className="flex flex-wrap gap-1.5">
       {SLOTS.map((s) => (
         <button
           key={s}
           type="button"
           role="radio"
           aria-checked={value === s}
-          aria-label={`Color ${s + 1}`}
+          aria-label={t("Color {n}", { n: s + 1 })}
           onClick={() => onChange(s)}
           className={cn("flex h-8 w-8 items-center justify-center rounded-full ring-offset-2 ring-offset-surface transition-shadow", value === s && "ring-2 ring-navy dark:ring-white")}
           style={{ background: categoryColor(s) }}

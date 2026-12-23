@@ -17,6 +17,7 @@ import type { FormCategory, FormLink } from "@/lib/types";
 import { useSearchParam } from "@/lib/useSearchParam";
 import { cn } from "@/lib/utils";
 import { PageHelp } from "@/components/PageHelp";
+import { t } from "@/lib/i18n";
 
 /**
  * The Forms page: every form Lantern staff fill out, in one place to browse,
@@ -81,9 +82,9 @@ export function useCatalogBrowser() {
   const empty = isLoading ? (
     <LoadingState />
   ) : isError ? (
-    <EmptyState title="The forms didn't load" hint="Check your connection and refresh the page. If it keeps happening, contact the IT Team." />
+    <EmptyState title={t("The forms didn't load")} hint={t("Check your connection and refresh the page. If it keeps happening, contact the IT Team.")} />
   ) : categories.length === 0 ? (
-    <EmptyState title="No forms yet" hint={can("forms.manage") ? "Add some in Admin → Forms catalog." : "An administrator hasn't set up the forms yet."} />
+    <EmptyState title={t("No forms yet")} hint={can("forms.manage") ? t("Add some in Admin → Forms catalog.") : t("An administrator hasn't set up the forms yet.")} />
   ) : null;
 
   return { q, setQ, pick, setPick, searching, categories, favorites, favoriteForms, totalForms, matchingFlat, searchResults, cardProps, empty };
@@ -100,9 +101,9 @@ export function FormsPage() {
   // "/" jumps to whichever filter box is on screen.
   useEffect(() => {
     function onKey(e: KeyboardEvent) {
-      const t = e.target as HTMLElement | null;
+      const target = e.target as HTMLElement | null;
       if (e.key !== "/" || e.metaKey || e.ctrlKey || e.altKey) return;
-      if (t && (t.isContentEditable || ["INPUT", "TEXTAREA", "SELECT"].includes(t.tagName))) return;
+      if (target && (target.isContentEditable || ["INPUT", "TEXTAREA", "SELECT"].includes(target.tagName))) return;
       e.preventDefault();
       const visible = [searchRef.current, phoneSearchRef.current].find((el) => el && el.offsetParent !== null);
       visible?.focus();
@@ -112,15 +113,20 @@ export function FormsPage() {
   }, []);
 
   const summary = searching
-    ? `${searchResults.length === 0 ? "No forms match" : `${searchResults.length} of ${totalForms} forms match`} “${q.trim()}”`
-    : `${totalForms} ${totalForms === 1 ? "form" : "forms"} · pin the ones you use most to keep them one tap away`;
+    ? searchResults.length === 0
+      ? t("No forms match “{q}”", { q: q.trim() })
+      : t("{n} of {total} forms match “{q}”", { n: searchResults.length, total: totalForms, q: q.trim() })
+    : totalForms === 1
+      ? t("1 form · pin the ones you use most to keep them one tap away")
+      : t("{n} forms · pin the ones you use most to keep them one tap away", { n: totalForms });
+  const helpText = t("Every form open to you, by category. Search, pin the ones you use most, and open one to fill it in.");
 
   return (
     <div className="flex min-h-full flex-col">
       {/* ── Phone ─────────────────────────────────────────────────────── */}
-      <PhoneHeader title="Forms" subtitle={`${totalForms} ${totalForms === 1 ? "form" : "forms"}`} enter help={{ article: "filling-forms", text: "Every form open to you, by category. Search, pin the ones you use most, and open one to fill it in." }}>
+      <PhoneHeader title={t("Forms")} subtitle={formCount(totalForms)} enter help={{ article: "filling-forms", text: helpText }}>
         <div data-tour="forms-search" className="enter-up mt-3">
-          <SearchInput ref={phoneSearchRef} value={q} onChange={(e) => setQ(e.target.value)} placeholder="Filter forms" aria-label="Filter forms" />
+          <SearchInput ref={phoneSearchRef} value={q} onChange={(e) => setQ(e.target.value)} placeholder={t("Filter forms")} aria-label={t("Filter forms")} />
         </div>
       </PhoneHeader>
       <div className="flex flex-col gap-4 px-4 py-4 md:hidden">
@@ -137,13 +143,13 @@ export function FormsPage() {
             <div className="enter-up flex flex-wrap items-end justify-between gap-4">
               <div className="min-w-0">
                 <div className="flex items-center gap-1">
-                  <h1 id="forms-title" className="text-title font-heading font-extrabold text-ink xl:text-display">Forms</h1>
-                  <PageHelp article="filling-forms">Every form open to you, by category. Search, pin the ones you use most, and open one to fill it in.</PageHelp>
+                  <h1 id="forms-title" className="text-title font-heading font-extrabold text-ink xl:text-display">{t("Forms")}</h1>
+                  <PageHelp article="filling-forms">{helpText}</PageHelp>
                 </div>
                 <p className="mt-1 text-body text-muted" aria-live="polite">{summary}</p>
               </div>
               <div data-tour="forms-search" className="w-[300px] xl:w-[380px]">
-                <SearchInput ref={searchRef} value={q} onChange={(e) => setQ(e.target.value)} placeholder="Filter forms" aria-label="Filter forms" />
+                <SearchInput ref={searchRef} value={q} onChange={(e) => setQ(e.target.value)} placeholder={t("Filter forms")} aria-label={t("Filter forms")} />
               </div>
             </div>
           </div>
@@ -169,14 +175,14 @@ function ShareStrip({ className }: { className?: string }) {
     <section aria-labelledby="share-strip" className={cn("rounded-card border border-hairline bg-surface p-4", className)}>
       <div className="flex items-center gap-2">
         <QrCode className="h-4 w-4 text-accent dark:text-white" aria-hidden />
-        <h2 id="share-strip" className="font-heading text-body-lg font-extrabold text-ink">Share with people outside Lantern</h2>
+        <h2 id="share-strip" className="font-heading text-body-lg font-extrabold text-ink">{t("Share with people outside Lantern")}</h2>
       </div>
-      <p className="mt-0.5 text-label text-muted">Your own link and QR code for each. Anyone you give it to can fill it in without an account, and you see what they send.</p>
+      <p className="mt-0.5 text-label text-muted">{t("Your own link and QR code for each. Anyone you give it to can fill it in without an account, and you see what they send.")}</p>
       <div className="mt-3 flex flex-wrap gap-2">
         {data.forms.map((f) => (
           <Link key={f.id} to={`/f/${f.slug}/share`} className="inline-flex min-h-[36px] items-center gap-1.5 rounded-pill border border-hairline px-3 text-label font-semibold text-ink hover:bg-navsel/60">
             {f.title}
-            <span className="text-caption font-medium text-muted">· {f.hasLink ? "my QR code" : "get my link"}</span>
+            <span className="text-caption font-medium text-muted">· {f.hasLink ? t("my QR code") : t("get my link")}</span>
           </Link>
         ))}
       </div>
@@ -194,7 +200,9 @@ export function PhoneForms({ c, after, hidePinned = false }: { c: CatalogBrowser
   if (searching || pick) {
     return (
       <PhoneFormList
-        title={searching ? "Results" : pick === FAVORITES ? "Pinned" : pick === ALL ? "All forms" : categories.find((x) => x.id === pick)?.name ?? ""}
+        title={searching ? t("Results") : pick === FAVORITES ? t("Pinned") : pick === ALL ? t("All forms") : categories.find((x) => x.id === pick)?.name ?? ""}
+        searching={searching}
+        pinned={!searching && pick === FAVORITES}
         entries={searching ? searchResults : matchingFlat}
         favorites={favorites}
         onBack={() => {
@@ -209,7 +217,7 @@ export function PhoneForms({ c, after, hidePinned = false }: { c: CatalogBrowser
       {favoriteForms.length > 0 && !hidePinned && (
         <section className="enter-up">
           <h2 className="mb-2 flex items-center gap-1.5 text-body-lg font-heading font-extrabold text-ink">
-            <Pin className="h-4 w-4 fill-status-amberDot text-status-amberDot" /> Pinned
+            <Pin className="h-4 w-4 fill-status-amberDot text-status-amberDot" /> {t("Pinned")}
           </h2>
           <div className="chiprow -mx-4 flex gap-2 overflow-x-auto px-4">
             {favoriteForms.map((e) => {
@@ -228,8 +236,8 @@ export function PhoneForms({ c, after, hidePinned = false }: { c: CatalogBrowser
       )}
       <section data-tour="home-forms">
         <div className="enter-up mb-2 flex items-baseline justify-between">
-          <h2 className="text-body-lg font-heading font-extrabold text-ink">All forms</h2>
-          <span className="text-label text-muted">{totalForms} forms</span>
+          <h2 className="text-body-lg font-heading font-extrabold text-ink">{t("All forms")}</h2>
+          <span className="text-label text-muted">{formCount(totalForms)}</span>
         </div>
         <div className="grid grid-cols-2 gap-2.5">
           {categories.map((cat) => {
@@ -246,7 +254,7 @@ export function PhoneForms({ c, after, hidePinned = false }: { c: CatalogBrowser
                 </span>
                 <span>
                   <span className="block text-body font-bold leading-snug text-ink">{cat.name}</span>
-                  <span className="block text-caption text-muted">{cat.forms.length} {cat.forms.length === 1 ? "form" : "forms"}</span>
+                  <span className="block text-caption text-muted">{formCount(cat.forms.length)}</span>
                 </span>
               </button>
             );
@@ -260,9 +268,14 @@ export function PhoneForms({ c, after, hidePinned = false }: { c: CatalogBrowser
 
 type Entry = { form: FormLink; category: FormCategory };
 
+/** "1 form", "12 forms". */
+function formCount(n: number) {
+  return n === 1 ? t("1 form") : t("{n} forms", { n });
+}
+
 function greetingWord() {
   const h = new Date().getHours();
-  return h < 12 ? "Good morning" : h < 17 ? "Good afternoon" : "Good evening";
+  return h < 12 ? t("Good morning") : h < 17 ? t("Good afternoon") : t("Good evening");
 }
 
 /**
@@ -290,12 +303,12 @@ function filterCatalog(categories: FormCategory[], q: string, pick: Selection, f
 function whereLabel(url: string) {
   try {
     const host = new URL(url).hostname;
-    if (host === "forms.lanterncommunity.org") return "Old forms site";
+    if (host === "forms.lanterncommunity.org") return t("Old forms site");
     if (host.endsWith("sharepoint.com")) return "SharePoint";
     if (host.endsWith("zendesk.com")) return "Zendesk";
     return host.replace(/^www\./, "");
   } catch {
-    return "Opens in a new tab";
+    return t("Opens in a new tab");
   }
 }
 
@@ -319,8 +332,8 @@ function StarButton({ form, favorite, onToggle, className }: { form: FormLink; f
       }}
       aria-pressed={favorite}
       data-tour="pin"
-      aria-label={favorite ? `Unpin ${form.title}` : `Pin ${form.title}`}
-      title={favorite ? "Unpin" : "Pin"}
+      aria-label={favorite ? t("Unpin {form}", { form: form.title }) : t("Pin {form}", { form: form.title })}
+      title={favorite ? t("Unpin") : t("Pin")}
       className={cn("relative z-10 flex h-10 w-10 shrink-0 items-center justify-center rounded-input text-muted hover:bg-subtle hover:text-ink", className)}
     >
       <Pin
@@ -369,18 +382,18 @@ function FormCard({ form, category, favorite, onToggleFavorite, showCategory = f
         ) : (
           <a href={form.url} target="_blank" rel="noopener noreferrer" className={cn(titleClass, "text-ink")}>{title}</a>
         )}
-        <p className="mt-1 line-clamp-2 text-label leading-snug text-muted">{locked ? formNeeds(form.url)?.hint : form.description}</p>
+        <p className="mt-1 line-clamp-2 text-label leading-snug text-muted">{locked ? t(formNeeds(form.url)?.hint ?? "") : form.description}</p>
       </div>
       <div className="mt-auto flex items-center justify-between gap-2 border-t border-hairline pt-2.5 text-label font-semibold">
         {locked ? (
-          <span className="flex shrink-0 items-center gap-1.5 whitespace-nowrap text-muted"><Lock className="h-3.5 w-3.5" /> Needs access</span>
+          <span className="flex shrink-0 items-center gap-1.5 whitespace-nowrap text-muted"><Lock className="h-3.5 w-3.5" /> {t("Needs access")}</span>
         ) : internal ? (
           <span className="flex shrink-0 items-center gap-1.5 whitespace-nowrap text-accent dark:text-white">
-            Opens here <ArrowRight className="h-3.5 w-3.5 transition-transform group-hover:translate-x-0.5" />
+            {t("Opens here")} <ArrowRight className="h-3.5 w-3.5 transition-transform group-hover:translate-x-0.5" />
           </span>
         ) : (
           <span className="flex shrink-0 items-center gap-1.5 whitespace-nowrap text-muted">
-            {whereLabel(form.url)} <ExternalLink className="h-3.5 w-3.5" aria-label="opens in a new tab" />
+            {whereLabel(form.url)} <ExternalLink className="h-3.5 w-3.5" aria-label={t("Opens in a new tab")} />
           </span>
         )}
         {showCategory && <span className="min-w-0 truncate font-medium text-muted">{category.name}</span>}
@@ -392,9 +405,9 @@ function FormCard({ form, category, favorite, onToggleFavorite, showCategory = f
 function NoMatch({ searching, favorites }: { searching: boolean; favorites: boolean }) {
   return (
     <div className="enter-up rounded-card border border-dashed border-strongline bg-surface px-6 py-10 text-center">
-      <p className="text-body-lg font-bold text-ink">{searching ? "No forms match that" : favorites ? "Nothing pinned yet" : "Nothing here"}</p>
+      <p className="text-body-lg font-bold text-ink">{searching ? t("No forms match that") : favorites ? t("Nothing pinned yet") : t("Nothing here")}</p>
       <p className="mt-1 text-label text-muted">
-        {searching ? "Try another word, or ask the help desk if a form is missing." : "Tap the star on any form to keep it here."}
+        {searching ? t("Try another word, or ask the help desk if a form is missing.") : t("Tap the star on any form to keep it here.")}
       </p>
     </div>
   );
@@ -416,7 +429,7 @@ function CategorySections({ c }: { c: CatalogBrowser }) {
   const heading = (id: string, label: React.ReactNode, n: number) => (
     <div className="mb-3 flex items-baseline gap-2.5">
       <h2 id={`${sectionId(id)}-title`} className="flex items-center gap-2 text-lead font-heading font-extrabold text-ink xl:text-title-sm">{label}</h2>
-      <span className="text-label text-muted">{n} {n === 1 ? "form" : "forms"}</span>
+      <span className="text-label text-muted">{formCount(n)}</span>
     </div>
   );
   const cards = (entries: Entry[], showCategory = false) => (
@@ -433,7 +446,7 @@ function CategorySections({ c }: { c: CatalogBrowser }) {
     const Icon = cat ? formIcon(cat.icon) : Pin;
     const entries: Entry[] =
       pick === FAVORITES ? favoriteForms : pick === ALL ? categories.flatMap((x) => x.forms.map((form) => ({ form, category: x }))) : (cat?.forms ?? []).map((form) => ({ form, category: cat! }));
-    const title = pick === FAVORITES ? "Pinned" : pick === ALL ? "All forms" : cat?.name ?? "";
+    const title = pick === FAVORITES ? t("Pinned") : pick === ALL ? t("All forms") : cat?.name ?? "";
     return (
       <div className="py-4">
         <button
@@ -444,7 +457,7 @@ function CategorySections({ c }: { c: CatalogBrowser }) {
           }}
           className="enter-up -ml-2 mb-2 inline-flex min-h-[40px] items-center gap-1 rounded-input px-2 text-body font-bold text-accent hover:bg-rowhover dark:text-white"
         >
-          <ChevronLeft className="h-[18px] w-[18px]" /> All categories
+          <ChevronLeft className="h-[18px] w-[18px]" /> {t("All categories")}
         </button>
         <section aria-labelledby={`${sectionId(pick)}-title`} className="enter-up">
           {heading(pick, <><Icon className={cn("h-[18px] w-[18px]", pick === FAVORITES ? "fill-status-amberDot text-status-amberDot" : "text-muted")} /> {title}</>, entries.length)}
@@ -463,7 +476,7 @@ function CategorySections({ c }: { c: CatalogBrowser }) {
       {!searching && favoriteForms.length > 0 && (
         <section aria-labelledby={`${sectionId(FAVORITES)}-title`} className="enter-up">
           <h2 id={`${sectionId(FAVORITES)}-title`} className="mb-2 flex items-center gap-1.5 text-body font-heading font-extrabold text-ink">
-            <Pin className="h-4 w-4 fill-status-amberDot text-status-amberDot" /> Pinned
+            <Pin className="h-4 w-4 fill-status-amberDot text-status-amberDot" /> {t("Pinned")}
           </h2>
           <div className="flex flex-wrap gap-2">
             {favoriteForms.map((e) => {
@@ -490,7 +503,7 @@ function CategorySections({ c }: { c: CatalogBrowser }) {
       </ul>
       {!searching && (
         <button type="button" onClick={() => setPick(ALL)} className="enter-up inline-flex min-h-[32px] items-center self-start text-label font-semibold text-accent hover:underline dark:text-white touch:min-h-11">
-          See every form with its description
+          {t("See every form with its description")}
         </button>
       )}
     </div>
@@ -526,7 +539,7 @@ function CategoryCard({ category, favorites, onToggleFavorite, limit, onOpen }: 
         <span className="min-w-0 flex-1">
           <span className="flex items-baseline gap-2">
             <span id={`${sectionId(category.id)}-title`} className="font-heading text-body-lg font-bold leading-snug text-ink">{category.name}</span>
-            <span className="text-caption text-muted">{n} {n === 1 ? "form" : "forms"}</span>
+            <span className="text-caption text-muted">{formCount(n)}</span>
           </span>
           {/* Always two lines' room, so the headers line up across a row. */}
           <span className="mt-0.5 line-clamp-2 block min-h-[2.75em] text-label leading-snug text-muted">{category.description}</span>
@@ -548,14 +561,14 @@ function CategoryCard({ category, favorites, onToggleFavorite, limit, onOpen }: 
                 {form.title}
                 {form.badge && <Tag tone={form.badge.toLowerCase() === "new" ? "accent" : "amber"} className="ml-1.5">{form.badge}</Tag>}
               </span>
-              {!locked && !internal && <ExternalLink className="h-3.5 w-3.5 shrink-0 text-muted" aria-label="opens in a new tab" />}
+              {!locked && !internal && <ExternalLink className="h-3.5 w-3.5 shrink-0 text-muted" aria-label={t("Opens in a new tab")} />}
             </>
           );
           const rowClass = "flex min-w-0 flex-1 items-center gap-2.5 py-1.5 pl-3";
           return (
             <li key={form.id} className="group/row flex items-center gap-1 pr-2 hover:bg-rowhover">
               {locked ? (
-                <div className={rowClass} aria-disabled title={formNeeds(form.url)?.hint}>{body}</div>
+                <div className={rowClass} aria-disabled title={t(formNeeds(form.url)?.hint ?? "")}>{body}</div>
               ) : (
                 <FormLinkWrap form={form} className={rowClass}>{body}</FormLinkWrap>
               )}
@@ -572,7 +585,7 @@ function CategoryCard({ category, favorites, onToggleFavorite, limit, onOpen }: 
       </ul>
       {limit !== null && n > limit && (
         <button type="button" onClick={onOpen} className="flex items-center justify-between gap-2 rounded-b-card border-t border-hairline px-4 py-2.5 text-left text-label font-semibold text-accent hover:bg-rowhover dark:text-white">
-          View {n - limit} more <span className="text-muted">({n} in all)</span>
+          {t("View {n} more", { n: n - limit })} <span className="text-muted">{t("({n} in all)", { n })}</span>
           <ChevronRight className="ml-auto h-4 w-4" aria-hidden />
         </button>
       )}
@@ -580,19 +593,19 @@ function CategoryCard({ category, favorites, onToggleFavorite, limit, onOpen }: 
   );
 }
 
-function PhoneFormList({ title, entries, favorites, onBack }: { title: string; entries: Entry[]; favorites: Set<string>; onBack: () => void }) {
+function PhoneFormList({ title, searching, pinned, entries, favorites, onBack }: { title: string; searching: boolean; pinned: boolean; entries: Entry[]; favorites: Set<string>; onBack: () => void }) {
   const { can } = useAuth();
   return (
     <section className="flex flex-col gap-2.5">
       <button type="button" onClick={onBack} className="enter-up -ml-2 inline-flex min-h-[44px] items-center gap-1 self-start px-2 text-body font-bold text-accent dark:text-white">
-        <ChevronLeft className="h-[18px] w-[18px]" /> All forms
+        <ChevronLeft className="h-[18px] w-[18px]" /> {t("All forms")}
       </button>
       <div className="enter-up flex items-baseline gap-2">
         <h2 className="text-title-sm font-heading font-extrabold text-ink">{title}</h2>
-        <span className="text-label text-muted">{entries.length} {entries.length === 1 ? "form" : "forms"}</span>
+        <span className="text-label text-muted">{formCount(entries.length)}</span>
       </div>
       {entries.length === 0 ? (
-        <NoMatch searching={title === "Results"} favorites={title === "Pinned"} />
+        <NoMatch searching={searching} favorites={pinned} />
       ) : (
         <ul className="overflow-hidden rounded-card border border-hairline bg-surface">
           {entries.map(({ form, category }) => {
@@ -608,15 +621,15 @@ function PhoneFormList({ title, entries, favorites, onBack }: { title: string; e
                   <span className={cn("flex flex-wrap items-center gap-1.5 text-body-lg font-bold leading-snug", locked ? "text-muted" : "text-ink")}>
                     {form.title}
                     {form.badge && <Tag tone={form.badge.toLowerCase() === "new" ? "accent" : "amber"}>{form.badge}</Tag>}
-                    {favorites.has(form.id) && <Pin className="h-3 w-3 fill-status-amberDot text-status-amberDot" aria-label="Pinned" />}
+                    {favorites.has(form.id) && <Pin className="h-3 w-3 fill-status-amberDot text-status-amberDot" aria-label={t("Pinned")} />}
                   </span>
-                  <span className="mt-0.5 block text-label leading-snug text-muted">{locked ? formNeeds(form.url)?.hint : form.description}</span>
+                  <span className="mt-0.5 block text-label leading-snug text-muted">{locked ? t(formNeeds(form.url)?.hint ?? "") : form.description}</span>
                 </span>
                 {!locked &&
                   (internal ? (
                     <ChevronRight className="h-4 w-4 shrink-0 text-accent dark:text-white" aria-hidden />
                   ) : (
-                    <ExternalLink className="h-4 w-4 shrink-0 text-muted" aria-label="Opens in a new tab" />
+                    <ExternalLink className="h-4 w-4 shrink-0 text-muted" aria-label={t("Opens in a new tab")} />
                   ))}
               </>
             );
@@ -634,7 +647,7 @@ function PhoneFormList({ title, entries, favorites, onBack }: { title: string; e
         </ul>
       )}
       <p className="enter-up flex items-center gap-1.5 text-caption text-muted">
-        <ExternalLink className="h-3 w-3" /> Opens the old forms site in a new tab
+        <ExternalLink className="h-3 w-3" /> {t("Opens the old forms site in a new tab")}
       </p>
     </section>
   );

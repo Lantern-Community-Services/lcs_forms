@@ -3,6 +3,7 @@ import { rosterApi } from "@/lib/queries";
 import { useToast } from "@/components/ui/toast";
 import type { Tenant } from "@/lib/types";
 import { errorMessage } from "@/lib/utils";
+import { t } from "@/lib/i18n";
 
 /**
  * Remove / keep / restore with the toasts that go with them, shared by the
@@ -14,56 +15,61 @@ export function useRosterActions() {
   const toast = useToast();
   const refresh = () => qc.invalidateQueries({ queryKey: ["roster"] });
 
-  async function restore(t: Tenant, quiet = false) {
+  async function restore(tenant: Tenant, quiet = false) {
     try {
-      const back = await rosterApi.restore(t.id);
+      const back = await rosterApi.restore(tenant.id);
       // Case management: their unit wasn't theirs to go back to (taken, or an older
       // removal), so they're back without one.
-      const noUnit = back?.movedIn === false && Boolean(t.unit || t.unitId);
-      if (!quiet) toast(noUnit ? `${t.displayName} is back on the roster, not moved in. Move them in to give them a unit.` : `${t.displayName} is back on the roster.`);
+      const noUnit = back?.movedIn === false && Boolean(tenant.unit || tenant.unitId);
+      if (!quiet)
+        toast(
+          noUnit
+            ? t("{name} is back on the roster, not moved in. Move them in to give them a unit.", { name: tenant.displayName })
+            : t("{name} is back on the roster.", { name: tenant.displayName })
+        );
     } catch (e) {
-      toast(errorMessage(e, "Could not restore."), "error");
+      toast(errorMessage(e, t("Could not restore.")), "error");
     } finally {
       await refresh();
     }
   }
 
   /** `onUndo` replaces the toast's default Undo (a plain restore) — the Review screen uses its own. */
-  async function remove(t: Tenant, reason: string, note?: string, opts: { onUndo?: () => void } = {}): Promise<boolean> {
+  async function remove(tenant: Tenant, reason: string, note?: string, opts: { onUndo?: () => void } = {}): Promise<boolean> {
     try {
-      await rosterApi.archive(t.id, { reason, note: note || undefined });
-      toast(`Removed ${t.displayName}.`, "success", {
-        action: { label: "Undo", onClick: opts.onUndo ?? (() => void restore(t, false)) },
+      await rosterApi.archive(tenant.id, { reason, note: note || undefined });
+      toast(t("Removed {name}.", { name: tenant.displayName }), "success", {
+        action: { label: t("Undo"), onClick: opts.onUndo ?? (() => void restore(tenant, false)) },
       });
       return true;
     } catch (e) {
-      toast(errorMessage(e, "Could not remove."), "error");
+      toast(errorMessage(e, t("Could not remove.")), "error");
       return false;
     } finally {
       await refresh();
     }
   }
 
-  async function keep(t: Tenant, opts: { onUndo?: () => void } = {}): Promise<boolean> {
+  async function keep(tenant: Tenant, opts: { onUndo?: () => void } = {}): Promise<boolean> {
     try {
-      await rosterApi.keep(t.id);
-      toast(`Kept ${t.displayName}.`, "info", opts.onUndo ? { action: { label: "Undo", onClick: opts.onUndo }, duration: 5000 } : {});
+      await rosterApi.keep(tenant.id);
+      toast(t("Kept {name}.", { name: tenant.displayName }), "info", opts.onUndo ? { action: { label: t("Undo"), onClick: opts.onUndo }, duration: 5000 } : {});
       return true;
     } catch (e) {
-      toast(errorMessage(e, "Could not update."), "error");
+      toast(errorMessage(e, t("Could not update.")), "error");
       return false;
     } finally {
       await refresh();
     }
   }
 
-  async function sendToReview(t: Tenant): Promise<boolean> {
+  async function sendToReview(tenant: Tenant): Promise<boolean> {
     try {
-      await rosterApi.sendToReview(t.id);
-      toast(`${t.displayName} is waiting in Review.`, "info");
+      await rosterApi.sendToReview(tenant.id);
+      toast(t("{name} is waiting in Review.", { name: tenant.displayName }), "info");
       return true;
     } catch (e) {
-      toast(errorMessage(e, "Could not send to review."), "error");
+      toast(errorMessage(e, t("Could not send to review.")), "error");
       return false;
     } finally {
       await refresh();

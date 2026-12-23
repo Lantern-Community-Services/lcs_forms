@@ -2,6 +2,7 @@ import { useEffect, useId, useLayoutEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { CircleHelp } from "lucide-react";
 import { cn } from "@/lib/utils";
+import { t } from "@/lib/i18n";
 
 const WIDTH = 260;
 const GUTTER = 16;
@@ -14,7 +15,7 @@ const GUTTER = 16;
  * The bubble is portalled to <body> and placed from the button's position, so a
  * sheet or dialog that scrolls doesn't clip it, and it's kept on screen.
  */
-export function HelpTip({ children, label = "What's this?", className }: {
+export function HelpTip({ children, label, className }: {
   children: React.ReactNode;
   /** Spoken name of the button. */
   label?: string;
@@ -68,7 +69,7 @@ export function HelpTip({ children, label = "What's this?", className }: {
       <button
         ref={ref}
         type="button"
-        aria-label={label}
+        aria-label={label ?? t("What's this?")}
         aria-expanded={open}
         aria-describedby={open ? id : undefined}
         onPointerEnter={(e) => e.pointerType === "mouse" && setHovered(true)}

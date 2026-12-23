@@ -1,4 +1,5 @@
 import { cn } from "@/lib/utils";
+import { t } from "@/lib/i18n";
 
 export function Badge({ className, children, style }: { className?: string; children: React.ReactNode; style?: React.CSSProperties }) {
   return (
@@ -38,9 +39,9 @@ export function ToneBadge({ tone, children, dot = true, className }: { tone: Ton
 
 /** Roster status, including the derived "needs review" state. */
 export function TenantStatusBadge({ status, needsAttention }: { status: "active" | "archived"; needsAttention?: boolean }) {
-  if (status === "archived") return <ToneBadge tone="neutral">Removed</ToneBadge>;
-  if (needsAttention) return <ToneBadge tone="amber">Needs check-in</ToneBadge>;
-  return <ToneBadge tone="green">On roster</ToneBadge>;
+  if (status === "archived") return <ToneBadge tone="neutral">{t("Removed")}</ToneBadge>;
+  if (needsAttention) return <ToneBadge tone="amber">{t("Needs check-in")}</ToneBadge>;
+  return <ToneBadge tone="green">{t("On roster")}</ToneBadge>;
 }
 
 export function RedBadge({ children }: { children: React.ReactNode }) {
@@ -69,7 +70,13 @@ export function UnreadBubble({ count, urgent = 0, className }: { count: number; 
   if (count <= 0) return null;
   return (
     <span
-      aria-label={`${count} unread notification${count === 1 ? "" : "s"}${urgent ? `, ${urgent} urgent` : ""}`}
+      aria-label={
+        count === 1
+          ? urgent ? t("1 unread notification, 1 urgent") : t("1 unread notification")
+          : !urgent ? t("{n} unread notifications", { n: count })
+          : urgent === 1 ? t("{n} unread notifications, 1 urgent", { n: count })
+          : t("{n} unread notifications, {urgent} urgent", { n: count, urgent })
+      }
       className={cn(
         "absolute flex h-[17px] min-w-[17px] items-center justify-center rounded-pill px-1 text-micro font-extrabold leading-none ring-2 ring-surface tabular",
         // Red only while something urgent is waiting; the everyday count is navy.

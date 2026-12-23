@@ -6,6 +6,7 @@ import { useLocked } from "@/components/shell/FormLock";
 import { useAuth } from "@/lib/auth";
 import { useFillForm } from "@/lib/builder";
 import { useDeviceKind } from "@/lib/device";
+import { t } from "@/lib/i18n";
 
 /**
  * Every basic-form tab lines up at this width, whichever tab is open: the same as Page's own
@@ -43,12 +44,12 @@ export function BuiltFormHeader({
   const isAdmin = (data?.isAdmin ?? fallback?.isAdmin ?? false) && can("forms.manage");
   const canReadEntries = data?.canReadEntries ?? fallback?.canReadEntries ?? false;
   const shareable = data?.doc.settings.access?.mode === "link" && Boolean(data.user);
-  const status = data?.form.isDraft ? "Draft" : data && data.form.status !== "published" ? data.form.status[0].toUpperCase() + data.form.status.slice(1) : null;
+  const status = data?.form.isDraft ? t("Draft") : data && data.form.status !== "published" ? (data.form.status === "closed" ? t("Closed") : data.form.status === "archived" ? t("Archived") : t("Draft")) : null;
 
   const tabs: FormTab[] = [
-    { to: `/f/${slug}`, end: true, label: "Form", tour: "form-tab" },
-    ...(canReadEntries ? [{ to: `/f/${slug}/entries`, label: data?.entriesReach && data.entriesReach !== "all" ? "Your entries" : "Entries", tour: "form-entries" }] : []),
-    ...(isAdmin ? [{ to: `/f/${slug}/notifications`, title: "Who this form tells, and when (Admins only)", label: <><Bell className="h-3.5 w-3.5" /> Notifications</> }] : []),
+    { to: `/f/${slug}`, end: true, label: t("Form"), tour: "form-tab" },
+    ...(canReadEntries ? [{ to: `/f/${slug}/entries`, label: data?.entriesReach && data.entriesReach !== "all" ? t("Your entries") : t("Entries"), tour: "form-entries" }] : []),
+    ...(isAdmin ? [{ to: `/f/${slug}/notifications`, title: t("Who this form tells, and when (Admins only)"), label: <><Bell className="h-3.5 w-3.5" /> {t("Notifications")}</> }] : []),
   ];
 
   return (
@@ -62,13 +63,13 @@ export function BuiltFormHeader({
           {status && <span className="rounded-pill bg-status-amberBg px-2 py-0.5 text-micro font-bold text-status-amberText">{status}</span>}
           {actions}
           {shareable && !locked && (
-            <Link to={`/f/${slug}/share`} className={headerLinkClass} title="Your link and QR code: people without an account can fill this form in">
-              <QrCode className="h-3.5 w-3.5" /> <span className="hidden sm:inline">Share link</span>
+            <Link to={`/f/${slug}/share`} className={headerLinkClass} title={t("Your link and QR code: people without an account can fill this form in")}>
+              <QrCode className="h-3.5 w-3.5" /> <span className="hidden sm:inline">{t("Share link")}</span>
             </Link>
           )}
           {isAdmin && desktop && formId && !locked && (
-            <Link to={`/admin/builder/${formId}`} className={headerLinkClass} title="Edit this form in the form builder">
-              <PencilRuler className="h-3.5 w-3.5" /> <span className="hidden sm:inline">Edit</span>
+            <Link to={`/admin/builder/${formId}`} className={headerLinkClass} title={t("Edit this form in the form builder")}>
+              <PencilRuler className="h-3.5 w-3.5" /> <span className="hidden sm:inline">{t("Edit")}</span>
             </Link>
           )}
         </>

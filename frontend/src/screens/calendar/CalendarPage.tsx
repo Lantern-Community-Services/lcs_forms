@@ -31,11 +31,12 @@ import { OutlookDialog } from "./OutlookDialog";
 import { ConfirmMicrosoftDialog, type ConfirmReason } from "./ConfirmMicrosoftDialog";
 import { useTour } from "@/lib/tour/TourProvider";
 import { PageHelp } from "@/components/PageHelp";
+import { t, tKey } from "@/lib/i18n";
 
 const HIDDEN_KEY = "ln.calendar.hidden";
 /** The filter's stand-in for "no category". */
 const NONE = "none";
-const VIEWS: Record<CalendarView, string> = { month: "Month", week: "Week", day: "Day", list: "List" };
+const VIEWS: Record<CalendarView, string> = { month: tKey("Month"), week: tKey("Week"), day: tKey("Day"), list: tKey("List") };
 const isView = (v: unknown): v is CalendarView => typeof v === "string" && v in VIEWS;
 
 /**
@@ -139,9 +140,9 @@ export function CalendarPage() {
     if (!reconnected || toldReconnect.current === reconnected) return;
     toldReconnect.current = reconnected;
     if (reconnected === "reconnected") {
-      toast("Your Outlook is connected. Changes reach it in a few minutes.", "success");
+      toast(t("Your Outlook is connected. Changes reach it in a few minutes."), "success");
       void qc.invalidateQueries({ queryKey: ["calendar", "outlook"] });
-    } else if (reconnected === "off") toast("Sending to Outlook isn't switched on for this site.", "info");
+    } else if (reconnected === "off") toast(t("Sending to Outlook isn't switched on for this site."), "info");
     // Not confirmed (backed out, or someone else's account): the popup again, saying so.
     else setConfirmFor(reconnected === "other-account" ? "other-account" : "failed");
     setParams(
@@ -154,7 +155,7 @@ export function CalendarPage() {
     );
   }, [reconnected]); // eslint-disable-line react-hooks/exhaustive-deps
   const outlookButton = (
-    <Button data-tour="calendar-outlook" variant="secondary" size={phone ? "icon" : "md"} onClick={() => setShowOutlook(true)} aria-label="Add to my Outlook" title="Add to my Outlook" className={phone ? "h-9 w-9 touch:h-11 touch:w-11" : undefined}>
+    <Button data-tour="calendar-outlook" variant="secondary" size={phone ? "icon" : "md"} onClick={() => setShowOutlook(true)} aria-label={t("Add to my Outlook")} title={t("Add to my Outlook")} className={phone ? "h-9 w-9 touch:h-11 touch:w-11" : undefined}>
       <Mail className="h-4 w-4" />
       {!phone && "Outlook"}
     </Button>
@@ -171,7 +172,7 @@ export function CalendarPage() {
       setOpen(null);
       setEditor({ mode: "edit", series, scope: series.recurrence ? scope : "all", occ });
     } catch (e) {
-      fail(e, "Couldn't open the event. Try again.");
+      fail(e, t("Couldn't open the event. Try again."));
     }
   }
 
@@ -184,14 +185,18 @@ export function CalendarPage() {
         onSuccess: () => {
           setOpen(null);
           if (scope === "this") {
-            toast(`Removed “${occ.title}” on ${shortDay(occ.date)}`, "success", {
-              action: { label: "Undo", onClick: () => restore.mutate({ id: occ.eventId, date: occ.date }, { onError: (e) => fail(e, "Couldn't put it back.") }) },
+            toast(t("Removed “{title}” on {day}", { title: occ.title, day: shortDay(occ.date) }), "success", {
+              action: { label: t("Undo"), onClick: () => restore.mutate({ id: occ.eventId, date: occ.date }, { onError: (e) => fail(e, t("Couldn't put it back.")) }) },
             });
           } else {
-            toast(scope === "following" ? `Removed “${occ.title}” from ${shortDay(occ.date)} on` : `Deleted “${occ.title}”`);
+            toast(
+              scope === "following"
+                ? t("Removed “{title}” from {day} on", { title: occ.title, day: shortDay(occ.date) })
+                : t("Deleted “{title}”", { title: occ.title })
+            );
           }
         },
-        onError: (e) => fail(e, "Couldn't delete the event. Try again."),
+        onError: (e) => fail(e, t("Couldn't delete the event. Try again.")),
       }
     );
   }
@@ -205,7 +210,7 @@ export function CalendarPage() {
     if (occ.repeats) {
       setOpen(null);
       setScopeFor({ action: "delete", occ });
-    } else if (window.confirm(`Delete “${occ.title}”?`)) {
+    } else if (window.confirm(t("Delete “{title}”?", { title: occ.title }))) {
       doDelete(occ, "all");
     }
   };
@@ -219,8 +224,8 @@ export function CalendarPage() {
     if (device !== "desktop") return;
     const onKey = (e: KeyboardEvent) => {
       if (e.metaKey || e.ctrlKey || e.altKey) return;
-      const t = e.target as HTMLElement | null;
-      if (t?.closest("input, textarea, select, [contenteditable]") || document.querySelector('[role="dialog"]')) return;
+      const el = e.target as HTMLElement | null;
+      if (el?.closest("input, textarea, select, [contenteditable]") || document.querySelector('[role="dialog"]')) return;
       const k = e.key.toLowerCase();
       if (e.key === "ArrowLeft") go({ date: step(view, anchor, -1) });
       else if (e.key === "ArrowRight") go({ date: step(view, anchor, 1) });
@@ -241,16 +246,16 @@ export function CalendarPage() {
   const title = phone && view === "day" ? shortDay(anchor) : viewTitle(view, anchor, today);
   const arrows = (
     <div className="flex items-center">
-      <button type="button" onClick={() => go({ date: step(view, anchor, -1) })} aria-label="Earlier" className="flex h-9 w-9 items-center justify-center rounded-full text-ink hover:bg-navsel/60 touch:h-11 touch:w-11">
+      <button type="button" onClick={() => go({ date: step(view, anchor, -1) })} aria-label={t("Earlier")} className="flex h-9 w-9 items-center justify-center rounded-full text-ink hover:bg-navsel/60 touch:h-11 touch:w-11">
         <ChevronLeft className="h-5 w-5" />
       </button>
-      <button type="button" onClick={() => go({ date: step(view, anchor, 1) })} aria-label="Later" className="flex h-9 w-9 items-center justify-center rounded-full text-ink hover:bg-navsel/60 touch:h-11 touch:w-11">
+      <button type="button" onClick={() => go({ date: step(view, anchor, 1) })} aria-label={t("[calendar] Later")} className="flex h-9 w-9 items-center justify-center rounded-full text-ink hover:bg-navsel/60 touch:h-11 touch:w-11">
         <ChevronRight className="h-5 w-5" />
       </button>
     </div>
   );
   const viewSwitch = (
-    <div role="tablist" aria-label="View" data-tour="calendar-views" className="glass-tabs shrink-0">
+    <div role="tablist" aria-label={t("View")} data-tour="calendar-views" className="glass-tabs shrink-0">
       {(Object.keys(VIEWS) as CalendarView[])
         .filter((v) => !(phone && v === "week"))
         .map((v) => (
@@ -265,7 +270,7 @@ export function CalendarPage() {
               view === v ? "text-accent dark:text-white" : "text-muted hover:text-ink"
             )}
           >
-            {VIEWS[v]}
+            {t(VIEWS[v])}
           </button>
         ))}
     </div>
@@ -277,11 +282,11 @@ export function CalendarPage() {
       else next.add(key);
       return next;
     });
-  const filterOptions = [...(categories ?? []).map((c) => ({ key: c.id, name: c.name, color: categoryColor(c.colorSlot) })), { key: NONE, name: "No category", color: categoryColor(null) }];
+  const filterOptions = [...(categories ?? []).map((c) => ({ key: c.id, name: c.name, color: categoryColor(c.colorSlot) })), { key: NONE, name: t("No category"), color: categoryColor(null) }];
 
   const content = (() => {
-    if (isLoading && !data) return <LoadingState label="Loading the calendar…" />;
-    if (isError && !data) return <EmptyState icon={<CalendarDays className="h-8 w-8" />} title="Couldn't load the calendar" hint={errorMessage(error, "Try again in a moment.")} />;
+    if (isLoading && !data) return <LoadingState label={t("Loading the calendar…")} />;
+    if (isError && !data) return <EmptyState icon={<CalendarDays className="h-8 w-8" />} title={t("Couldn't load the calendar")} hint={errorMessage(error, t("Try again in a moment."))} />;
     if (view === "month" && phone)
       return (
         <div className="h-full overflow-y-auto scroll-thin">
@@ -325,14 +330,14 @@ export function CalendarPage() {
       {phone ? (
         <div data-tour="calendar-header" className="flex-none px-4 pb-2.5 pt-safe-top">
           <div className="flex items-center gap-2">
-            <h1 className="text-title font-heading font-extrabold text-ink">Calendar</h1>
-            <PageHelp article="calendar">Events for every site and for yours. Admins, and anyone they let edit the calendar, add them.</PageHelp>
+            <h1 className="text-title font-heading font-extrabold text-ink">{t("Calendar")}</h1>
+            <PageHelp article="calendar">{t("Events for every site and for yours. Admins, and anyone they let edit the calendar, add them.")}</PageHelp>
             <span className="flex-1" />
             {isFetching && <Spinner className="h-4 w-4" />}
             {outlookButton}
             {canStart && (
-              <Button data-tour="calendar-new" size="sm" onClick={newEvent} aria-label="New event">
-                <Plus className="h-4 w-4" /> New
+              <Button data-tour="calendar-new" size="sm" onClick={newEvent} aria-label={t("New event")}>
+                <Plus className="h-4 w-4" /> {t("New")}
               </Button>
             )}
           </div>
@@ -340,7 +345,7 @@ export function CalendarPage() {
             {arrows}
             {/* The whole month and year: the view switch has its own row below, so nothing cuts it short. */}
             <h2 className="min-w-0 flex-1 truncate text-body-lg font-bold text-ink">{title}</h2>
-            <Button variant="secondary" size="sm" onClick={() => go({ date: today })}>Today</Button>
+            <Button variant="secondary" size="sm" onClick={() => go({ date: today })}>{t("Today")}</Button>
           </div>
           <div className="mt-1.5 flex items-center gap-2">
             <SitePicker codes={codes} onChange={setCodes} counts={false} office className="min-w-0 flex-1" />
@@ -351,17 +356,17 @@ export function CalendarPage() {
       ) : (
         <div data-tour="calendar-header" className="flex-none px-4 pb-3 pt-safe-top md:px-7 md:pt-6">
           <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
-            <h1 className="text-title font-heading font-extrabold text-ink">Calendar</h1>
-            <PageHelp article="calendar">Events for every site and for yours. Admins, and anyone they let edit the calendar, add them.</PageHelp>
+            <h1 className="text-title font-heading font-extrabold text-ink">{t("Calendar")}</h1>
+            <PageHelp article="calendar">{t("Events for every site and for yours. Admins, and anyone they let edit the calendar, add them.")}</PageHelp>
             <div className="flex items-center gap-1">
-              <Button variant="secondary" onClick={() => go({ date: today })} title={device === "desktop" ? "Today (T)" : undefined}>Today</Button>
+              <Button variant="secondary" onClick={() => go({ date: today })} title={device === "desktop" ? t("Today (T)") : undefined}>{t("Today")}</Button>
               {arrows}
             </div>
             <h2 className="min-w-0 text-lead font-bold text-ink">{title}</h2>
             {isFetching && <Spinner className="h-4 w-4" />}
             {canStart && (
-              <Button data-tour="calendar-new" onClick={newEvent} title={device === "desktop" ? "New event (N)" : undefined} className="ml-auto">
-                <Plus className="h-4 w-4" /> New event
+              <Button data-tour="calendar-new" onClick={newEvent} title={device === "desktop" ? t("New event (N)") : undefined} className="ml-auto">
+                <Plus className="h-4 w-4" /> {t("New event")}
               </Button>
             )}
           </div>
@@ -369,13 +374,13 @@ export function CalendarPage() {
             <SitePicker codes={codes} onChange={setCodes} counts={false} office className="w-[220px]" />
             <CategoryFilterMenu options={filterOptions} hidden={hidden} onChange={setHidden} />
             {manage && (
-              <Button variant="secondary" onClick={() => setShowCategories(true)} title="Event categories">
-                <Tags className="h-4 w-4" /> Edit categories
+              <Button variant="secondary" onClick={() => setShowCategories(true)} title={t("Event categories")}>
+                <Tags className="h-4 w-4" /> {t("Edit categories")}
               </Button>
             )}
             {manage && (
-              <Button variant="secondary" onClick={() => setShowRooms(true)} title="Rooms events can book">
-                <DoorOpen className="h-4 w-4" /> Rooms
+              <Button variant="secondary" onClick={() => setShowRooms(true)} title={t("Rooms events can book")}>
+                <DoorOpen className="h-4 w-4" /> {t("Rooms")}
               </Button>
             )}
             {outlookButton}
@@ -388,17 +393,17 @@ export function CalendarPage() {
       {offerOutlook && (
         <div className="mx-3 mb-2 flex flex-none flex-wrap items-center gap-x-3 gap-y-2 rounded-panel bg-status-blueBg px-3.5 py-2 text-label text-status-blueText md:mx-7">
           <Mail className="h-4 w-4 shrink-0" aria-hidden />
-          <span className="min-w-0 flex-1">Want these events in your Outlook calendar too?</span>
-          <Button size="sm" variant="secondary" onClick={() => setShowOutlook(true)}>Set up</Button>
-          <Button size="sm" variant="ghost" onClick={() => setNotNow(true)}>Not now</Button>
+          <span className="min-w-0 flex-1">{t("Want these events in your Outlook calendar too?")}</span>
+          <Button size="sm" variant="secondary" onClick={() => setShowOutlook(true)}>{t("Set up")}</Button>
+          <Button size="sm" variant="ghost" onClick={() => setNotNow(true)}>{t("Not now")}</Button>
         </div>
       )}
 
       {needsReconnect && (
         <div className="mx-3 mb-2 flex flex-none flex-wrap items-center gap-x-3 gap-y-2 rounded-panel bg-status-amberBg px-3.5 py-2 text-label text-status-amberText md:mx-7">
           <Mail className="h-4 w-4 shrink-0" aria-hidden />
-          <span className="min-w-0 flex-1">Your Outlook calendar isn't being updated: confirm your Microsoft account to fix it. You stay signed in.</span>
-          <Button size="sm" variant="secondary" onClick={() => setConfirmFor("missing")}>Confirm account</Button>
+          <span className="min-w-0 flex-1">{t("Your Outlook calendar isn't being updated: confirm your Microsoft account to fix it. You stay signed in.")}</span>
+          <Button size="sm" variant="secondary" onClick={() => setConfirmFor("missing")}>{t("Confirm account")}</Button>
         </div>
       )}
 
@@ -438,27 +443,31 @@ type RequestSlot = { day: string; minutes: number | null; endMinutes?: number };
 function RequestPrompt({ slot, formUrl, onClose }: { slot: RequestSlot | null; formUrl: string; onClose: () => void }) {
   const start = slot?.minutes ?? null;
   const end = start === null ? null : Math.min(slot?.endMinutes ?? start + 60, 23 * 60 + 59);
-  const when = slot ? `${longDay(slot.day)} · ${start === null || end === null ? "All day" : `${formatTime(timeOf(start))} – ${formatTime(timeOf(end))}`}` : "";
+  const when = slot
+    ? start === null || end === null
+      ? t("{day} · All day", { day: longDay(slot.day) })
+      : `${longDay(slot.day)} · ${formatTime(timeOf(start))} – ${formatTime(timeOf(end))}`
+    : "";
   const query = slot ? new URLSearchParams(start === null || end === null ? { date: slot.day, allDay: "1" } : { date: slot.day, start: timeOf(start), end: timeOf(end) }) : null;
   const to = `${formUrl.replace(/^(\/apps\/[^/?#]+).*$/, "$1")}/new?${query ?? ""}`;
   return (
     <ResponsiveDialog
       open={slot !== null}
       onOpenChange={(open) => !open && onClose()}
-      title="Request an event"
+      title={t("Request an event")}
       dialogClassName="w-[min(440px,calc(100vw-2rem))]"
       footer={
         <>
-          <Button variant="secondary" onClick={onClose} className="min-h-[44px] flex-1 md:min-h-0 md:flex-none">Cancel</Button>
+          <Button variant="secondary" onClick={onClose} className="min-h-[44px] flex-1 md:min-h-0 md:flex-none">{t("Cancel")}</Button>
           <Link to={to} onClick={onClose} className={cn(buttonVariants(), "min-h-[44px] flex-1 md:min-h-0 md:flex-none")}>
-            Fill out the request
+            {t("Fill out the request")}
           </Link>
         </>
       }
     >
       <p className="rounded-input bg-subtle px-3 py-2.5 text-body font-bold text-ink">{when}</p>
       <p className="mt-3 text-body text-muted">
-        Events go on the calendar through Event Requests. The form opens on this day and time; once it's sent, the event shows here marked Needs approval until it's approved.
+        {t("Events go on the calendar through Event Requests. The form opens on this day and time; once it's sent, the event shows here marked Needs approval until it's approved.")}
       </p>
     </ResponsiveDialog>
   );
@@ -526,10 +535,10 @@ function CategoryFilterMenu({ options, hidden, onChange }: { options: FilterOpti
             keep(e);
             only(keys);
           }}
-          aria-label={`Show only ${label}`}
+          aria-label={t("Show only {name}", { name: label })}
           className="shrink-0 px-2 text-caption font-semibold text-accent opacity-0 focus:opacity-100 group-hover:opacity-100 dark:text-white [@media(hover:none)]:opacity-100"
         >
-          Only
+          {t("Only")}
         </DropdownMenuItem>
       </div>
     );
@@ -540,10 +549,10 @@ function CategoryFilterMenu({ options, hidden, onChange }: { options: FilterOpti
       <DropdownMenuTrigger asChild>
         <Button
           variant="secondary"
-          aria-label={off ? `Categories, ${options.length - off} of ${options.length} shown` : undefined}
+          aria-label={off ? t("Categories, {shown} of {total} shown", { shown: options.length - off, total: options.length }) : undefined}
           className={cn(off > 0 && "border-navy bg-navsel text-accent dark:text-white")}
         >
-          <Filter className="h-4 w-4" /> Categories
+          <Filter className="h-4 w-4" /> {t("Categories")}
           {off > 0 && (
             <span className="rounded-pill bg-navy px-1.5 text-caption font-bold tabular-nums text-navy-fg dark:bg-white dark:text-navy">
               {options.length - off}/{options.length}
@@ -552,7 +561,7 @@ function CategoryFilterMenu({ options, hidden, onChange }: { options: FilterOpti
         </Button>
       </DropdownMenuTrigger>
       <DropdownMenuContent align="end" className="max-h-[min(70vh,560px)] w-[320px] overflow-auto">
-        <DropdownMenuLabel>Show categories</DropdownMenuLabel>
+        <DropdownMenuLabel>{t("Show categories")}</DropdownMenuLabel>
         {groupOptions(options).map((g) =>
           g.label ? (
             <div key={`group:${g.label}`}>
@@ -572,7 +581,7 @@ function CategoryFilterMenu({ options, hidden, onChange }: { options: FilterOpti
           disabled={off === 0}
           className="font-semibold"
         >
-          Show all
+          {t("Show all")}
         </DropdownMenuItem>
       </DropdownMenuContent>
     </DropdownMenu>
@@ -601,11 +610,11 @@ function PhoneCategoryFilter({
         )}
       >
         <Filter className="h-4 w-4" />
-        {off ? `${options.length - off} of ${options.length}` : <span className="sr-only">Categories</span>}
+        {off ? t("{shown} of {total}", { shown: options.length - off, total: options.length }) : <span className="sr-only">{t("Categories")}</span>}
       </button>
       <Sheet open={open} onOpenChange={setOpen}>
         <SheetContent aria-describedby={undefined}>
-          <SheetHeader title="Show categories" />
+          <SheetHeader title={t("Show categories")} />
           <SheetBody className="px-2">
             {options.map((o) => (
               <button key={o.key} type="button" onClick={() => onToggle(o.key)} aria-pressed={!hidden.has(o.key)} className="flex min-h-[48px] w-full items-center gap-3 rounded-input px-2 text-left text-body-lg font-semibold text-ink active:bg-rowhover">
@@ -615,8 +624,8 @@ function PhoneCategoryFilter({
             ))}
           </SheetBody>
           <SheetFooter>
-            <Button variant="secondary" onClick={onShowAll} className="min-h-[48px] flex-1">Show all</Button>
-            <Button onClick={() => setOpen(false)} className="min-h-[48px] flex-1">Done</Button>
+            <Button variant="secondary" onClick={onShowAll} className="min-h-[48px] flex-1">{t("Show all")}</Button>
+            <Button onClick={() => setOpen(false)} className="min-h-[48px] flex-1">{t("Done")}</Button>
           </SheetFooter>
         </SheetContent>
       </Sheet>

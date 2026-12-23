@@ -1,4 +1,5 @@
 import { readStoredJson, writeStorage } from "@/lib/storage";
+import { t, tKey } from "@/lib/i18n";
 
 /**
  * A home dashboard layout: which widgets, in what order, and where each sits.
@@ -83,7 +84,8 @@ export const zonesFor = (id: WidgetId): Zone[] => (isCount(id) ? ["top"] : ["mai
 /** Where a widget goes when it's added from the panel. */
 export const defaultZone = (id: WidgetId): Zone => (isCount(id) ? "top" : NARROW.has(id) ? "side" : "main");
 
-export const ZONE_LABEL: Record<Zone, string> = { top: "Counts row", main: "Wide column", side: "Narrow column" };
+/** English, marked for translating: t(ZONE_LABEL[zone]) where it's shown. */
+export const ZONE_LABEL: Record<Zone, string> = { top: tKey("Counts row"), main: tKey("Wide column"), side: tKey("Narrow column") };
 
 const VERSION = 2;
 const key = (userId: string) => `ln.home.dashboard.${userId}`;
@@ -252,72 +254,73 @@ export function workFor(person: { roleKey?: string; title?: string | null } | nu
 
 /**
  * Every layout, given the forms whose counts the person gets (in order): the
- * ones for each kind of work first, then two general ones.
+ * ones for each kind of work first, then two general ones. Their words are in
+ * the person's language, so call it while rendering (as useHomeLayout does), not at load.
  */
 export function presets(formSlugs: string[]): Preset[] {
   const allForms = formSlugs.map(F);
   return [
     {
       id: "frontline",
-      title: "Front line",
-      who: "Aides, associates and recreation staff",
-      description: "Big buttons for the forms you fill in, what needs you, and what's coming up.",
+      title: t("Front line"),
+      who: t("Aides, associates and recreation staff"),
+      description: t("Big buttons for the forms you fill in, what needs you, and what's coming up."),
       items: [M("start_forms"), M("attention"), S("calendar"), S("notifications")],
     },
     {
       id: "casework",
-      title: "Case work",
-      who: "Case managers and social workers",
-      description: "Residents due a check-in, what needs you, forms to start, and what's coming up.",
+      title: t("Case work"),
+      who: t("Case managers and social workers"),
+      description: t("Residents due a check-in, what needs you, forms to start, and what's coming up."),
       items: [T("stat_checkins"), F("wellness-assessments"), M("attention"), M("start_forms"), S("notifications"), S("calendar")],
     },
     {
       id: "shift",
-      title: "Shift lead",
-      who: "Shift supervisors and team leaders",
-      description: "Your shift at a glance: open incidents, today's events, check-ins and the roster.",
+      title: t("Shift lead"),
+      who: t("Shift supervisors and team leaders"),
+      description: t("Your shift at a glance: open incidents, today's events, check-ins and the roster."),
       items: [...INCIDENTS.map(F), T("stat_today"), M("attention"), M("roster_sites"), M("start_forms"), S("calendar"), S("notifications"), S("activity")],
     },
     {
       id: "site",
-      title: "Site lead",
-      who: "Program directors and site managers",
-      description: "Residents, incidents and approvals at your sites, check-ins by site, and the week ahead.",
+      title: t("Site lead"),
+      who: t("Program directors and site managers"),
+      description: t("Residents, incidents and approvals at your sites, check-ins by site, and the week ahead."),
       items: [T("stat_residents"), ...INCIDENTS.map(F), F("events"), F("hot-foods"), M("attention"), M("roster_sites"), M("activity"), S("calendar"), S("notifications")],
     },
     {
       id: "office",
-      title: "Main office",
-      who: "Main office staff",
-      description: "Approvals and money waiting on you, forms to start, and the calendar.",
+      title: t("Main office"),
+      who: t("Main office staff"),
+      description: t("Approvals and money waiting on you, forms to start, and the calendar."),
       items: [F("petty-cash"), F("events"), T("stat_today"), M("start_forms"), M("attention"), S("notifications"), S("calendar"), S("quick_actions")],
     },
     {
       id: "security",
-      title: "Security",
-      who: "Security and Arete staff",
-      description: "Incidents at your sites, what needs you, and the roster.",
+      title: t("Security"),
+      who: t("Security and Arete staff"),
+      description: t("Incidents at your sites, what needs you, and the roster."),
       items: [...INCIDENTS.map(F), M("attention"), M("start_forms"), S("notifications"), S("roster_sites")],
     },
     {
       id: "leadership",
-      title: "Leadership",
-      who: "Admins and senior leaders",
-      description: "The whole picture: residents, every form's counts, what needs you, activity and the roster.",
+      title: t("Leadership"),
+      who: t("Admins and senior leaders"),
+      description: t("The whole picture: residents, every form's counts, what needs you, activity and the roster."),
       items: [T("stat_residents"), ...allForms, M("attention"), M("activity"), M("roster_sites"), S("notifications"), S("calendar"), S("quick_actions")],
     },
     {
       id: "quick",
-      title: "Quick launch",
-      who: "Anyone who mostly fills in forms",
-      description: "Your pinned and recent forms up top, then what needs you.",
+      title: t("Quick launch"),
+      who: t("Anyone who mostly fills in forms"),
+      description: t("Your pinned and recent forms up top, then what needs you."),
       items: [M("start_forms"), M("attention"), M("activity"), S("quick_actions"), S("notifications"), S("calendar")],
     },
     {
       id: "everything",
-      title: "Everything",
-      who: "A big screen",
-      description: "Every count and every list you can have.",
+      title: t("Everything"),
+      who: t("A big screen"),
+      description: t("Every count and every list you can have."),
       items: [
         T("stat_residents"),
         T("stat_checkins"),

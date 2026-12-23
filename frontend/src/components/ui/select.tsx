@@ -14,6 +14,7 @@ import {
 import * as Menu from "@radix-ui/react-dropdown-menu";
 import { Check, ChevronDown } from "lucide-react";
 import { cn } from "@/lib/utils";
+import { t } from "@/lib/i18n";
 import { Sheet, SheetBody, SheetContent, SheetHeader } from "./sheet";
 import { later, nameOf, splitBoxClasses } from "./field-parts";
 
@@ -325,7 +326,7 @@ export const Select = forwardRef<HTMLSelectElement, SelectProps>(function Select
                 })}
               </Menu.Group>
             ))}
-            {all.length === 0 && <div className="px-2.5 py-2 text-label text-muted">Nothing to choose from.</div>}
+            {all.length === 0 && <div className="px-2.5 py-2 text-label text-muted">{t("Nothing to choose from.")}</div>}
           </Menu.Content>
         </Menu.Portal>
       </Menu.Root>
@@ -369,7 +370,7 @@ export const Select = forwardRef<HTMLSelectElement, SelectProps>(function Select
                   })}
                 </div>
               ))}
-              {all.length === 0 && <p className="px-3 py-3 text-label text-muted">Nothing to choose from.</p>}
+              {all.length === 0 && <p className="px-3 py-3 text-label text-muted">{t("Nothing to choose from.")}</p>}
             </div>
           </SheetBody>
         </SheetContent>

@@ -35,6 +35,7 @@ import {
 } from "@/lib/formats";
 import { intakeApi, qk, rosterApi, useIntakeFields, useShelterIntake, useShelterIntakeSensitive } from "@/lib/queries";
 import { cn, errorMessage, formatDateInput, formatDateTime } from "@/lib/utils";
+import { dateFormat, t } from "@/lib/i18n";
 import type { ContactRow, IntakeContact, IntakeField, IntakeMedication, IntakeSection, IntakeValue, Tenant, TenantDetail } from "@/lib/types";
 
 /**
@@ -86,11 +87,11 @@ export function formatProblem(f: IntakeField, v: IntakeValue | undefined): strin
     case "contact": {
       if (!v || typeof v !== "object" || Array.isArray(v)) return null;
       const p = phoneProblem((v as IntakeContact).phone);
-      return p ? `Their phone: ${p.charAt(0).toLowerCase()}${p.slice(1)}` : null;
+      return p ? t("Their phone: {problem}", { problem: `${p.charAt(0).toLowerCase()}${p.slice(1)}` }) : null;
     }
     case "contacts": {
       const rows = Array.isArray(v) ? cleanContacts(v as ContactRow[]) : [];
-      if (rows.some((c) => !c.name?.trim())) return "Each contact needs a name.";
+      if (rows.some((c) => !c.name?.trim())) return t("Each contact needs a name.");
       for (const c of rows) {
         const p = c.phone?.trim() ? phoneProblem(c.phone) : c.email?.trim() ? emailProblem(c.email) : null;
         if (p) return `${c.name.trim()}: ${p.charAt(0).toLowerCase()}${p.slice(1)}`;
@@ -123,16 +124,16 @@ export function intakeProblems(sections: IntakeSection[], v: IntakeDraft, opts: 
       if (f.type === "ssn" && opts.ssnOnFile && isEmpty(x)) continue;
       if (f.type === "contact" && x && typeof x === "object" && !Array.isArray(x)) {
         const c = x as IntakeContact;
-        if (!c.name?.trim() || !c.relationship?.trim() || !c.phone?.trim()) errors[f.key] = "Add their name, how they're related and a phone number.";
+        if (!c.name?.trim() || !c.relationship?.trim() || !c.phone?.trim()) errors[f.key] = t("Add their name, how they're related and a phone number.");
         continue;
       }
       if (f.type === "medications" && Array.isArray(x)) {
         const rows = cleanMeds(x as IntakeMedication[]);
-        if (!rows.length) errors[f.key] = "Add at least one medication.";
-        else if (rows.some((m) => !m.name?.trim())) errors[f.key] = "Each medication needs a name.";
+        if (!rows.length) errors[f.key] = t("Add at least one medication.");
+        else if (rows.some((m) => !m.name?.trim())) errors[f.key] = t("Each medication needs a name.");
         continue;
       }
-      if (typeof x === "string" ? !x.trim() : isEmpty(x)) errors[f.key] = "Required.";
+      if (typeof x === "string" ? !x.trim() : isEmpty(x)) errors[f.key] = t("Required.");
     }
   }
   return errors;
@@ -170,18 +171,18 @@ export function intakeOut(f: IntakeField, v: IntakeValue | undefined): IntakeVal
 }
 
 /** The roster's own fields (roster: true), as answers. High Acuity is "Yes" or nothing. */
-export function rosterValuesOf(t: Tenant): IntakeDraft {
+export function rosterValuesOf(tenant: Tenant): IntakeDraft {
   return {
-    moveInDate: t.moveInDate ? formatDateInput(t.moveInDate) : undefined,
-    unit: t.unit ?? undefined,
-    bed: t.bed ?? undefined,
-    highAcuity: t.highAcuity ? "Yes" : undefined,
-    externalId: t.externalId ?? undefined,
-    notes: t.notes ?? undefined,
-    caresId: t.caresId ?? undefined,
-    firstName: t.firstName,
-    lastName: t.lastName || undefined,
-    preferredName: t.preferredName ?? undefined,
+    moveInDate: tenant.moveInDate ? formatDateInput(tenant.moveInDate) : undefined,
+    unit: tenant.unit ?? undefined,
+    bed: tenant.bed ?? undefined,
+    highAcuity: tenant.highAcuity ? "Yes" : undefined,
+    externalId: tenant.externalId ?? undefined,
+    notes: tenant.notes ?? undefined,
+    caresId: tenant.caresId ?? undefined,
+    firstName: tenant.firstName,
+    lastName: tenant.lastName || undefined,
+    preferredName: tenant.preferredName ?? undefined,
   };
 }
 
@@ -210,13 +211,16 @@ const spanOf = (f: IntakeField) => (WHOLE_ROW.has(f.type) ? 12 : f.span ?? 6);
 
 export function SensitiveTag() {
   return (
-    <span className="inline-flex items-center gap-1 rounded-pill bg-status-amberBg px-2 py-0.5 text-micro font-bold text-status-amberText" title="Only Admins, Site Managers and people allowed to see sensitive client information">
-      <Lock className="h-3 w-3" /> Sensitive
+    <span className="inline-flex items-center gap-1 rounded-pill bg-status-amberBg px-2 py-0.5 text-micro font-bold text-status-amberText" title={t("Only Admins, Site Managers and people allowed to see sensitive client information")}>
+      <Lock className="h-3 w-3" /> {t("Sensitive")}
     </span>
   );
 }
 
 const Star = () => <span className="text-status-redText" aria-hidden> *</span>;
+
+/** A choice as shown: Yes and No in the person's language, the stored answer unchanged. Other choices are the intake's own words. */
+const choiceWords = (o: string) => (o === "Yes" ? t("Yes") : o === "No" ? t("No") : o);
 
 function Problem({ text, className }: { text: string | null | undefined; className?: string }) {
   if (!text) return null;
@@ -328,7 +332,7 @@ function SectionFields({ section, ctx, extra }: { section: IntakeSection; ctx: Q
 }
 
 function hintFor(f: IntakeField, ssnOnFile?: string | null) {
-  return f.type === "ssn" && ssnOnFile ? "Leave it empty to keep the number on file, or type a new one to replace it." : f.hint;
+  return f.type === "ssn" && ssnOnFile ? t("Leave it empty to keep the number on file, or type a new one to replace it.") : f.hint;
 }
 
 function QuestionCell({ field: f, ctx, followUps }: { field: IntakeField; ctx: QuestionsCtx; followUps: IntakeField[] }) {
@@ -411,7 +415,7 @@ function Segmented({ options, value, onChange, labelledBy, block }: {
               on ? "bg-navsel font-bold text-accent ring-1 ring-inset ring-accent/50 dark:text-white" : "font-medium text-ink hover:bg-navsel/60"
             )}
           >
-            {o}
+            {choiceWords(o)}
           </button>
         );
       })}
@@ -482,7 +486,7 @@ function ChoiceGrid({ options, picked, multi, onPick, cols, label }: {
       <div ref={ruler} aria-hidden className="pointer-events-none invisible absolute left-0 top-0 h-0 overflow-hidden whitespace-nowrap text-label font-semibold">
         {options.map((o) => (
           <span key={o} className="inline-block">
-            {o}
+            {choiceWords(o)}
           </span>
         ))}
       </div>
@@ -517,7 +521,7 @@ function ChoiceGrid({ options, picked, multi, onPick, cols, label }: {
                 {on && (multi ? <Check className="h-3 w-3" strokeWidth={3} /> : <span className="h-1.5 w-1.5 rounded-full bg-white" />)}
               </span>
               <span className="min-w-0" style={shrink < 1 ? { fontSize: `${shrink}em` } : undefined}>
-                {o}
+                {choiceWords(o)}
               </span>
             </button>
           );
@@ -601,7 +605,7 @@ function IntakeInput({ field, value, onChange, ssnOnFile, languages = [] }: {
             value={str}
             onChange={(e) => text(typeSsn(e.target.value))}
             disabled={none}
-            placeholder={ssnOnFile ? `${ssnOnFile} on file` : "123-45-6789"}
+            placeholder={ssnOnFile ? t("{ssn} on file", { ssn: ssnOnFile }) : "123-45-6789"}
             inputMode="numeric"
             autoComplete="off"
             className={cn(inputCls, "font-mono")}
@@ -610,7 +614,7 @@ function IntakeInput({ field, value, onChange, ssnOnFile, languages = [] }: {
         </>
       );
     case "cares":
-      return <Input value={str} onChange={(e) => text(typeCares(e.target.value))} inputMode="numeric" autoComplete="off" placeholder="Digits only" className={cn(inputCls, "font-mono")} />;
+      return <Input value={str} onChange={(e) => text(typeCares(e.target.value))} inputMode="numeric" autoComplete="off" placeholder={t("Digits only")} className={cn(inputCls, "font-mono")} />;
     case "language":
       return (
         <SuggestInput
@@ -626,7 +630,7 @@ function IntakeInput({ field, value, onChange, ssnOnFile, languages = [] }: {
     case "select": {
       // A long list of names (the case lead): a dropdown, its value the id behind the name.
       if (field.choices) {
-        return <Select value={str} onChange={(e) => text(e.target.value)} placeholder={field.placeholder ?? "Pick one"} options={field.choices} className={inputCls} />;
+        return <Select value={str} onChange={(e) => text(e.target.value)} placeholder={field.placeholder ?? t("Pick one")} options={field.choices} className={inputCls} />;
       }
       const options = field.options ?? [];
       // A few short choices side by side (one tap on an iPad); longer ones as a grid of tiles.
@@ -649,8 +653,8 @@ function IntakeInput({ field, value, onChange, ssnOnFile, languages = [] }: {
       return (
         <>
           <div className={cn("grid grid-cols-1 gap-2 sm:grid-cols-[3fr_2fr_2fr]", none && "opacity-50")}>
-            <Input placeholder="Name" value={none ? "" : c.name} onChange={(e) => set({ name: e.target.value })} disabled={none} autoComplete="off" className={inputCls} aria-label="Emergency contact's name" />
-            <Input placeholder="Relationship" value={none ? "" : c.relationship} onChange={(e) => set({ relationship: e.target.value })} disabled={none} autoComplete="off" className={inputCls} aria-label="Relationship" />
+            <Input placeholder={t("Name")} value={none ? "" : c.name} onChange={(e) => set({ name: e.target.value })} disabled={none} autoComplete="off" className={inputCls} aria-label={t("Emergency contact's name")} />
+            <Input placeholder={t("Relationship")} value={none ? "" : c.relationship} onChange={(e) => set({ relationship: e.target.value })} disabled={none} autoComplete="off" className={inputCls} aria-label={t("Relationship")} />
             <Input
               placeholder="(212) 555-0100"
               type="tel"
@@ -660,9 +664,9 @@ function IntakeInput({ field, value, onChange, ssnOnFile, languages = [] }: {
               disabled={none}
               autoComplete="off"
               className={cn(inputCls, "tabular")}
-              aria-label="Emergency contact's phone"
+              aria-label={t("Emergency contact's phone")}
             />
-            <Input placeholder="Address (if known)" value={none ? "" : c.address ?? ""} onChange={(e) => set({ address: e.target.value })} disabled={none} autoComplete="off" className={cn(inputCls, "sm:col-span-3")} aria-label="Emergency contact's address" />
+            <Input placeholder={t("Address (if known)")} value={none ? "" : c.address ?? ""} onChange={(e) => set({ address: e.target.value })} disabled={none} autoComplete="off" className={cn(inputCls, "sm:col-span-3")} aria-label={t("Emergency contact's address")} />
           </div>
           {noneBox}
         </>
@@ -676,23 +680,23 @@ function IntakeInput({ field, value, onChange, ssnOnFile, languages = [] }: {
       return (
         <div className="space-y-2">
           <div className="hidden grid-cols-[2fr_1fr_1fr_2.25rem] gap-2 px-0.5 text-micro font-semibold text-muted sm:grid">
-            <span>Medication</span>
-            <span>Dose</span>
-            <span>How often</span>
+            <span>{t("Medication")}</span>
+            <span>{t("Dose")}</span>
+            <span>{t("How often")}</span>
           </div>
           {rows.map((m, i) => (
             <div key={i} className="grid grid-cols-[1fr_1fr_auto] gap-2 rounded-input border border-hairline p-2 sm:grid-cols-[2fr_1fr_1fr_2.25rem] sm:border-0 sm:p-0">
-              <Input placeholder="Medication" value={m.name} onChange={(e) => update(i, { name: e.target.value })} className={cn(inputCls, "col-span-2 sm:col-span-1")} aria-label="Medication name" />
-              <Input placeholder="Dose" value={m.dose ?? ""} onChange={(e) => update(i, { dose: e.target.value })} className={cn(inputCls, "order-3 sm:order-none")} aria-label="Dose" />
-              <Input placeholder="How often" value={m.frequency ?? ""} onChange={(e) => update(i, { frequency: e.target.value })} className={cn(inputCls, "order-4 sm:order-none")} aria-label="How often" />
-              <Button variant="ghost" size="icon" onClick={() => onChange(rows.filter((_, j) => j !== i))} aria-label="Remove this medication" className="order-2 justify-self-end sm:order-none">
+              <Input placeholder={t("Medication")} value={m.name} onChange={(e) => update(i, { name: e.target.value })} className={cn(inputCls, "col-span-2 sm:col-span-1")} aria-label={t("Medication name")} />
+              <Input placeholder={t("Dose")} value={m.dose ?? ""} onChange={(e) => update(i, { dose: e.target.value })} className={cn(inputCls, "order-3 sm:order-none")} aria-label={t("Dose")} />
+              <Input placeholder={t("How often")} value={m.frequency ?? ""} onChange={(e) => update(i, { frequency: e.target.value })} className={cn(inputCls, "order-4 sm:order-none")} aria-label={t("How often")} />
+              <Button variant="ghost" size="icon" onClick={() => onChange(rows.filter((_, j) => j !== i))} aria-label={t("Remove this medication")} className="order-2 justify-self-end sm:order-none">
                 <Trash2 className="h-4 w-4" />
               </Button>
             </div>
           ))}
           {rows.length < 30 && (
             <Button variant="secondary" size="sm" onClick={() => onChange([...rows, { name: "" }])}>
-              <Plus className="h-3.5 w-3.5" /> Add a medication
+              <Plus className="h-3.5 w-3.5" /> {t("Add a medication")}
             </Button>
           )}
         </div>
@@ -719,15 +723,15 @@ function ContactRows({ value, onChange }: { value: ContactRow[]; onChange: (rows
   return (
     <div className="space-y-2">
       <div className="hidden grid-cols-[3fr_2fr_2fr_3fr_2.25rem] gap-2 px-0.5 text-micro font-semibold text-muted sm:grid">
-        <span>Name</span>
-        <span>Relationship</span>
-        <span>Phone</span>
-        <span>Email</span>
+        <span>{t("Name")}</span>
+        <span>{t("Relationship")}</span>
+        <span>{t("Phone")}</span>
+        <span>{t("Email")}</span>
       </div>
       {rows.map((c, i) => (
         <div key={i} className="grid grid-cols-[1fr_1fr_auto] gap-2 rounded-input border border-hairline p-2 sm:grid-cols-[3fr_2fr_2fr_3fr_2.25rem] sm:border-0 sm:p-0">
-          <Input placeholder="Name" value={c.name} onChange={(e) => update(i, { name: e.target.value })} autoComplete="off" autoCapitalize="words" className={cn(inputCls, "col-span-2 sm:col-span-1")} aria-label="Contact's name" />
-          <Input placeholder="Relationship" value={c.relationship ?? ""} onChange={(e) => update(i, { relationship: e.target.value })} autoComplete="off" className={cn(inputCls, "order-3 sm:order-none")} aria-label="Relationship" />
+          <Input placeholder={t("Name")} value={c.name} onChange={(e) => update(i, { name: e.target.value })} autoComplete="off" autoCapitalize="words" className={cn(inputCls, "col-span-2 sm:col-span-1")} aria-label={t("Contact's name")} />
+          <Input placeholder={t("Relationship")} value={c.relationship ?? ""} onChange={(e) => update(i, { relationship: e.target.value })} autoComplete="off" className={cn(inputCls, "order-3 sm:order-none")} aria-label={t("Relationship")} />
           <Input
             placeholder="(212) 555-0100"
             type="tel"
@@ -736,7 +740,7 @@ function ContactRows({ value, onChange }: { value: ContactRow[]; onChange: (rows
             onChange={(e) => update(i, { phone: typePhone(e.target.value) })}
             autoComplete="off"
             className={cn(inputCls, "order-4 col-span-2 tabular sm:order-none sm:col-span-1")}
-            aria-label="Contact's phone"
+            aria-label={t("Contact's phone")}
           />
           <Input
             placeholder="name@example.com"
@@ -748,16 +752,16 @@ function ContactRows({ value, onChange }: { value: ContactRow[]; onChange: (rows
             onChange={(e) => update(i, { email: typeEmail(e.target.value) })}
             autoComplete="off"
             className={cn(inputCls, "order-5 col-span-3 sm:order-none sm:col-span-1")}
-            aria-label="Contact's email"
+            aria-label={t("Contact's email")}
           />
-          <Button variant="ghost" size="icon" onClick={() => onChange(rows.filter((_, j) => j !== i))} aria-label="Remove this contact" className="order-2 justify-self-end sm:order-none">
+          <Button variant="ghost" size="icon" onClick={() => onChange(rows.filter((_, j) => j !== i))} aria-label={t("Remove this contact")} className="order-2 justify-self-end sm:order-none">
             <Trash2 className="h-4 w-4" />
           </Button>
         </div>
       ))}
       {rows.length < 10 && (
         <Button variant="secondary" size="sm" onClick={() => onChange([...rows, { name: "" }])}>
-          <Plus className="h-3.5 w-3.5" /> Add a contact
+          <Plus className="h-3.5 w-3.5" /> {t("Add a contact")}
         </Button>
       )}
     </div>
@@ -787,12 +791,14 @@ function MonthInput({ field, value, onChange }: { field: IntakeField; value: Int
   return (
     <>
       <div className={cn("grid grid-cols-[1fr_7rem] gap-2", none && "opacity-50")}>
-        <Select value={none ? "" : month} onChange={(e) => set(year, e.target.value)} disabled={none} placeholder="Month" className={inputCls} aria-label={`${field.label}: month`}>
-          {MONTH_NAMES.map((n, i) => {
+        <Select value={none ? "" : month} onChange={(e) => set(year, e.target.value)} disabled={none} placeholder={t("Month")} className={inputCls} aria-label={t("{field}: month", { field: field.label })}>
+          {MONTH_NAMES.map((_, i) => {
             const v = String(i + 1).padStart(2, "0");
+            // The month's name in the person's language (the value stays its number).
+            const name = dateFormat({ month: "long" }).format(new Date(2000, i, 15));
             return (
               <option key={v} value={v} disabled={year === String(thisYear) && i > now.getMonth()}>
-                {n}
+                {name.charAt(0).toUpperCase() + name.slice(1)}
               </option>
             );
           })}
@@ -801,9 +807,9 @@ function MonthInput({ field, value, onChange }: { field: IntakeField; value: Int
           value={none ? "" : year}
           onChange={(e) => set(e.target.value, month)}
           disabled={none}
-          placeholder="Year"
+          placeholder={t("Year")}
           className={cn(inputCls, "tabular")}
-          aria-label={`${field.label}: year`}
+          aria-label={t("{field}: year", { field: field.label })}
           options={years.map((y) => ({ value: y, label: y }))}
         />
       </div>
@@ -819,12 +825,12 @@ const Blank = () => <span className="text-muted">—</span>;
 function fmtYmd(v: string): string {
   const [y, m, d] = v.split("-").map(Number);
   const date = new Date(y, m - 1, d);
-  return Number.isNaN(date.getTime()) ? v : date.toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric" });
+  return Number.isNaN(date.getTime()) ? v : dateFormat({ month: "short", day: "numeric", year: "numeric" }).format(date);
 }
 
 function IntakeValueView({ field, value, tenantId, ssnMasked, age }: { field: IntakeField; value: IntakeValue | undefined; tenantId: string; ssnMasked: string | null; age?: number | null }) {
   if (field.type === "ssn") return ssnMasked ? <SsnValue tenantId={tenantId} masked={ssnMasked} /> : isEmpty(value) ? <Blank /> : <>{String(value)}</>;
-  if (field.type === "flag") return value === "Yes" ? <HighAcuityFlag /> : <>No</>;
+  if (field.type === "flag") return value === "Yes" ? <HighAcuityFlag /> : <>{t("No")}</>;
   if (isEmpty(value)) return <Blank />;
   if (field.none && value === field.none) return <span className="text-muted">{field.none}</span>;
   switch (field.type) {
@@ -832,7 +838,7 @@ function IntakeValueView({ field, value, tenantId, ssnMasked, age }: { field: In
       return (
         <>
           {fmtYmd(String(value))}
-          {field.key === "dateOfBirth" && age != null && <span className="text-muted"> · age {age}</span>}
+          {field.key === "dateOfBirth" && age != null && <span className="text-muted"> · {t("age {n}", { n: age })}</span>}
         </>
       );
     case "month":
@@ -890,7 +896,7 @@ function SsnValue({ tenantId, masked }: { tenantId: string; masked: string }) {
       // Back to the last four after half a minute.
       window.setTimeout(() => setFull(null), 30_000);
     } catch (e) {
-      toast(errorMessage(e, "Could not show the number."), "error");
+      toast(errorMessage(e, t("Could not show the number.")), "error");
     } finally {
       setBusy(false);
     }
@@ -903,10 +909,10 @@ function SsnValue({ tenantId, masked }: { tenantId: string; masked: string }) {
         onClick={() => (full ? setFull(null) : void reveal())}
         disabled={busy}
         className="inline-flex items-center gap-1 text-micro font-semibold text-accent hover:underline"
-        title={full ? "Hide" : "Show the whole number (recorded in the audit log)"}
+        title={full ? t("Hide") : t("Show the whole number (recorded in the audit log)")}
       >
         {full ? <EyeOff className="h-3.5 w-3.5" /> : <Eye className="h-3.5 w-3.5" />}
-        {full ? "Hide" : "Show"}
+        {full ? t("Hide") : t("Show")}
       </button>
     </span>
   );
@@ -958,7 +964,7 @@ export function ShelterProfileCard({ tenant }: { tenant: TenantDetail }) {
   if (!meta) {
     return (
       <Card className="mb-4 flex items-center gap-2 p-5 text-label text-muted">
-        {metaError ? "Couldn't load the client profile. It needs a connection the first time." : <><Spinner className="h-4 w-4" /> Loading the client profile…</>}
+        {metaError ? t("Couldn't load the client profile. It needs a connection the first time.") : <><Spinner className="h-4 w-4" /> {t("Loading the client profile…")}</>}
       </Card>
     );
   }
@@ -998,21 +1004,25 @@ export function ShelterProfileCard({ tenant }: { tenant: TenantDetail }) {
     <Card className="page-list-item-enter mb-4 p-5" style={{ animationDelay: "35ms" }}>
       <div className="mb-3 flex flex-wrap items-center justify-between gap-x-3 gap-y-2">
         <div className="min-w-0">
-          <h2 className="font-heading text-lead font-extrabold text-ink">Client profile</h2>
+          <h2 className="font-heading text-lead font-extrabold text-ink">{t("Client profile")}</h2>
           <p className="text-micro text-muted">
-            {intake?.age != null && <span className="font-semibold text-ink">Age {intake.age}</span>}
+            {intake?.age != null && <span className="font-semibold text-ink">{t("Age {n}", { n: intake.age })}</span>}
             {intake?.age != null && intake.updatedAt && " · "}
-            {intake?.updatedAt ? `Intake updated ${formatDateTime(intake.updatedAt)}${intake.updatedBy ? ` by ${intake.updatedBy}` : ""}` : null}
+            {intake?.updatedAt
+              ? intake.updatedBy
+                ? t("Intake updated {when} by {who}", { when: formatDateTime(intake.updatedAt), who: intake.updatedBy })
+                : t("Intake updated {when}", { when: formatDateTime(intake.updatedAt) })
+              : null}
           </p>
         </div>
         {intakeOn && <DhsExportButton tenant={tenant} />}
       </div>
       {isError && !intakeOn && (
-        <p className="mb-3 rounded-input bg-subtle px-3 py-2 text-label text-muted">Couldn't load the intake answers. They need a connection.</p>
+        <p className="mb-3 rounded-input bg-subtle px-3 py-2 text-label text-muted">{t("Couldn't load the intake answers. They need a connection.")}</p>
       )}
       {intake && !intake.recorded && (
         <p className="mb-3 rounded-input bg-status-amberBg px-3 py-2 text-label text-status-amberText">
-          No intake on file: they were added before shelters recorded it here.{canEdit ? " Fill it in a section at a time with Edit." : ""}
+          {t("No intake on file: they were added before shelters recorded it here.")}{canEdit ? ` ${t("Fill it in a section at a time with Edit.")}` : ""}
         </p>
       )}
       <div className="divide-y divide-hairline rounded-card border border-hairline">
@@ -1023,14 +1033,14 @@ export function ShelterProfileCard({ tenant }: { tenant: TenantDetail }) {
               locked.map((s) => block(s, sensitive.data!.values, sensitive.data!.version, sensitive.data!.ssn?.masked ?? null, Boolean(intakeOn.canEditSensitive)))
             ) : (
               <p className="flex items-center gap-2 px-3 py-3 text-label text-muted">
-                {sensitive.isError ? "Couldn't load the sensitive information. It needs a connection." : <><Spinner className="h-4 w-4" /> Loading the sensitive information…</>}
+                {sensitive.isError ? t("Couldn't load the sensitive information. It needs a connection.") : <><Spinner className="h-4 w-4" /> {t("Loading the sensitive information…")}</>}
               </p>
             )
           ) : (
             <div className="flex items-start gap-2.5 px-3 py-3">
               <Lock className="mt-0.5 h-4 w-4 shrink-0 text-muted" />
               <p className="text-label text-muted">
-                <span className="font-semibold text-ink">Sensitive information</span> ({locked.map((s) => s.title).join(", ")}). Only Admins, Site Managers and people an Admin allows can see it.
+                <span className="font-semibold text-ink">{t("Sensitive information")}</span> ({locked.map((s) => s.title).join(", ")}). {t("Only Admins, Site Managers and people an Admin allows can see it.")}
               </p>
             </div>
           ))}
@@ -1065,15 +1075,15 @@ function DhsExportButton({ tenant }: { tenant: TenantDetail }) {
       void qc.invalidateQueries({ queryKey: qk.tenant(tenant.id) });
     } catch (e) {
       tab?.close();
-      toast(errorMessage(e, "Could not make the DHS form."), "error");
+      toast(errorMessage(e, t("Could not make the DHS form.")), "error");
     } finally {
       setBusy(false);
     }
   }
   return (
-    <Button variant="secondary" size="sm" onClick={() => void go()} disabled={busy} title="The profile on the shelters' DHS intake form, as a PDF">
+    <Button variant="secondary" size="sm" onClick={() => void go()} disabled={busy} title={t("The profile on the shelters' DHS intake form, as a PDF")}>
       {busy ? <Spinner className="h-3.5 w-3.5" /> : <FileDown className="h-3.5 w-3.5" />}
-      {busy ? "Making the PDF…" : "Export DHS form"}
+      {busy ? t("Making the PDF…") : t("Export DHS form")}
     </Button>
   );
 }
@@ -1104,11 +1114,11 @@ function SectionBlock(props: BlockProps) {
           <ChevronDown className={cn("h-4 w-4 shrink-0 text-muted transition-transform", !props.open && "-rotate-90")} />
           <span className="font-heading text-body font-bold text-ink">{section.title}</span>
           {section.sensitive && <SensitiveTag />}
-          <span className="text-micro text-muted">{answered} of {shown.length}</span>
+          <span className="text-micro text-muted">{t("{n} of {total}", { n: answered, total: shown.length })}</span>
         </button>
         {props.canEdit && !editing && (
-          <Button size="sm" variant="ghost" onClick={() => props.onEdit(true)} aria-label={`Edit ${section.title}`}>
-            <Pencil className="h-3.5 w-3.5" /> Edit
+          <Button size="sm" variant="ghost" onClick={() => props.onEdit(true)} aria-label={t("Edit {section}", { section: section.title })}>
+            <Pencil className="h-3.5 w-3.5" /> {t("Edit")}
           </Button>
         )}
       </div>
@@ -1154,8 +1164,8 @@ function SectionEditor({ section, tenant, values, version, ssnMasked, languages,
   async function save() {
     const found = intakeProblems([section], draft, { ssnOnFile: Boolean(ssnMasked), required: false });
     const has = (key: string) => section.fields.some((f) => f.key === key);
-    if (has("firstName") && !String(draft.firstName ?? "").trim()) found.firstName = "Required.";
-    if (has("caresId") && values.caresId && !String(draft.caresId ?? "").trim()) found.caresId = "A CARES # can be corrected but not removed.";
+    if (has("firstName") && !String(draft.firstName ?? "").trim()) found.firstName = t("Required.");
+    if (has("caresId") && values.caresId && !String(draft.caresId ?? "").trim()) found.caresId = t("A CARES # can be corrected but not removed.");
     if (Object.keys(found).length) {
       setErrors(found);
       setFormError(null);
@@ -1192,13 +1202,13 @@ function SectionEditor({ section, tenant, values, version, ssnMasked, languages,
       }
       if (Object.keys(changes).length) await intakeApi.update(tenant.id, { version, changes });
       await qc.invalidateQueries({ queryKey: ["roster"] });
-      toast("Saved.");
+      toast(t("Saved."));
       onEdit(false);
     } catch (e) {
       if (rosterSaved) void qc.invalidateQueries({ queryKey: ["roster"] });
       const fieldErrors = e instanceof ApiError ? (e.details as { errors?: Record<string, string> } | undefined)?.errors : undefined;
       if (e instanceof ApiError && e.status === 409 && (e.details as { current?: unknown } | undefined)?.current !== undefined) {
-        toast("Someone else changed this resident while you were editing. Their version is loaded; make your change again.", "error");
+        toast(t("Someone else changed this resident while you were editing. Their version is loaded; make your change again."), "error");
         await qc.invalidateQueries({ queryKey: ["roster"] });
         onEdit(false);
       } else if (e instanceof ApiError && e.status === 409 && !rosterSaved && "caresId" in roster) {
@@ -1210,7 +1220,7 @@ function SectionEditor({ section, tenant, values, version, ssnMasked, languages,
         onEdit(false);
       } else if (fieldErrors && Object.keys(fieldErrors).length) {
         setErrors(fieldErrors);
-      } else setFormError(errorMessage(e, "Could not save."));
+      } else setFormError(errorMessage(e, t("Could not save.")));
     } finally {
       setBusy(false);
     }
@@ -1232,9 +1242,9 @@ function SectionEditor({ section, tenant, values, version, ssnMasked, languages,
       />
       {formError && <p role="alert" className="mt-3 rounded-input bg-status-redBg px-3 py-2 text-label text-status-redText">{formError}</p>}
       <div className="mt-4 flex justify-end gap-2">
-        <Button variant="secondary" onClick={() => onEdit(false)} disabled={busy} className="min-h-[44px] md:h-9 md:min-h-0">Cancel</Button>
+        <Button variant="secondary" onClick={() => onEdit(false)} disabled={busy} className="min-h-[44px] md:h-9 md:min-h-0">{t("Cancel")}</Button>
         <Button onClick={() => void save()} disabled={busy} className="min-h-[44px] md:h-9 md:min-h-0">
-          {busy ? "Saving…" : "Save"}
+          {busy ? t("Saving…") : t("Save")}
         </Button>
       </div>
     </div>
