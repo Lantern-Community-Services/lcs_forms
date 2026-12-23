@@ -1,0 +1,69 @@
+{
+  "title": "Resources",
+  "icon": "link",
+  "access": {
+    "roles": [
+      "main_office",
+      "site_manager",
+      "site_staff"
+    ]
+  },
+  "pages": [
+    {
+      "id": "links",
+      "label": "Links",
+      "file": "pages/links.tsx"
+    }
+  ],
+  "links": [
+    "https://online.adp.com/",
+    "https://forms.lanterncommunity.org/",
+    "https://identity.quantumworkplace.com/",
+    "https://lanterncs.training.reliaslearning.com/",
+    "https://dsucustomers.docusign.com/",
+    "https://www.rentcafe.com/",
+    "https://sitemanager.rentcafe.com/",
+    "https://clients.sitecompli.com/",
+    "https://100085268.breeze.cafe/",
+    "https://a069-access.nyc.gov/",
+    "https://cucsdohmh.learnupon.com/",
+    "https://myapplications.microsoft.com/",
+    "https://hasa.e2hra.org/",
+    "https://a816-healthpsi.nyc.gov/",
+    "https://mhprovider.omh.ny.gov/",
+    "https://omh.ny.gov/",
+    "https://www.nyc.gov/",
+    "https://portal.311.nyc.gov/",
+    "https://nyc988.cityofnewyork.us/",
+    "https://vote.nyc/",
+    "https://www.nycourts.gov/",
+    "https://a073-ils-web.nyc.gov/",
+    "https://www.nychealthandhospitals.org/",
+    "https://housingconnect.nyc.gov/",
+    "https://mentalhealth.cityofnewyork.us/",
+    "https://criminaljustice.cityofnewyork.us/",
+    "https://outlook.office365.com/",
+    "https://www.schools.nyc.gov/",
+    "https://www.health.ny.gov/",
+    "https://doccs.ny.gov/",
+    "https://nysdoccslookup.doccs.ny.gov/",
+    "https://dmv.ny.gov/",
+    "https://dhr.ny.gov/",
+    "https://hcr.ny.gov/",
+    "https://nystateofhealth.ny.gov/",
+    "https://www.nysmandatedreporter.org/",
+    "https://mybenefits.ny.gov/",
+    "https://opwdd.ny.gov/",
+    "https://oasas.ny.gov/",
+    "https://otda.ny.gov/",
+    "https://iapps.courts.state.ny.us/",
+    "https://www.usda.gov/",
+    "https://www.hhs.gov/",
+    "https://www.hud.gov/",
+    "https://www.hudexchange.info/",
+    "https://www.ssa.gov/",
+    "https://www.samhsa.gov/",
+    "https://www.va.gov/",
+    "https://department.va.gov/"
+  ]
+}

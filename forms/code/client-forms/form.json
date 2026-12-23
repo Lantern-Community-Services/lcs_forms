@@ -1,0 +1,135 @@
+{
+  "title": "Client Forms",
+  "icon": "pen-line",
+  "access": {
+    "roles": [
+      "main_office",
+      "site_manager",
+      "site_staff"
+    ]
+  },
+  "pages": [
+    {
+      "id": "sign",
+      "label": "Sign",
+      "file": "pages/sign.tsx",
+      "fullHeight": true
+    },
+    {
+      "id": "status",
+      "label": "On file",
+      "file": "pages/status.tsx"
+    },
+    {
+      "id": "records",
+      "label": "Records",
+      "file": "pages/records.tsx",
+      "roles": [
+        "main_office",
+        "site_manager",
+        "site_staff"
+      ]
+    },
+    {
+      "id": "entry",
+      "label": "Record",
+      "file": "pages/entry.tsx",
+      "hidden": true
+    }
+  ],
+  "entries": {
+    "read": [
+      "main_office",
+      "site_manager",
+      "site_staff"
+    ],
+    "void": [
+      "main_office",
+      "site_manager"
+    ],
+    "undoMinutes": 15,
+    "open": "entry"
+  },
+  "files": {
+    "maxMb": 2,
+    "accept": "image/png,image/jpeg"
+  },
+  "pdf": {
+    "action": "printDocuments"
+  },
+  "export": {
+    "title": "Export client forms",
+    "note": "PDF: each form as its paper copy, in the language it was signed in.",
+    "dates": {
+      "label": "Date signed",
+      "default": "90d"
+    },
+    "sites": true,
+    "mine": true,
+    "search": true,
+    "voided": true,
+    "filters": [
+      {
+        "id": "doc",
+        "label": "Form",
+        "field": "doc",
+        "type": "multi",
+        "default": [],
+        "options": [
+          {
+            "value": "activity",
+            "label": "Activity Consent and Release"
+          },
+          {
+            "value": "emergency",
+            "label": "Emergency Contact Release"
+          },
+          {
+            "value": "fitness",
+            "label": "Waiver and Release (Gym)"
+          },
+          {
+            "value": "photo",
+            "label": "Photo and Video Recording Release"
+          },
+          {
+            "value": "roi",
+            "label": "Release of Information (Coordination of Care)"
+          },
+          {
+            "value": "trip",
+            "label": "Trip Consent and Release"
+          },
+          {
+            "value": "fire",
+            "label": "Fire Safety / Self-preservation"
+          },
+          {
+            "value": "grievance",
+            "label": "Tenant Grievance Acknowledgement"
+          },
+          {
+            "value": "medical",
+            "label": "Medical Refusal"
+          }
+        ]
+      },
+      {
+        "id": "lang",
+        "label": "Language",
+        "field": "lang",
+        "type": "select",
+        "options": [
+          {
+            "value": "en",
+            "label": "English"
+          },
+          {
+            "value": "es",
+            "label": "Spanish"
+          }
+        ]
+      }
+    ]
+  }
+}
