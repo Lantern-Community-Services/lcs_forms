@@ -22,13 +22,14 @@ import { TZ, stamp } from "../services/exportCommon.js";
 import { canUseBuiltForm, entryReach, isBuiltFormLimited, notifiedCanOpen } from "../services/staffGroups.js";
 import { formIncludesOffice, isOffice } from "../services/officeSites.js";
 import {
-  cleanValues, conditionPasses, editLocks, formatValue, isEmptyValue, isInputField, renderTemplate, validateValues, visibleFieldIds,
+  baseLanguage, cleanValues, conditionPasses, editLocks, formatValue, isEmptyValue, isInputField, renderTemplate, translator, validateValues, visibleFieldIds,
   type Field, type FormDoc, type Values,
 } from "./engine.js";
 import { readDoc, versionDoc } from "./service.js";
 import { buildExport } from "../apps/exports.js";
 import type { ExportDocument } from "../apps/exportDocuments.js";
 import { deviceLabel, fillMeta, fillMinutes } from "./fillMeta.js";
+import { languageInfo } from "../services/languages.js";
 import { entryTenantId } from "./entryTenant.js";
 import { noteResidents } from "../services/entryResidents.js";
 import { CLINICAL_REFUSAL, PART2_NOTICE, PART2_NOTICE_SHORT, auditClinicalExport, clinicalBlocked, isClinicalForm } from "./clinical.js";
@@ -256,6 +257,8 @@ export interface SubmitInput {
   /** The device it was filled on and the seconds it took (forms/fillMeta.ts), as the fill page measured them. */
   deviceKind?: string | null;
   fillSeconds?: number | null;
+  /** The language the form was shown in: its answer checks speak it too (a refused answer's message). */
+  language?: string | null;
   /** Messages from custom code blocks that reported themselves invalid. */
   codeErrors?: Record<string, string>;
   /** Machine callers with no person: the site ids they may use (null = every site). */
@@ -393,7 +396,9 @@ export async function submitEntry(input: SubmitInput) {
   }
 
   const values = cleanValues(filled.doc, input.values ?? {});
-  const errors = validateValues(filled.doc, values, { codeErrors: input.codeErrors });
+  // An answer refused here is shown to the person in the language they filled it in.
+  const shownIn = input.language && input.language !== baseLanguage(filled.doc) ? (await languageInfo([input.language]))[0] : undefined;
+  const errors = validateValues(filled.doc, values, { codeErrors: input.codeErrors, tr: translator(shownIn?.ui) });
   await resolveLookups(filled.doc, form, values, { user, machineSiteIds: input.machineSiteIds }, errors);
   // A form without a required site but with a Site field: the entry belongs to that site.
   if (!siteId) {
@@ -715,6 +720,7 @@ export function entryRow(e: FormEntry & { site?: { name: string; code: string } 
     createdAt: e.createdAt,
     deviceKind: e.deviceKind,
     fillSeconds: e.fillSeconds,
+    language: e.language,
     updatedAt: e.updatedAt,
     updatedByName: e.updatedByName,
     voidedAt: e.voidedAt,

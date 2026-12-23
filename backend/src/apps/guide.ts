@@ -36,7 +36,8 @@ anything else        .ts/.tsx/.json helpers you import with relative paths ("../
   "schedule": [{ "action": "digest", "at": "08:00", "on": "weekdays" }, { "action": "monthly", "at": "08:00", "on": "monthly", "day": 3 }],
   "inbound": { "gravity-forms": { "action": "fromGravityForms" } },   // another system POSTs what's filed there (see below)
   "pdf": { "action": "printDocuments" },                            // each entry as its paper form in exports (see below)
-  "tutorial": { "steps": [{ "page": "record", "target": "meal-picker", "action": "click", "title": "Pick the meal" }] }  // see below
+  "tutorial": { "steps": [{ "page": "record", "target": "meal-picker", "action": "click", "title": "Pick the meal" }] },  // see below
+  "languages": ["en", "es"]                                          // the form in other languages: lang/es.json (see below)
 }
 entries also takes "edit": [roles] (who can change anyone's entry; default admins only) and
 "editOwnMinutes": N (people can change their own entry for N minutes; default 0).
@@ -234,6 +235,13 @@ Admins pass every role check.
   are the app's own. The build warns about a target no page has. tutorial.start() runs it from a page (a Help button);
   tutorial.next() moves a click step on from code. The full format, and how to write one: MCP get_tutorial_reference;
   set_tutorial edits just that key.
+- Languages: form.json "languages": ["en", "es"] (its own first) and lang/es.json — { "Save": "Guardar", "Hello {name}":
+  "Hola {name}" }. Write every word a page shows through t() from useLanguage(): t("Save"), t("Hello {name}", { name }).
+  Missing words show as written. The site shows a language switch on the form and opens it in the person's Profile
+  language; setLanguage(code) switches from the page; entries record the language. Store values, not the words shown
+  ("late_rent", not "Late rent"), so entries read the same in any language. The build warns about a listed language
+  with no file. MCP get_form_translation lists every t("…") text and what's missing; set_form_translation fills the
+  file (a draft until published), so a translation never needs a code change.
 
 ## Phones, iPads and desktops
 - Tailwind breakpoints (sm: md: lg: xl:) and portrait: / landscape: follow the DEVICE's window, not the

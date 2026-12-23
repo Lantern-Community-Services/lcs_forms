@@ -1012,6 +1012,8 @@ model FormEntry {
   deviceKind     String?   @db.NVarChar(16)
   /// Seconds from the first answer to submitting, measured on the filling device (null when unknown).
   fillSeconds    Int?
+  /// The language the form was shown in ("en", "es"…; services/languages.ts). Null: made by server code, the MCP, an import, or before 2026-12-23.
+  language       String?   @db.NVarChar(20)
   voidedAt       DateTime?
   voidedByName   String?   @db.NVarChar(255)
   voidReason     String?   @db.NVarChar(Max)
@@ -1266,6 +1268,8 @@ model User {
   notifyDigestAt            DateTime?
   /// The New York hour (0-23) their daily summary goes out at. Null: the site's (services/notifications.ts DIGEST_HOUR).
   notifyDigestHour          Int?
+  /// The language their forms open in (a code from services/languages.ts), when the form has it. Null: English.
+  language                  String?                @db.NVarChar(20)
 
   /// Sites this person may act on. Empty = all sites (admins always all).
   sites             UserSite[]

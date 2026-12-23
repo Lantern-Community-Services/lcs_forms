@@ -50,6 +50,12 @@ export const SETTING_DEFAULTS = {
   entryResidentsUpTo: "",
   /** Test sites only: the made-up programs for their made-up sites (JSON); see testDataSites.ts. */
   testPrograms: "",
+  /**
+   * The languages forms can be filled in besides English, and the words forms show in each (JSON,
+   * by language code; empty = the built-in ones, Spanish). See services/languages.ts; changed with
+   * the MCP's save_language / remove_language.
+   */
+  languages: "",
 } as const;
 
 export type SettingKey = keyof typeof SETTING_DEFAULTS;

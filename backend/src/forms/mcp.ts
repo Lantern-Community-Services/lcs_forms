@@ -25,6 +25,7 @@ import { registerCodeTools } from "../apps/mcpTools.js";
 import { registerCatalogTools } from "./catalogTools.js";
 import { registerNotificationTools } from "./notifyTools.js";
 import { registerRoutingTools } from "./routingTools.js";
+import { registerLanguageTools } from "./languageTools.js";
 import { registerTutorialTools } from "../tutorials/mcpTools.js";
 import { registerOps } from "../ops/index.js";
 import { summarize } from "../ops/forms.js";
@@ -117,6 +118,16 @@ clinical: true for a clinical record (diagnoses, medications, substance use, sui
 editLater: true when an entry is filled in over time (a plan with monthly check-ins, a case conference's later levels): anyone who can see an entry and may fill the form in can open it again (Edit on the entry) to fill in or change answers. Every change is kept in the entry's history (who, when, each answer before and after); signatures once given, the site and the resident stay as they are; a sign-off is asked for once its question's rule passes (e.g. a final review's supervisor sign-off, shown when the review date is filled in). Give later parts no defaultValue and open them with a question (a date) so an edit doesn't fill them in by itself. Not for public or link forms;
 limits: { maxEntries, perUser: { count, period: day|week|month|ever }, opensAt, closesAt (ISO), closedMessage };
 confirmation: { type: "message"|"redirect", message (HTML, merge tags), url, showSummary };
+
+## languages (top-level, beside settings)
+language: the form's own language ("en" when left out). translations: { "<code>": { title, description, submitLabel,
+confirmation, closedMessage, fields: { "<field id>": { label, description, placeholder, content, consentText, nextLabel,
+addLabel, patternMessage, suffix, choices: { "<choice value>": label }, statements: { "<row value>": label } } } }.
+A form is offered in a language once it has an entry here and the site has it on (list_languages); the fill page then
+shows a language switch and opens in the person's Profile language. Answers stay keyed by field id and choice value,
+so an entry reads the same to staff whatever language it was filled in (the entry records which). Anything left out
+shows in the form's own words; the words around the questions (Next, Submit, "This is required."…) come from the
+site's language list. Use get_form_translation / set_form_translation rather than editing this by hand.
 notifications: [{ id, name, enabled, kind: "email"|"webhook"|"notify", to, subject, url, secret, roles, siteOnly, body, link, conditional }].
   Emails are link-only: a line and a link to the entry, never the answers. The subject may use {form:title},
   {site:name}, {user:name}, {date:today}…; answer tags ({field_id}, {all_fields}) are dropped from it. No body.
@@ -482,6 +493,7 @@ function buildServer(key: ResolvedKey, principal: CurrentUser, from?: CallFrom):
   registerTutorialTools(tool, need, actor);
   registerNotificationTools(tool, need, key, actor);
   registerRoutingTools(tool, need, actor, key);
+  registerLanguageTools(tool, need, actor);
   registerOps(tool, key, from);
   return server;
 }
