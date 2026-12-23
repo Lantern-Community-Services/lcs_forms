@@ -4,7 +4,7 @@
 //   frontend/tailwind.theme.ts       → backend/src/apps/tailwindTheme.ts (design tokens for code forms' CSS)
 //   backend/src/apps/sdk.d.ts        → frontend/public/app-runtime/lcs-sdk.d.ts (code-form SDK types)
 //                                    → backend/src/apps/sdkText.ts (the same, as a string the server serves)
-//   frontend/src (every t("…") / tx("…") / tKey("…") in files that import lib/i18n)
+//   frontend/src + app-runtime (every t("…") / tx("…") / tKey("…") in files that import lib/i18n)
 //                                    → backend/src/services/siteText.ts (the site's words a language can translate)
 // `--check` exits 1 when a copy is out of date (for CI).
 //   npm run sync:engine      write the copies
@@ -59,7 +59,9 @@ function unquote(lit) {
 // The site's own words: the first argument of t() / tKey() in every frontend file that imports
 // lib/i18n. Only plain literals count ("…", '…', or `…` with no ${}), which is why pages pass literals.
 function siteText() {
-  const dir = resolve(root, "frontend/src");
+  // The code-form frame (frontend/app-runtime) shows some of the site's words too: the host sends it
+  // the site's words in the page's language (src/apps/AppFrame.tsx).
+  const dirs = [resolve(root, "frontend/src"), resolve(root, "frontend/app-runtime")];
   const files = [];
   const walk = (d) => {
     for (const name of readdirSync(d)) {
@@ -68,7 +70,7 @@ function siteText() {
       else if (/\.(tsx?)$/.test(name)) files.push(p);
     }
   };
-  if (existsSync(dir)) walk(dir);
+  for (const dir of dirs) if (existsSync(dir)) walk(dir);
   const found = new Set();
   const call = /\b(?:t|tx|tKey)\(\s*("(?:[^"\\\n]|\\.)*"|'(?:[^'\\\n]|\\.)*'|`(?:[^`\\$]|\\.)*`)/g;
   for (const f of files) {
@@ -80,7 +82,7 @@ function siteText() {
     }
   }
   const list = [...found].sort((a, b) => (a < b ? -1 : a > b ? 1 : 0));
-  return "// GENERATED from frontend/src (every t(\"…\") and tKey(\"…\") in files that import lib/i18n) by `npm run sync:engine` (backend). Do not edit here." + NL +
+  return "// GENERATED from frontend/src and frontend/app-runtime (every t(\"…\") and tKey(\"…\") in files that import lib/i18n) by `npm run sync:engine` (backend). Do not edit here." + NL +
     "export const SITE_TEXT: readonly string[] = [" + NL + list.map((w) => "  " + JSON.stringify(w) + "," + NL).join("") + "];" + NL;
 }
 

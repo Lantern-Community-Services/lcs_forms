@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { cn } from "@/lib/utils";
+import { dateFormat, t } from "@/lib/i18n";
 import { Legend, slotColor, type Series } from "@/components/charts/Charts";
 
 /**
@@ -37,9 +38,9 @@ function ticks(max: number) {
 }
 
 /** "2026-10-06" → "Oct 6"; anything else as given. */
-const axisLabel = (x: string) => (/^\d{4}-\d{2}-\d{2}$/.test(x) ? new Date(`${x}T12:00:00Z`).toLocaleDateString("en-US", { timeZone: "UTC", month: "short", day: "numeric" }) : x);
+const axisLabel = (x: string) => (/^\d{4}-\d{2}-\d{2}$/.test(x) ? dateFormat({ timeZone: "UTC", month: "short", day: "numeric" }).format(new Date(`${x}T12:00:00Z`)) : x);
 const longLabel = (x: string) =>
-  /^\d{4}-\d{2}-\d{2}$/.test(x) ? new Date(`${x}T12:00:00Z`).toLocaleDateString("en-US", { timeZone: "UTC", weekday: "short", month: "short", day: "numeric", year: "numeric" }) : x;
+  /^\d{4}-\d{2}-\d{2}$/.test(x) ? dateFormat({ timeZone: "UTC", weekday: "short", month: "short", day: "numeric", year: "numeric" }).format(new Date(`${x}T12:00:00Z`)) : x;
 
 function Tooltip({ left, width, title, children }: { left: number; width: number; title: string; children: React.ReactNode }) {
   return (
@@ -226,7 +227,7 @@ export function ColumnChart({ data, unit = "", height = 210 }: {
  * "Other" with slot null). The total sits in the middle; every part is named
  * with its value and share beside the ring, so it never relies on color alone.
  */
-export function DonutChart({ data, unit = "", totalLabel = "Total", size = 168 }: {
+export function DonutChart({ data, unit = "", totalLabel = t("Total"), size = 168 }: {
   data: { label: string; value: number; slot: number | null }[];
   unit?: string;
   totalLabel?: string;
@@ -278,7 +279,7 @@ export function DonutChart({ data, unit = "", totalLabel = "Total", size = 168 }
           <span className="mt-1 max-w-[70%] truncate text-micro text-muted">{shown ? shown.label : totalLabel}</span>
         </div>
       </div>
-      <ul className="min-w-[10rem] flex-1 space-y-1.5" aria-label="Legend">
+      <ul className="min-w-[10rem] flex-1 space-y-1.5" aria-label={t("Legend")}>
         {parts.map((d, i) => (
           <li key={`${d.label}-${i}`} className={cn("flex items-center gap-2 text-label", hover !== null && hover !== i && "opacity-50")} onMouseEnter={() => setHover(i)} onMouseLeave={() => setHover(null)}>
             <span className="h-2.5 w-2.5 shrink-0 rounded-[3px]" style={{ background: slotColor(d.slot) }} aria-hidden />
@@ -287,7 +288,7 @@ export function DonutChart({ data, unit = "", totalLabel = "Total", size = 168 }
             <span className="w-10 text-right tabular text-muted">{total ? Math.round((d.value / total) * 100) : 0}%</span>
           </li>
         ))}
-        {!parts.length && <li className="text-label text-muted">Nothing to show.</li>}
+        {!parts.length && <li className="text-label text-muted">{t("Nothing to show.")}</li>}
       </ul>
     </div>
   );
