@@ -1226,7 +1226,7 @@ model User {
   entraObjectId             String?                @db.NVarChar(64)
   /// "microsoft" | "google.com" | other federated idp claim. Informational.
   identityProvider          String?                @db.NVarChar(255)
-  /// admin | main_office | site_admin | site_manager | site_staff — see services/permissions.ts.
+  /// admin | main_office | site_manager | site_staff | arete_staff | board_viewer — see services/permissions.ts.
   roleKey                   String                 @default("site_staff") @db.NVarChar(255)
   /// active | invited | requested | denied | deactivated
   status                    String                 @default("active") @db.NVarChar(255)

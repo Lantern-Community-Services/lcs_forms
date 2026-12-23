@@ -1,11 +1,11 @@
 import { useEffect, useRef, useState } from "react";
 import { NavLink, useLocation } from "react-router-dom";
 import {
-  Settings, Home, Contact, CalendarDays, Bell, CircleHelp, ExternalLink, LayoutGrid, LogOut, PanelLeftClose, PanelLeftOpen, Search, ClipboardList,
+  Settings, BarChart3, Home, Contact, CalendarDays, Bell, CircleHelp, ExternalLink, LayoutGrid, LogOut, PanelLeftClose, PanelLeftOpen, Search, ClipboardList,
 } from "lucide-react";
 import { useCaseManagementNav, useShowCaseload } from "@/lib/caseload";
 import { cn } from "@/lib/utils";
-import { ADMIN_AREA, isSiteSettingsOnly, useAuth } from "@/lib/auth";
+import { ADMIN_AREA, isReportsOnly, isSiteSettingsOnly, useAuth } from "@/lib/auth";
 import { usePrefs } from "@/lib/prefs";
 import { Avatar } from "@/components/ui/avatar";
 import { CountBadge, UnreadBubble } from "@/components/ui/badge";
@@ -233,6 +233,8 @@ export function Sidebar() {
   const lit = useIsLit();
   const { pathname } = useLocation();
   const isAdmin = ADMIN_AREA.some(can);
+  // A Board Viewer has Reports and their profile: no search, Home, forms, help or notifications.
+  const reportsOnly = isReportsOnly(user);
   // A Site Manager's admin is just their sites' people: "Site settings".
   const siteSettingsOnly = isSiteSettingsOnly(can);
   const showCaseload = useShowCaseload();
@@ -270,7 +272,7 @@ export function Sidebar() {
       </div>
 
       {/* Search: a box when open, its icon when collapsed. Either opens the command menu (Ctrl K). */}
-      <div data-tour="nav-search" className="relative mb-2 h-10 shrink-0">
+      {!reportsOnly && <div data-tour="nav-search" className="relative mb-2 h-10 shrink-0">
         <button
           type="button"
           onClick={openCommandPalette}
@@ -299,19 +301,20 @@ export function Sidebar() {
           <span className="min-w-0 flex-1 truncate">{t("Search")}</span>
           <kbd className="rounded-[5px] border border-ink/15 px-1.5 py-px font-body text-micro font-semibold text-muted">Ctrl K</kbd>
         </button>
-      </div>
+      </div>}
 
       {/* -mx/px: room for the scrollbar without shifting the items. */}
       <nav aria-label={t("Main")} className="-mx-1 flex min-h-0 flex-1 flex-col gap-0.5 overflow-y-auto overflow-x-hidden px-1 scroll-thin">
-        <NavItem to="/home" label={t("Home")} Icon={Home} collapsed={collapsed} end tour="nav-home" />
+        {!reportsOnly && <NavItem to="/home" label={t("Home")} Icon={Home} collapsed={collapsed} end tour="nav-home" />}
         {can("roster.view") && <NavItem to={ROSTER_URL} label={t("Roster")} Icon={Contact} collapsed={collapsed} lit={lit(ROSTER_URL)} count={reviewCount} tour="nav-roster" />}
         {showCaseload && <NavItem to={caseNav.to} label={caseNav.board ? t("Case Management") : t("Caseload")} Icon={ClipboardList} collapsed={collapsed} lit={lit(caseNav.to)} tour="nav-caseload" />}
         {can("calendar.view") && <NavItem to="/calendar" label={t("Calendar")} Icon={CalendarDays} collapsed={collapsed} tour="nav-calendar" />}
+        {can("reports.summary") && <NavItem to="/reports" label={t("Reports")} Icon={BarChart3} collapsed={collapsed} />}
 
         {/* The forms: the whole catalog, then your pins under it. */}
-        <div className="mx-2 my-2.5 h-px shrink-0 bg-ink/10" />
-        <NavItem to="/forms" label={t("All forms")} Icon={LayoutGrid} collapsed={collapsed} lit={formsLit} tour="nav-forms" />
-        {pinned.length > 0 && (
+        {!reportsOnly && <div className="mx-2 my-2.5 h-px shrink-0 bg-ink/10" />}
+        {!reportsOnly && <NavItem to="/forms" label={t("All forms")} Icon={LayoutGrid} collapsed={collapsed} lit={formsLit} tour="nav-forms" />}
+        {!reportsOnly && pinned.length > 0 && (
           <div className={cn("relative flex shrink-0 flex-col gap-0.5 transition-[padding] duration-[240ms] motion-reduce:transition-none", EASE, collapsed ? "pl-0" : PIN_INDENT)}>
             {/* One line down from the "All forms" icon beside the pins; gone when collapsed, where they line up with everything else. */}
             <span aria-hidden className={cn("pointer-events-none absolute -top-0.5 bottom-2 left-[19px] w-[1.5px] rounded-full bg-muted/35", fade(collapsed))} />
@@ -323,12 +326,14 @@ export function Sidebar() {
       </nav>
 
       {/* Help: a guide for your role and each feature (screens/Help.tsx). */}
-      <div className="mt-2 shrink-0">
-        <NavItem to="/help" label={t("Help")} Icon={CircleHelp} collapsed={collapsed} tour="nav-help" />
-      </div>
+      {!reportsOnly && (
+        <div className="mt-2 shrink-0">
+          <NavItem to="/help" label={t("Help")} Icon={CircleHelp} collapsed={collapsed} tour="nav-help" />
+        </div>
+      )}
 
       {/* Notifications, just above you: the bell carries the unread bubble open or collapsed. */}
-      <NavLink
+      {!reportsOnly && <NavLink
         to="/notifications"
         data-tour="nav-notifications"
         data-ui="nav-item"
@@ -345,7 +350,7 @@ export function Sidebar() {
             <span className={cn("whitespace-nowrap", fade(collapsed))}>{t("Notifications")}</span>
           </>
         )}
-      </NavLink>
+      </NavLink>}
 
       {isAdmin && (
         <div className="shrink-0">

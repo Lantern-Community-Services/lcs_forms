@@ -5,7 +5,7 @@ import { prisma } from "../prisma.js";
 import { asyncHandler, badRequest } from "../http.js";
 import { requirePermission } from "../auth/middleware.js";
 import { actorOf } from "../services/audit.js";
-import { ROLES } from "../services/permissions.js";
+import { ROLES, SUMMARY_ONLY_ROLE_KEYS } from "../services/permissions.js";
 import {
   emailableFields, eventsOf, loadRouting, manifestOf, planRoutes, rerouteEntry, resetRouting, routeEmailPreview, routingForm, routingLog, saveRouting,
 } from "../services/routing.js";
@@ -56,7 +56,7 @@ routingRouter.get(
   asyncHandler(async (req, res) => {
     const q = String(req.query.q ?? "").trim().slice(0, 80);
     const rows = await prisma.user.findMany({
-      where: { status: { in: ["active", "invited"] }, ...(q ? { OR: [{ name: { contains: q } }, { email: { contains: q } }] } : {}) },
+      where: { status: { in: ["active", "invited"] }, roleKey: { notIn: SUMMARY_ONLY_ROLE_KEYS }, ...(q ? { OR: [{ name: { contains: q } }, { email: { contains: q } }] } : {}) },
       orderBy: { name: "asc" },
       take: 25,
       select: { id: true, name: true, email: true, roleKey: true, status: true, avatarColor: true },
@@ -94,7 +94,8 @@ routingRouter.get(
       emailFields: emailableFields(form),
       // A builder form's own email and in-app rules not moved into routing yet.
       rulesToMove: (await rulesToConvert(form)).map((n) => ({ id: n.id, name: n.name, kind: n.kind, enabled: n.enabled })),
-      roles: ROLES.map((r) => ({ key: r.key, name: r.name, everySite: r.allSites })),
+      // Board Viewers are never told about an entry, so they're not offered.
+      roles: ROLES.filter((r) => !r.summaryOnly).map((r) => ({ key: r.key, name: r.name, everySite: r.allSites })),
       ...(await loadRouting(form)),
       log: await routingLog(form.id, { limit: 30 }),
     });

@@ -30,7 +30,7 @@ export function builderReference() {
     fieldTypes: FIELD_TYPES,
     expressionFunctions: EXPRESSION_FUNCTIONS,
     codeBlockApi: CODE_BLOCK_API,
-    roles: ROLES.map((r) => ({ key: r.key, name: r.name })),
+    roles: ROLES.filter((r) => !r.summaryOnly).map((r) => ({ key: r.key, name: r.name })),
     mailConfigured: mailConfigured(),
     blank: emptyForm(),
   };

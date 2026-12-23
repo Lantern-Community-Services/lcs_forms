@@ -67,7 +67,9 @@ const EMPTY_STATE: Record<Tab, string> = {
 /** Roles whose own permissions already include roster management: the switch would add nothing. */
 const MANAGES_ROSTER = ["admin", "site_manager"];
 /** Roles that see sensitive client information anyway (Admins, Site Managers), or never can (Arete Staff): no switch for them. */
-const NO_SENSITIVE_SWITCH = ["admin", "site_manager", "arete_staff"];
+const NO_SENSITIVE_SWITCH = ["admin", "site_manager", "arete_staff", "board_viewer"];
+/** A Board Viewer: the Reports page and nothing else, so no switches, sites, groups or forms (the server refuses them too). */
+const BOARD = "board_viewer";
 
 /** A pending account's name is its email until the first sign-in brings the real one. */
 const hasName = (u: { name: string; email: string }) => u.name.trim().toLowerCase() !== u.email.toLowerCase();
@@ -194,19 +196,22 @@ export function AdminPeople() {
     if (!draft) return;
     try {
       // Only an Admin may send the calendar switch; the server refuses it from anyone else.
-      const calendar = everyone ? { calendarEditor: draft.calendarEditor } : {};
+      // A Board Viewer can't hold any of it; becoming one takes off whatever was on (the server does it).
+      const board = draft.roleKey === BOARD;
+      const siteIds = board ? [] : draft.siteIds;
+      const calendar = everyone && !board ? { calendarEditor: draft.calendarEditor } : {};
       // The roster switch goes only when this editor may change the person.
-      const roster = draft.canEditRole && !draft.isSelf ? { rosterEditor: draft.rosterEditor } : {};
+      const roster = draft.canEditRole && !draft.isSelf && !board ? { rosterEditor: draft.rosterEditor } : {};
       // Client information: an Admin's switch, for an existing account that isn't an Admin.
-      const client = everyone && draft.id && draft.roleKey !== "admin" ? { clientInfoAccess: draft.clientInfoAccess } : {};
+      const client = everyone && draft.id && !board && draft.roleKey !== "admin" ? { clientInfoAccess: draft.clientInfoAccess } : {};
       // Sensitive client information: an Admin's switch, for a role that doesn't have it already (and never Arete Staff).
       const sensitive = everyone && draft.id && !NO_SENSITIVE_SWITCH.includes(draft.roleKey) ? { sensitiveInfoAccess: draft.sensitiveInfoAccess } : {};
       // View as: a Super Admin's to give an Admin. Leaving Admin drops it on the server.
       const viewAs = managesAdmins && !draft.superAdmin && !draft.isSelf && draft.roleKey === "admin" ? { viewAsEnabled: draft.viewAsEnabled } : {};
       // Job title: an Admin's to set (it decides staff groups); the server refuses it from anyone else.
       const title = everyone ? { title: draft.title?.trim() || null } : {};
-      if (draft.id) await api.patch(`/users/${draft.id}`, { roleKey: draft.roleKey, status: draft.status, siteIds: draft.siteIds, ...(draft.canEditRole && !draft.superAdmin ? title : {}), ...calendar, ...roster, ...client, ...sensitive, ...viewAs });
-      else await api.post("/users", { email: draft.email.trim(), roleKey: draft.roleKey, siteIds: draft.siteIds, ...title, ...calendar });
+      if (draft.id) await api.patch(`/users/${draft.id}`, { roleKey: draft.roleKey, status: draft.status, siteIds, ...(draft.canEditRole && !draft.superAdmin ? title : {}), ...calendar, ...roster, ...client, ...sensitive, ...viewAs });
+      else await api.post("/users", { email: draft.email.trim(), roleKey: draft.roleKey, siteIds, ...title, ...calendar });
       toast(draft.id ? "Saved." : `Added ${draft.email.trim()}. Their name and title fill in when they first sign in.`);
       // A new account lands in Pending; show it there.
       if (!draft.id) setTab("pending");
@@ -268,6 +273,8 @@ export function AdminPeople() {
   const roleOptions = draft?.superAdmin
     ? [{ value: SUPER, label: "Super Admin" }]
     : (roles ?? []).filter((r) => r.assignable || r.key === draft?.roleKey).map((r) => ({ value: r.key, label: r.name }));
+  /** Saved as a Board Viewer, whatever the role picked here is. */
+  const wasBoard = users?.find((u) => u.id === draft?.id)?.roleKey === BOARD;
   const locked = draft ? draft.superAdmin || !draft.canEditRole || draft.isSelf : true;
 
   return (
@@ -304,7 +311,7 @@ export function AdminPeople() {
             {shown.map((u) => {
               const named = hasName(u);
               const asking = u.requestedSites.length ? `asking for ${u.requestedSites.map((s) => s.name).join(", ")}` : u.status === "requested" ? "asking for access" : "";
-              const has = u.role.allSites ? "all sites" : u.sites.length ? u.sites.map((s) => s.name).join(", ") : u.status === "requested" ? "" : "no sites assigned";
+              const has = u.roleKey === BOARD ? "totals for every site" : u.role.allSites ? "all sites" : u.sites.length ? u.sites.map((s) => s.name).join(", ") : u.status === "requested" ? "" : "no sites assigned";
               const where = [has, asking].filter(Boolean).join(" · ");
               const via = u.identityProvider && u.identityProvider !== "microsoft" ? ` · via ${u.identityProvider === "google.com" ? "Google" : u.identityProvider}` : "";
               return (
@@ -405,6 +412,11 @@ export function AdminPeople() {
                   </Field>
                 )}
               </div>
+              {draft.id && draft.roleKey === BOARD && !wasBoard && (
+                <p className="rounded-input bg-status-amberBg px-3 py-2 text-label text-status-amberText">
+                  Saving takes away their sites, switches, groups, the forms given to them and any Claude connection, straight away. Changing the role back later won't bring those back. If they've filled in anything on an iPad or phone that hasn't uploaded yet, it won't be sent, so check with them first.
+                </p>
+              )}
               {/* A Super Admin's dialog is read-only: the role and status say it all. */}
               {draft.superAdmin ? null : draft.roleKey === "admin" ? (
                 <p className="rounded-input bg-subtle px-3 py-2 text-label text-muted">
@@ -423,7 +435,7 @@ export function AdminPeople() {
               ) : draft.calendarEditor ? (
                 <p className="rounded-input bg-subtle px-3 py-2 text-label text-muted">Can edit the calendar at their sites. Only an Admin can change that.</p>
               ) : null}
-              {!draft.superAdmin && !MANAGES_ROSTER.includes(draft.roleKey) && (
+              {!draft.superAdmin && draft.roleKey !== BOARD && !MANAGES_ROSTER.includes(draft.roleKey) && (
                 <label className={`flex items-start justify-between gap-3 rounded-input border border-hairline px-3 py-2.5 ${locked ? "opacity-70" : "cursor-pointer"}`}>
                   <span>
                     <span className="block text-body font-semibold text-ink">Can manage the roster</span>
@@ -434,7 +446,7 @@ export function AdminPeople() {
                   <Switch checked={draft.rosterEditor} disabled={locked} onCheckedChange={(rosterEditor) => setDraft({ ...draft, rosterEditor })} className="mt-0.5" />
                 </label>
               )}
-              {everyone && draft.id && !draft.superAdmin && draft.roleKey !== "admin" && (
+              {everyone && draft.id && !draft.superAdmin && draft.roleKey !== BOARD && draft.roleKey !== "admin" && (
                 <label className="flex cursor-pointer items-start justify-between gap-3 rounded-input border border-hairline px-3 py-2.5">
                   <span>
                     <span className="block text-body font-semibold text-ink">Can see client information</span>
@@ -454,7 +466,7 @@ export function AdminPeople() {
                   <span>
                     <span className="block text-body font-semibold text-ink">Can see sensitive client information</span>
                     <span className="block text-micro text-muted">
-                      Shelter residents' Social Security Number (last four digits; the whole number on request, and each look is logged), citizenship, homelessness history, income and health, at their sites. Admins and Site Managers always can; Arete Staff never.
+                      Shelter residents' Social Security Number (last four digits; the whole number on request, and each look is logged), citizenship, homelessness history, income and health, at their sites. Admins and Site Managers always can; Arete Staff and Board Viewers never.
                     </span>
                   </span>
                   <Switch checked={draft.sensitiveInfoAccess} onCheckedChange={(sensitiveInfoAccess) => setDraft({ ...draft, sensitiveInfoAccess })} className="mt-0.5" />
@@ -474,7 +486,7 @@ export function AdminPeople() {
                   <Switch checked={draft.viewAsEnabled} onCheckedChange={(viewAsEnabled) => setDraft({ ...draft, viewAsEnabled })} className="mt-0.5" />
                 </label>
               )}
-              {draft.superAdmin ? null : role?.allSites ? (
+              {draft.superAdmin || draft.roleKey === BOARD ? null : role?.allSites ? (
                 <p className="rounded-input bg-subtle px-3 py-2 text-label text-muted">{role.name} sees every site.</p>
               ) : (
                 <Field
@@ -503,9 +515,13 @@ export function AdminPeople() {
                 </Field>
               )}
               {/* Super Admins are changed only on the server, tutorials included: theirs reset from their own Profile. */}
-              {draft.id && can("users.manage") && <PersonGroups person={users?.find((u) => u.id === draft.id)} />}
-              {draft.id && can("users.manage") && <PersonForms userId={draft.id} name={draft.name} />}
-              {draft.id && !draft.superAdmin && <PersonTutorials userId={draft.id} name={draft.name} isSelf={draft.isSelf} />}
+              {/* These save straight away, and the server goes by the role that's saved. */}
+              {draft.id && draft.roleKey !== BOARD && wasBoard && can("users.manage") && (
+                <p className="rounded-input bg-subtle px-3 py-2 text-label text-muted">Save the new role first. After that you can add groups and forms here.</p>
+              )}
+              {draft.id && draft.roleKey !== BOARD && !wasBoard && can("users.manage") && <PersonGroups person={users?.find((u) => u.id === draft.id)} />}
+              {draft.id && draft.roleKey !== BOARD && !wasBoard && can("users.manage") && <PersonForms userId={draft.id} name={draft.name} />}
+              {draft.id && !draft.superAdmin && draft.roleKey !== BOARD && <PersonTutorials userId={draft.id} name={draft.name} isSelf={draft.isSelf} />}
             </DialogBody>
           )}
           <DialogFooter>
@@ -576,7 +592,7 @@ function RequestDialog({ person, sites, onClose }: { person: ManagedUser | null;
     setBusy(true);
     try {
       if (kind === "approve") {
-        await api.post(`/users/${person.id}/approve`, { siteIds: picked, ...(firstApproval ? { roleKey } : {}) });
+        await api.post(`/users/${person.id}/approve`, { siteIds: firstApproval && roleKey === BOARD ? [] : picked, ...(firstApproval ? { roleKey } : {}) });
         toast(firstApproval
           ? `Let ${person.name} in as ${role?.name ?? "Site Staff"}.`
           : `Approved ${person.name} for ${mineToDecide.filter((s) => picked.includes(s.id)).map((s) => s.name).join(", ")}.`);
@@ -619,9 +635,9 @@ function RequestDialog({ person, sites, onClose }: { person: ManagedUser | null;
                 <Field label="Role" hint={role?.description}>
                   <Select value={roleKey} onChange={(e) => setRoleKey(e.target.value)} options={roleOptions} />
                 </Field>
-                <Field label="Sites" hint={role?.allSites ? "This role sees every site." : "The sites they'll see: rosters, forms and calendar."}>
+                {roleKey !== BOARD && <Field label="Sites" hint={role?.allSites ? "This role sees every site." : "The sites they'll see: rosters, forms and calendar."}>
                   <CheckboxList options={sites.map((s) => ({ value: s.id, label: s.name }))} value={picked} onChange={setPicked} className="max-h-[260px] overflow-y-auto" />
-                </Field>
+                </Field>}
               </>
             ) : (
               <Field label={`Sites they want to see (${mineToDecide.length} for you to decide)`} hint="Tick the ones to approve or decline.">

@@ -804,6 +804,7 @@ tenantsRouter.post(
 
 tenantsRouter.post(
   "/:id/restore",
+  requirePermission("roster.view"),
   asyncHandler(async (req, res) => {
     const t = await loadTenant(req, req.params.id);
     if (t.status !== "archived") throw badRequest("This resident is already on the roster.");

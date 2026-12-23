@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { useQueryClient } from "@tanstack/react-query";
 import { X } from "lucide-react";
+import { Link } from "react-router-dom";
 import { Page, PageHeader } from "@/components/shell/AppShell";
 import { Card } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
@@ -96,6 +97,7 @@ export function AdminSettings() {
       )}
       {can("sites.manageRules") && <SiteRules orgHours={data?.attentionHours ?? "48"} />}
       {testSite && can("admins.manage") && <ReplaceWithMadeUpData />}
+      {testSite && can("admins.manage") && <MadeUpHistory />}
     </Page>
   );
 }
@@ -194,6 +196,68 @@ function ReplaceWithMadeUpData() {
             <p className="mt-1 text-status-amberText">Still naming a real building (left alone, they're shared with the live site through the form backup): {done.sites.stillNaming.join(", ")}.</p>
           )}
         </div>
+      )}
+    </Card>
+  );
+}
+
+interface HistoryRun { startedAt: string; by: string; finishedAt?: string; result?: { residents: number; tasks: number; incidents: number; shelterIncidents: number }; error?: string }
+
+/**
+ * Test sites only, Super Admins: made-up past moves, checklists and incidents, so the Reports page has
+ * months of something to add up (backend services/testDataHistory.ts). It only adds; nothing is removed.
+ */
+function MadeUpHistory() {
+  const [run, setRun] = useState<HistoryRun | null>(null);
+  const [asking, setAsking] = useState(false);
+  const toast = useToast();
+  const running = Boolean(run && !run.finishedAt);
+
+  useEffect(() => {
+    let stop = false;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const check = async () => {
+      try {
+        const r = await api.get<{ run: HistoryRun | null }>("/admin/test-data/history");
+        if (stop) return;
+        setRun(r.run);
+        if (r.run && !r.run.finishedAt) timer = setTimeout(() => void check(), 3000);
+      } catch {
+        if (!stop) timer = setTimeout(() => void check(), 5000);
+      }
+    };
+    void check();
+    return () => {
+      stop = true;
+      if (timer) clearTimeout(timer);
+    };
+  }, [running]);
+
+  async function add() {
+    setAsking(true);
+    try {
+      setRun((await api.post<{ run: HistoryRun }>("/admin/test-data/history")).run);
+    } catch (e) {
+      toast(errorMessage(e, "Could not add the history."), "error");
+    } finally {
+      setAsking(false);
+    }
+  }
+
+  return (
+    <Card className="mt-4 p-5">
+      <p className="text-body font-semibold text-ink">Made-up history for Reports</p>
+      <p className="mt-1 text-label text-muted">
+        Adds made-up people who moved in and out over the past 18 months, their checklists, and incidents at every site, so the{" "}
+        <Link to="/reports" className="font-semibold text-accent underline underline-offset-2 dark:text-white">Reports page</Link> has something to add up. It only adds. Running it again replaces the last history it made.
+      </p>
+      <Button variant="secondary" className="mt-3" onClick={() => void add()} disabled={running || asking}>{running ? "Adding…" : "Add made-up history"}</Button>
+      {running && <p className="mt-3 text-label text-muted">Adding, started by {run!.by}. This takes a minute or so; you can leave this page.</p>}
+      {run?.error && <p className="mt-3 text-label text-status-redText">It stopped partway: {run.error}</p>}
+      {run?.result && (
+        <p className="mt-3 text-label text-muted">
+          Added {run.result.residents} people who have moved out, {run.result.tasks} checklist items, {run.result.incidents} supportive housing incidents and {run.result.shelterIncidents} shelter incidents.
+        </p>
       )}
     </Card>
   );

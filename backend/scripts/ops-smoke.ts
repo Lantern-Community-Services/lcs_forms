@@ -64,7 +64,7 @@ function registry() {
 
 // ── Who a delegated key acts as ──────────────────────────────────────────
 
-function person(roleKey: string, siteIds: string[] | null, extra: { calendarEditor?: boolean; rosterEditor?: boolean; clientInfoAccess?: boolean; globalAdmin?: boolean } = {}): CurrentUser {
+function person(roleKey: string, siteIds: string[] | null, extra: { calendarEditor?: boolean; rosterEditor?: boolean; clientInfoAccess?: boolean; sensitiveInfoAccess?: boolean; viewAsEnabled?: boolean; globalAdmin?: boolean } = {}): CurrentUser {
   const role = ROLES.find((r) => r.key === roleKey)!;
   return { userId: `u-${roleKey}`, name: `Jane Example (${roleKey})`, email: "jane@example.org", roleKey, roleName: role.name, permissions: permissionsFor(role, extra), siteIds } as CurrentUser;
 }
@@ -77,6 +77,12 @@ async function principals() {
   const manager = person("site_manager", ["s1", "s2"]);
   const staff = person("site_staff", ["s1"]);
   const rosterStaff = person("site_staff", ["s1"], { rosterEditor: true });
+
+  // Board Viewer: the Reports page, whatever switches are on, and no route in-process.
+  const everySwitch = { calendarEditor: true, rosterEditor: true, clientInfoAccess: true, sensitiveInfoAccess: true, viewAsEnabled: true };
+  const board = person("board_viewer", null, everySwitch);
+  check(board.permissions.join() === "reports.summary", "a Board Viewer with every switch on still has only the Reports page");
+  await rejects(callRoute(Router().get("/", (_req, res) => void res.json({ ok: true })), { method: "GET", path: "/" }, { user: board }), 403, "a Board Viewer runs no route in-process");
 
   const p = delegatedUser(admin, key(), "people:manage");
   check(p.permissions.includes("users.manage") && p.permissions.length === 2, "admin + people:manage → users.manage, users.manageSite only");

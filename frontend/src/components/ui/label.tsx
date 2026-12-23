@@ -8,7 +8,8 @@ export const Label = forwardRef<HTMLLabelElement, LabelHTMLAttributes<HTMLLabelE
 );
 Label.displayName = "Label";
 
-const CONTROL = "input:not([type=hidden]), select, textarea, button[role=combobox], [role=combobox], [role=radiogroup], [role=switch], [role=checkbox]";
+// Not the native select our own Select keeps hidden behind its button (components/ui/select.tsx): the button is the control.
+const CONTROL = "input:not([type=hidden]), select:not([aria-hidden=true]), textarea, button[role=combobox], [role=combobox], [role=radiogroup], [role=switch], [role=checkbox]";
 /** Elements a <label for> can name; anything else is named with aria-labelledby. */
 const LABELABLE = new Set(["INPUT", "SELECT", "TEXTAREA", "BUTTON"]);
 

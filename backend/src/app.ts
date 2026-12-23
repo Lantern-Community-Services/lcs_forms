@@ -8,6 +8,8 @@ import { env } from "./env.js";
 import { prisma } from "./prisma.js";
 import { clientIp, compressJson, errorHandler, requestId } from "./http.js";
 import { loadUser, requireAuth, viewAsLimits } from "./auth/middleware.js";
+import { summaryOnlyGate } from "./auth/summaryOnly.js";
+import { summaryReportsRouter } from "./routes/summaryReports.js";
 import { authRouter } from "./routes/auth.js";
 import { tenantsRouter } from "./routes/tenants.js";
 import { residencyRouter } from "./routes/residency.js";
@@ -137,6 +139,8 @@ export function createApp() {
   app.use(loadUser);
   // Someone viewing the site as another person only reads, unless acting as them (auth/middleware.ts).
   app.use(viewAsLimits);
+  // A Board Viewer opens the Reports page and nothing else (auth/summaryOnly.ts).
+  app.use(summaryOnlyGate);
   // A session may contain many PNG signatures. Accept the larger body only
   // for an authenticated attendance write; all other JSON keeps the 1 MB cap.
   app.post("/api/attendance", requireAuth, express.json({ limit: "20mb" }));
@@ -170,6 +174,7 @@ export function createApp() {
   app.use("/api/tenants", tenantsRouter);
   app.use("/api/tenants", clientRecordRouter);
   app.use("/api/residency", residencyRouter);
+  app.use("/api/summary-reports", summaryReportsRouter);
   app.use("/api/applicants", applicantsRouter);
   app.use("/api/caseload", caseloadRouter);
   app.use("/api/attendance", attendanceRouter);

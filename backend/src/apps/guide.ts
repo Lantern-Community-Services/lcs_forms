@@ -46,6 +46,7 @@ Give the form a page that shows one entry from params.id: a resident's profile l
 entry, incident, assessment, request or record. ?back=<path>&backLabel=<name> may come along: the host shows
 "Back to <name>" above the tabs, so the page needn't.
 Role keys: admin, main_office, site_manager, site_staff, arete_staff (Arete, the security partner: sees only the forms its role names). "*" = everyone with access.
+Board Viewers (board_viewer) open no forms at all, so never name that role.
 Admins pass every role check.
 
 ## How data flows

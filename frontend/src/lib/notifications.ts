@@ -2,7 +2,7 @@ import { useEffect, useRef } from "react";
 import { useInfiniteQuery, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useLocation, useNavigate } from "react-router-dom";
 import { api } from "./api";
-import { useAuth } from "./auth";
+import { isReportsOnly, useAuth } from "./auth";
 import { t } from "./i18n";
 import { useToast } from "@/components/ui/toast";
 
@@ -90,7 +90,8 @@ export function useUnreadNotifications() {
   return useQuery({
     queryKey: notificationKeys.unread,
     queryFn: () => api.get<{ unread: number; urgent: number; latest: AppNotification | null }>("/notifications/unread"),
-    enabled: Boolean(user),
+    // A Board Viewer is never notified of anything.
+    enabled: Boolean(user) && !isReportsOnly(user),
     refetchInterval: POLL_MS,
     staleTime: 20_000,
   });

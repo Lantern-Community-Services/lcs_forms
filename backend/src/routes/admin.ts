@@ -12,6 +12,7 @@ import { ROSTER_EVENTS, deliver, generateSecret } from "../services/webhooks.js"
 import { decodeCsv, importTenants, readRows } from "../services/tenantImport.js";
 import { backupStatus, formsToSync, queueBackupJobs } from "../services/formBackup.js";
 import { replaceWithMadeUpData, type ReplaceSummary } from "../services/testData.js";
+import { addMadeUpHistory, type HistorySummary } from "../services/testDataHistory.js";
 import { testSite } from "../env.js";
 
 export const adminRouter = Router();
@@ -43,7 +44,8 @@ adminRouter.post(
     const { confirm } = z.object({ confirm: z.string() }).parse(req.body);
     if (confirm !== "REPLACE") throw badRequest("Type REPLACE to confirm.");
     if (!testSite) throw forbidden("This is the live site: its residents and entries are real, and they stay.");
-    if (replaceRun && !replaceRun.finishedAt) throw new HttpError(409, `Already replacing (started by ${replaceRun.by}).`);
+    const going = [replaceRun, historyRun].find((r) => r && !r.finishedAt);
+    if (going) throw new HttpError(409, `Already changing this site's data (started by ${going.by}).`);
     const run: ReplaceRun = { startedAt: new Date().toISOString(), by: req.user!.name };
     replaceRun = run;
     replaceWithMadeUpData(actorOf(req), req.user!.userId)
@@ -52,6 +54,40 @@ adminRouter.post(
       })
       .catch((err: unknown) => {
         console.error("[test-data] replace failed:", err);
+        run.error = err instanceof Error ? err.message : String(err);
+      })
+      .finally(() => {
+        run.finishedAt = new Date().toISOString();
+      });
+    res.status(202).json({ testSite, run });
+  })
+);
+
+/** The same way: a made-up year and a half for the Reports page (services/testDataHistory.ts). Adds; removes only what it added before. */
+type HistoryRun = { startedAt: string; by: string; finishedAt?: string; result?: HistorySummary; error?: string };
+let historyRun: HistoryRun | null = null;
+
+adminRouter.get(
+  "/test-data/history",
+  requirePermission("admins.manage"),
+  asyncHandler(async (_req, res) => res.json({ testSite, run: historyRun }))
+);
+
+adminRouter.post(
+  "/test-data/history",
+  requirePermission("admins.manage"),
+  asyncHandler(async (req, res) => {
+    if (!testSite) throw forbidden("This is the live site: nothing made up goes here.");
+    const going = [replaceRun, historyRun].find((r) => r && !r.finishedAt);
+    if (going) throw new HttpError(409, `Already changing this site's data (started by ${going.by}).`);
+    const run: HistoryRun = { startedAt: new Date().toISOString(), by: req.user!.name };
+    historyRun = run;
+    addMadeUpHistory(actorOf(req))
+      .then((result) => {
+        run.result = result;
+      })
+      .catch((err: unknown) => {
+        console.error("[test-data] history failed:", err);
         run.error = err instanceof Error ? err.message : String(err);
       })
       .finally(() => {

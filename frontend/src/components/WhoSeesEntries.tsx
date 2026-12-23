@@ -45,7 +45,7 @@ export function WhoSeesEntries({ formId, className }: { formId: string; classNam
   const { data: titles } = useJobTitles();
   const { data: people } = useUsers();
   const { data: allRoles } = useRoles();
-  const roles = (allRoles ?? []).filter((r) => r.key !== "admin").map((r) => ({ value: r.key, label: r.name }));
+  const roles = (allRoles ?? []).filter((r) => r.key !== "admin" && !r.summaryOnly).map((r) => ({ value: r.key, label: r.name }));
   const roleName = (k: string) => allRoles?.find((r) => r.key === k)?.name ?? k;
   const [draft, setDraft] = useState<EntryAccess | null>(null);
   const [busy, setBusy] = useState(false);

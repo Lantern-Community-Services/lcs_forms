@@ -177,6 +177,12 @@ export async function discard(clientId: string) {
   notify();
 }
 
+/** Kept here by someone who is now a Board Viewer, so it will never upload: how many, and taking them off the device. */
+export const leftBehind = async (userId: string) => (await all().catch(() => [] as QueuedEntry[])).filter((r) => r.userId === userId).map((r) => r.clientId);
+export async function dropLeftBehind(userId: string) {
+  for (const id of await leftBehind(userId)) await discard(id);
+}
+
 export async function retryFailed(slug: string) {
   for (const r of await all()) if (r.slug === slug && r.error) await put({ ...r, error: undefined });
   notify();

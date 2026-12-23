@@ -11,9 +11,9 @@ import { caseManagementHome } from "../services/caseManagementHome.js";
 import { audit, fromRequest } from "../services/audit.js";
 import { locate } from "../services/geoip.js";
 import { notifyQuietly } from "../services/notifications.js";
-import { ROLES, SITE_ROLE_KEYS, roleFor, roleNameFor } from "../services/permissions.js";
+import { ROLES, SITE_ROLE_KEYS, isSummaryOnly, roleFor, roleNameFor } from "../services/permissions.js";
 import { dropGraphToken, graphTokensEnabled, saveGraphToken } from "../services/graphTokens.js";
-import { noteGraphTokenArrived } from "../services/outlookSync.js";
+import { leftInOutlook, noteGraphTokenArrived } from "../services/outlookSync.js";
 import { randomAvatarColor } from "../services/avatars.js";
 
 export const authRouter = Router();
@@ -121,8 +121,8 @@ async function finishReconnect(
   graph: { refreshToken: string; scopes: string[] } | null,
   returnTo: string
 ) {
-  const user = await prisma.user.findUnique({ where: { id: forId }, select: { id: true, name: true, email: true, status: true, entraObjectId: true } });
-  if (!user || user.status !== "active") return backFromReconnect(res, returnTo, "failed");
+  const user = await prisma.user.findUnique({ where: { id: forId }, select: { id: true, name: true, email: true, status: true, roleKey: true, entraObjectId: true } });
+  if (!user || user.status !== "active" || isSummaryOnly(user.roleKey)) return backFromReconnect(res, returnTo, "failed");
   const same = user.entraObjectId ? user.entraObjectId === identity.oid : user.email.toLowerCase() === identity.email.toLowerCase();
   if (!same) {
     console.warn(`[auth] Outlook reconnect for ${user.email} came back signed in as ${identity.email}: nothing kept.`);
@@ -271,7 +271,8 @@ authRouter.get(
       await prisma.user.update({ where: { id: user.id }, data: { lastSignInAt: new Date() } });
       await noteSignIn(req, user, "Microsoft");
       // Their own Outlook, for the calendar (services/graphTokens.ts). Never holds up a sign-in.
-      if (graph) {
+      // A Board Viewer has no calendar, so theirs isn't kept, unless an earlier role's events are still to come out of it.
+      if (graph && (!isSummaryOnly(user.roleKey) || (await leftInOutlook(user.id)))) {
         await saveGraphToken(user.id, graph.refreshToken, graph.scopes)
           .then((isNew) => noteGraphTokenArrived(user!.id, isNew))
           .catch((err) => console.error(`[auth] couldn't keep the Outlook sign-in for ${user!.email}:`, err));

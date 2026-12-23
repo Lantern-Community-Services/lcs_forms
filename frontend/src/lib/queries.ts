@@ -1,6 +1,6 @@
 import { useInfiniteQuery, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { api, API_BASE, ApiError, csrfHeaders } from "./api";
-import { useAuth } from "./auth";
+import { isReportsOnly, useAuth } from "./auth";
 import { loadTenants } from "./rosterStore";
 import { rememberSites } from "./siteNames";
 import { useTourSample } from "./tour/store";
@@ -236,7 +236,10 @@ function catalogIn(catalog: FormCatalog): FormCatalog {
 /** `editing`: the admin view — hidden forms and empty categories included, always as written (it's what Admins edit). */
 export function useForms(editing = false) {
   const sample = useTourSample() && !editing;
+  const { user } = useAuth();
   return useQuery({
+    // The navigation asks for the catalog on every screen; a Board Viewer has no forms.
+    enabled: !isReportsOnly(user),
     queryKey: sample ? sampleKey("forms") : ["forms", editing ? "all" : "visible"],
     queryFn: () => (sample ? Promise.resolve(sampleCatalog()) : api.get<FormCatalog>(`/forms${editing ? "?all=1" : ""}`)),
     select: editing ? undefined : catalogIn,
