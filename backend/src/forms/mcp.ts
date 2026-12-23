@@ -25,7 +25,6 @@ import { registerCodeTools } from "../apps/mcpTools.js";
 import { registerCatalogTools } from "./catalogTools.js";
 import { registerNotificationTools } from "./notifyTools.js";
 import { registerRoutingTools } from "./routingTools.js";
-import { registerLanguageTools } from "./languageTools.js";
 import { registerTutorialTools } from "../tutorials/mcpTools.js";
 import { registerOps } from "../ops/index.js";
 import { summarize } from "../ops/forms.js";
@@ -84,8 +83,6 @@ Choices: [{ "label": "Yes", "value": "yes" }] — values unique within the field
 Name parts: ${Object.keys(NAME_PARTS).join(", ")}. Address parts: ${Object.keys(ADDRESS_PARTS).join(", ")}.
 Text validation: minLength, maxLength, pattern (regex, whole value), patternMessage.
 Number: min, max, step, prefix, suffix. Date: minDate/maxDate as YYYY-MM-DD or "today", "today+7".
-  "calendar": { "title": "Next appointment" } puts the date on the calendar of whoever files the entry: only they see it there and in their Outlook, and they're reminded the day before and that day. It moves when the entry is edited and goes when it's voided; a date already past isn't added. The title goes to Outlook and in emails, so keep residents out of it (no merge tags). It works inside a repeater too: each row's date is one of its own.
-Fill in from the resident: "fillFrom": "client.program" (or .unit, .name) on a text, select or radio field answers it when that Resident field is picked. A choice is matched by its value, or by its label (punctuation and a number in brackets at the end don't count). People can change it, and a changed answer is left alone.
 Repeater: "fields": [sub-fields] (no page/file/signature/code/resident/repeater inside), minRows, maxRows, addLabel.
 Likert: "choices" = the scale, "statements" = the rows.
 Resident: "siteField": "<id of a site field>" (else the form's site). Logs roster activity unless logActivity:false. "highAcuityOnly": true lists only residents flagged High Acuity on the roster.
@@ -93,7 +90,7 @@ Resident: "siteField": "<id of a site field>" (else the form's site). Logs roste
 Sign-off (signature, signed after filing by someone else — a supervisor, a licensed reviewer): "signOff": { "by": [people], "fields": ["license_number"], "whatToDo": "…" }.
   The question is left out when the form is filled in; once the entry is filed, the people in "by" are asked to sign it on the entry (in the app and by email), and reminded every 3 days (3 times) until they do. Whoever filed it is told when every sign-off is in.
   "by" takes a notification route's kinds of people, at the entry's site: { "kind": "role", "role": "site_manager" } (siteOnly false: everyone with the role), { "kind": "title", "title": "Program Director", "siteOnly": true }, { "kind": "group", "group": "<staff group id>" }, { "kind": "person", "email": "…" }, { "kind": "field", "field": "<a question holding an email>" }.
-  "fields": other top-level questions the signer fills in as they sign (text, number, date…: a license number, the date signed); they're left out of filling too. The question's own conditional still decides whether an entry needs it. Nobody signs off their own entry, unless "by" has { "kind": "submitter" }: then whoever filed it signs too, e.g. staff signing last with "after" their supervisor's sign-off. Admins can sign any other.
+  "fields": other top-level questions the signer fills in as they sign (text, number, date…: a license number, the date signed); they're left out of filling too. The question's own conditional still decides whether an entry needs it. Nobody signs off their own entry; Admins can sign any other.
   "after": "<id of another sign-off on the form>": signed in order (a Program Director's, then a Vice President's). It can't be signed until that one is, and its people are asked only then, not at filing; the entry shows "After <that one>" meanwhile. When the entry doesn't need that one (its conditional hides it), this one is signed at once. No circles.
   "backup": { "by": [people], "afterDays": 1–30 }: once it has waited afterDays since it could first be signed, these people are asked (once) and may sign it too; the entry and its note say it was signed by a backup. Reminders to "by" go on as before.
   Example: { "id": "vp_signature", "type": "signature", "label": "Vice President", "signOff": { "by": [{ "kind": "title", "title": "Vice President", "siteOnly": true }], "after": "pd_signature", "backup": { "by": [{ "kind": "role", "role": "admin", "siteOnly": false }], "afterDays": 3 } } }
@@ -120,16 +117,6 @@ clinical: true for a clinical record (diagnoses, medications, substance use, sui
 editLater: true when an entry is filled in over time (a plan with monthly check-ins, a case conference's later levels): anyone who can see an entry and may fill the form in can open it again (Edit on the entry) to fill in or change answers. Every change is kept in the entry's history (who, when, each answer before and after); signatures once given, the site and the resident stay as they are; a sign-off is asked for once its question's rule passes (e.g. a final review's supervisor sign-off, shown when the review date is filled in). Give later parts no defaultValue and open them with a question (a date) so an edit doesn't fill them in by itself. Not for public or link forms;
 limits: { maxEntries, perUser: { count, period: day|week|month|ever }, opensAt, closesAt (ISO), closedMessage };
 confirmation: { type: "message"|"redirect", message (HTML, merge tags), url, showSummary };
-
-## languages (top-level, beside settings)
-language: the form's own language ("en" when left out). translations: { "<code>": { title, description, submitLabel,
-confirmation, closedMessage, fields: { "<field id>": { label, description, placeholder, content, consentText, nextLabel,
-addLabel, patternMessage, suffix, choices: { "<choice value>": label }, statements: { "<row value>": label } } } }.
-A form is offered in a language once it has an entry here and the site has it on (list_languages); the fill page then
-shows a language switch and opens in the person's Profile language. Answers stay keyed by field id and choice value,
-so an entry reads the same to staff whatever language it was filled in (the entry records which). Anything left out
-shows in the form's own words; the words around the questions (Next, Submit, "This is required."…) come from the
-site's language list. Use get_form_translation / set_form_translation rather than editing this by hand.
 notifications: [{ id, name, enabled, kind: "email"|"webhook"|"notify", to, subject, url, secret, roles, siteOnly, body, link, conditional }].
   Emails are link-only: a line and a link to the entry, never the answers. The subject may use {form:title},
   {site:name}, {user:name}, {date:today}…; answer tags ({field_id}, {all_fields}) are dropped from it. No body.
@@ -495,7 +482,6 @@ function buildServer(key: ResolvedKey, principal: CurrentUser, from?: CallFrom):
   registerTutorialTools(tool, need, actor);
   registerNotificationTools(tool, need, key, actor);
   registerRoutingTools(tool, need, actor, key);
-  registerLanguageTools(tool, need, actor);
   registerOps(tool, key, from);
   return server;
 }

@@ -16,7 +16,6 @@ import { Check, ChevronDown } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { Sheet, SheetBody, SheetContent, SheetHeader } from "./sheet";
 import { later, nameOf, splitBoxClasses } from "./field-parts";
-import { useMenuTyping } from "./menu-typing";
 
 export interface SelectOption {
   value: string;
@@ -126,7 +125,6 @@ export const Select = forwardRef<HTMLSelectElement, SelectProps>(function Select
   const trigger = useRef<HTMLButtonElement>(null);
   const list = useRef<HTMLDivElement>(null);
   const listId = useId();
-  const onTyping = useMenuTyping();
   const [open, setOpen] = useState(false);
   const [sheet, setSheet] = useState(false);
   const [title, setTitle] = useState("");
@@ -294,7 +292,6 @@ export const Select = forwardRef<HTMLSelectElement, SelectProps>(function Select
             collisionPadding={8}
             loop
             onCloseAutoFocus={backToBox}
-            onKeyDownCapture={onTyping}
             className={cn(
               "z-50 min-w-[var(--radix-dropdown-menu-trigger-width)] max-w-[min(28rem,calc(100vw-1.5rem))]",
               "max-h-[min(22rem,var(--radix-dropdown-menu-content-available-height))] overflow-y-auto overscroll-contain scroll-thin",

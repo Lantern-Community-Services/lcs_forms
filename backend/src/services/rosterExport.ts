@@ -20,21 +20,21 @@ export interface ExportContext {
   status: RosterStatus;
   q: string;
   items: TenantDTO[];
-  /** Case management on: the tabs are Active and Discharged, as on the screen. */
-  caseManagement: boolean;
   generatedBy: string;
   generatedAt: Date;
 }
 
-/** What the tabs are called on the screen: "On roster" and "Removed", or "Active" and "Discharged" with case management on. */
-const statusLabel = (status: RosterStatus, caseManagement: boolean) =>
-  status === "attention" ? "Needs review" : status === "active" ? (caseManagement ? "Active" : "On roster") : caseManagement ? "Discharged" : "Removed";
+const STATUS_LABEL: Record<RosterStatus, string> = {
+  active: "On roster",
+  attention: "Needs review",
+  archived: "Removed",
+};
 
 export { scopeLabel };
 
 export function exportFilename(ctx: ExportContext, ext: string) {
   const scope = ctx.sites.length === 1 ? ctx.sites[0].code : ctx.isAll ? "all-sites" : `${ctx.sites.length}-sites`;
-  const tab = ctx.status === "active" ? "" : `-${ctx.status === "attention" ? "needs-review" : ctx.caseManagement ? "discharged" : "removed"}`;
+  const tab = ctx.status === "active" ? "" : `-${ctx.status === "attention" ? "needs-review" : "removed"}`;
   return `lantern-roster-${scope}${tab}-${ctx.generatedAt.toISOString().slice(0, 10)}.${ext}`;
 }
 
@@ -47,7 +47,10 @@ const pretty = (d: Date | string | null | undefined) =>
 const prettyDate = (d: Date | string | null | undefined) =>
   d ? new Date(d).toLocaleDateString("en-US", { timeZone: "UTC", month: "short", day: "numeric", year: "numeric" }) : "";
 
-const statusOf = (t: TenantDTO, caseManagement: boolean) => statusLabel(t.status === "archived" ? "archived" : t.needsAttention ? "attention" : "active", caseManagement);
+function statusOf(t: TenantDTO) {
+  if (t.status === "archived") return "Removed";
+  return t.needsAttention ? "Needs review" : "On roster";
+}
 
 interface Column {
   header: string;
@@ -68,7 +71,7 @@ function columns(ctx: ExportContext): Column[] {
     { header: "Goes by", value: (t) => t.preferredName ?? "", width: 14 },
     // Shelters' DHS CARES numbers, when anyone in the export has one.
     ...(ctx.items.some((t) => t.caresId) ? [{ header: "CARES #", value: (t: TenantDTO) => t.caresId ?? "", width: 12 }] : []),
-    { header: "Status", value: (t) => statusOf(t, ctx.caseManagement), width: 14 },
+    { header: "Status", value: statusOf, width: 14 },
     { header: "High Acuity", value: (t) => (t.highAcuity ? "Yes" : ""), width: 12 },
     { header: "Moved in", value: (t) => day(t.moveInDate), width: 12, date: true },
     { header: "Last on a form", value: (t) => day(t.lastActivityAt), width: 15, date: true },
@@ -76,8 +79,8 @@ function columns(ctx: ExportContext): Column[] {
     { header: "Last confirmed", value: (t) => day(t.lastKeptAt), width: 15, date: true },
     ...(archived
       ? [
-          { header: ctx.caseManagement ? "Discharged on" : "Removed on", value: (t: TenantDTO) => day(t.archivedAt), width: 12, date: true },
-          { header: ctx.caseManagement ? "Discharge reason" : "Removal reason", value: (t: TenantDTO) => t.archiveReason ?? "", width: 30 },
+          { header: "Removed on", value: (t: TenantDTO) => day(t.archivedAt), width: 12, date: true },
+          { header: "Removal reason", value: (t: TenantDTO) => t.archiveReason ?? "", width: 30 },
         ]
       : []),
     { header: "External ID", value: (t) => t.externalId ?? "", width: 14 },
@@ -114,7 +117,7 @@ export async function toXlsx(ctx: ExportContext): Promise<Buffer> {
   wb.created = ctx.generatedAt;
   const ws = wb.addWorksheet("Roster", { views: [{ state: "frozen", ySplit: 3 }] });
 
-  ws.getCell("A1").value = `Lantern Roster — ${scopeLabel(ctx)} · ${statusLabel(ctx.status, ctx.caseManagement)}`;
+  ws.getCell("A1").value = `Lantern Roster — ${scopeLabel(ctx)} · ${STATUS_LABEL[ctx.status]}`;
   ws.getCell("A1").font = { bold: true, size: 14 };
   ws.getCell("A2").value = `${ctx.items.length} ${ctx.items.length === 1 ? "person" : "people"}${ctx.q ? ` matching “${ctx.q}”` : ""} · exported ${stamp(ctx.generatedAt)} by ${ctx.generatedBy}`;
   ws.getCell("A2").font = { italic: true, color: { argb: "FF6A7189" } };
@@ -165,7 +168,7 @@ export function toPdf(ctx: ExportContext): Promise<Buffer> {
         { header: "Unit", w: 50, value: (t) => t.unit ?? "" },
         { header: "Name", w: 150, value: (t) => t.displayName },
         { header: "Legal name", w: 110, value: (t) => (t.preferredName ? `${t.firstName} ${t.lastName}` : "") },
-        { header: statusLabel("archived", ctx.caseManagement), w: 70, value: (t) => pretty(t.archivedAt) },
+        { header: "Removed", w: 70, value: (t) => pretty(t.archivedAt) },
         { header: "Reason", w: width - 380, value: (t) => t.archiveReason ?? "" },
       ]
     : [
@@ -185,7 +188,7 @@ export function toPdf(ctx: ExportContext): Promise<Buffer> {
       .font("Helvetica")
       .fontSize(9)
       .text(
-        `${statusLabel(ctx.status, ctx.caseManagement)} · ${ctx.items.length} ${ctx.items.length === 1 ? "person" : "people"}${ctx.q ? ` matching “${ctx.q}”` : ""} · printed ${stamp(ctx.generatedAt)} by ${ctx.generatedBy}${archived ? "" : " · amber dot = due for review"}`,
+        `${STATUS_LABEL[ctx.status]} · ${ctx.items.length} ${ctx.items.length === 1 ? "person" : "people"}${ctx.q ? ` matching “${ctx.q}”` : ""} · printed ${stamp(ctx.generatedAt)} by ${ctx.generatedBy}${archived ? "" : " · amber dot = due for review"}`,
         { width }
       );
     doc.moveDown(0.8);

@@ -15,16 +15,15 @@ import { isLocalFile, saveLocalFile } from "@/lib/fillQueue";
 import { isOnline } from "@/lib/offline";
 import { cn, errorMessage } from "@/lib/utils";
 import {
-  ADDRESS_PARTS, DEFAULT_ADDRESS_PARTS, DEFAULT_NAME_PARTS, NAME_PARTS, applyCalculations, fillFromResident, filerSigns, formatValue, initialValues, isInputField,
-  pagesOf, plainText, renderTemplate, resolveDate, signOffFieldIds, validateValues, visibleFieldIds,
-  type Errors, type Field, type FormDoc, type PageInfo, type Tr, type Values,
+  ADDRESS_PARTS, DEFAULT_ADDRESS_PARTS, DEFAULT_NAME_PARTS, NAME_PARTS, applyCalculations, formatValue, initialValues, isInputField,
+  pagesOf, renderTemplate, resolveDate, signOffFieldIds, validateValues, visibleFieldIds,
+  type Errors, type Field, type FormDoc, type PageInfo, type Values,
 } from "@/lib/formEngine";
-import { useFormText } from "@/lib/languages";
 
 /** A one-page form gets a list of its sections beside it once it has this many. */
 const MIN_SECTIONS = 3;
 
-const pageLabel = (p: PageInfo, i: number, t: Tr = plainText) => p.pageField?.label || (i === 0 ? t("Start") : t("Page {n}", { n: i + 1 }));
+const pageLabel = (p: PageInfo, i: number) => p.pageField?.label || (i === 0 ? "Start" : `Page ${i + 1}`);
 
 /**
  * Whether a form shows a step list beside its sheet: more than one page (unless
@@ -114,14 +113,7 @@ export function FormRenderer({
   initialSiteCode?: string | null;
 }) {
   const saveDrafts = mode === "fill" && doc.settings.saveDrafts !== false && Boolean(draftKey);
-  // The form's own words (Next, Submit, answer checks) in the language it's shown in (lib/languages.tsx).
-  const t = useFormText();
-  const fresh = () => {
-    let start: Values = { ...initialValues(doc, { user }), ...(initial ?? {}) };
-    // Opened for a resident: what's filled in from them (fillFrom) is there from the start.
-    for (const f of doc.fields) if (f.type === "resident" && start[f.id]) start = fillFromResident(doc, f.id, { ...start, [f.id]: undefined }, start);
-    return start;
-  };
+  const fresh = () => ({ ...initialValues(doc, { user }), ...(initial ?? {}) });
   // What it opens with: the draft picked, or else this device's copy. A copy of only
   // auto-filled answers (no startedAt) isn't "unfinished answers" (lib: readLocalDraft).
   const [opened] = useState<StartDraft | null>(() => {
@@ -195,7 +187,7 @@ export function FormRenderer({
   /** auto: filled in by the form itself (the only site, the site you're at, a repeater's first row), not by the person. */
   const set = (id: string, v: unknown, auto?: boolean) => {
     if (!auto) touched();
-    setValues((prev) => fillFromResident(doc, id, prev, { ...prev, [id]: v }));
+    setValues((prev) => ({ ...prev, [id]: v }));
     setErrors((prev) => {
       if (!Object.keys(prev).some((k) => k === id || k.startsWith(`${id}.`))) return prev;
       const next = { ...prev };
@@ -205,8 +197,8 @@ export function FormRenderer({
   };
 
   function check(only?: Set<string>) {
-    const errs = validateValues(doc, computed, { only, includeAdminOnly: adminView, codeErrors, tr: t });
-    if (doc.settings.requireSite && mode === "fill" && !siteCode && (!only || page === 0)) errs._site = t("Pick the site this is for.");
+    const errs = validateValues(doc, computed, { only, includeAdminOnly: adminView, codeErrors });
+    if (doc.settings.requireSite && mode === "fill" && !siteCode && (!only || page === 0)) errs._site = "Pick the site this is for.";
     setErrors(errs);
     if (Object.keys(errs).length) {
       requestAnimationFrame(() => document.querySelector("[data-field-error]")?.scrollIntoView({ block: "center", behavior: "smooth" }));
@@ -226,7 +218,7 @@ export function FormRenderer({
     if (!last) return next();
     if (!check()) {
       // Jump to the first page with an error.
-      const errs = validateValues(doc, computed, { includeAdminOnly: adminView, codeErrors, tr: t });
+      const errs = validateValues(doc, computed, { includeAdminOnly: adminView, codeErrors });
       const firstBad = pages.findIndex((p) => p.fields.some((f) => errs[f.id] || Object.keys(errs).some((k) => k.startsWith(`${f.id}.`))));
       if (firstBad >= 0 && firstBad !== page) setPage(firstBad);
       return;
@@ -289,7 +281,7 @@ export function FormRenderer({
 
       <div className={cn(sheet && "glass-form-body")} data-steps={stepList ? "" : undefined}>
       {stepList && (
-        <nav aria-label={progress ? t("Steps") : t("Sections")} className="glass-form-steps" data-tour="form-steps">
+        <nav aria-label={progress ? "Steps" : "Sections"} className="glass-form-steps" data-tour="form-steps">
           <ol>
             {progress
               ? pages.map((p, i) => {
@@ -299,8 +291,8 @@ export function FormRenderer({
                       {/* A step already done takes you back to it (as Back does); the ones ahead open with Next. */}
                       <button type="button" className="glass-step" data-state={state} disabled={i > page} aria-current={i === page ? "step" : undefined} onClick={() => { if (i < page) { setPage(i); toTop(); } }}>
                         <span className="glass-step-n" aria-hidden>{state === "done" ? <Check className="h-3.5 w-3.5" strokeWidth={3} /> : i + 1}</span>
-                        <span className="min-w-0 flex-1">{pageLabel(p, i, t)}</span>
-                        {state === "done" && <span className="sr-only">{t("(done)")}</span>}
+                        <span className="min-w-0 flex-1">{pageLabel(p, i)}</span>
+                        {state === "done" && <span className="sr-only">(done)</span>}
                       </button>
                     </li>
                   );
@@ -320,18 +312,18 @@ export function FormRenderer({
 
       {restored && saveDrafts && (
         <div className="mb-4 flex flex-wrap items-center justify-between gap-2 rounded-input border border-hairline bg-subtle px-3 py-2 text-label text-ink">
-          <span>{t("We kept your unfinished answers from last time.")}</span>
-          <button type="button" onClick={startOver} className="font-semibold text-accent underline-offset-2 hover:underline">{t("Start over")}</button>
+          <span>We kept your unfinished answers from last time.</span>
+          <button type="button" onClick={startOver} className="font-semibold text-accent underline-offset-2 hover:underline">Start over</button>
         </div>
       )}
 
       {progress && (
         <div className="glass-form-progress mb-5" data-tour="form-progress">
           <div className="mb-1.5 flex justify-between gap-3 text-caption font-semibold text-muted">
-            <span className="min-w-0 truncate text-ink">{pageLabel(current, page, t)}</span>
-            <span className="shrink-0 tabular">{t("Step {n} of {total}", { n: page + 1, total: pages.length })}</span>
+            <span className="min-w-0 truncate text-ink">{pageLabel(current, page)}</span>
+            <span className="shrink-0 tabular">Step {page + 1} of {pages.length}</span>
           </div>
-          <div className="h-1.5 overflow-hidden rounded-pill bg-ink/10" role="progressbar" aria-valuemin={1} aria-valuemax={pages.length} aria-valuenow={page + 1} aria-label={t("Progress through this form")}>
+          <div className="h-1.5 overflow-hidden rounded-pill bg-ink/10" role="progressbar" aria-valuemin={1} aria-valuemax={pages.length} aria-valuenow={page + 1} aria-label="Progress through this form">
             <div className="h-full rounded-pill bg-teal transition-all motion-reduce:transition-none" style={{ width: `${((page + 1) / pages.length) * 100}%` }} />
           </div>
         </div>
@@ -366,7 +358,7 @@ export function FormRenderer({
             </div>
           ) : f.signOff && signedLater?.has(f.id) ? (
             <div key={f.id} className={cn(widthClass(f), paired(f) && "md:row-span-2", f.cssClass)} data-field={f.id}>
-              <SignOffSlot field={f} doc={doc} needed={signedLater} value={computed[f.id]} editing={mode === "edit"} />
+              <SignOffSlot field={f} doc={doc} value={computed[f.id]} editing={mode === "edit"} />
             </div>
           ) : null
         )}
@@ -384,21 +376,21 @@ export function FormRenderer({
       <div className={cn("flex flex-wrap items-center gap-2", sheet ? "glass-form-foot" : "mt-7 border-t border-hairline pt-5")}>
         {page > 0 && (
           <Button type="button" variant="secondary" size="lg" data-tour="form-back" onClick={() => { setPage((p) => p - 1); topRef.current?.scrollIntoView({ behavior: "smooth" }); }}>
-            <ChevronLeft className="h-4 w-4 rtl:rotate-180" /> {t("Back")}
+            <ChevronLeft className="h-4 w-4" /> Back
           </Button>
         )}
         <div className="flex-1" />
-        {Object.keys(errors).length > 0 && <p className="text-label font-semibold text-status-redText">{t("Some answers need a look.")}</p>}
+        {Object.keys(errors).length > 0 && <p className="text-label font-semibold text-status-redText">Some answers need a look.</p>}
         {/* Keyed apart: as one element, React turned the Next button into the Submit button in
             the middle of its own click, and the browser then submitted the form from page 1. */}
         {!last ? (
           <Button key="next" type="button" size="lg" data-tour="form-next" onClick={next}>
-            {pages[page + 1]?.pageField?.nextLabel || current.pageField?.nextLabel || t("Next")} <ChevronRight className="h-4 w-4 rtl:rotate-180" />
+            {pages[page + 1]?.pageField?.nextLabel || current.pageField?.nextLabel || "Next"} <ChevronRight className="h-4 w-4" />
           </Button>
         ) : (
           <Button key="submit" type="submit" size="lg" data-tour="form-submit" disabled={disabled || submitting || (mode === "preview" && !onSubmit)}>
             {submitting && <Loader2 className="h-4 w-4 animate-spin" />}
-            {submitLabel ?? doc.settings.submitLabel ?? t("Submit")}
+            {submitLabel ?? doc.settings.submitLabel ?? "Submit"}
           </Button>
         )}
       </div>
@@ -406,7 +398,7 @@ export function FormRenderer({
       {draftStatus && (
         <p className={cn("flex flex-wrap items-center gap-x-3 gap-y-1 text-micro text-muted", sheet ? "glass-form-note" : "mt-3")} data-tour="form-draft-status">
           <span>{draftStatus}</span>
-          <button type="button" onClick={startOver} className="font-semibold text-accent underline-offset-2 hover:underline">{t("Discard draft")}</button>
+          <button type="button" onClick={startOver} className="font-semibold text-accent underline-offset-2 hover:underline">Discard draft</button>
         </p>
       )}
     </form>
@@ -438,10 +430,9 @@ const PAIRED = "md:row-span-2 md:grid md:grid-rows-subgrid md:gap-y-0";
 
 function SitePickerRow({ value, onChange, error, slug }: { value: string | null; onChange: (v: string | null, auto?: boolean) => void; error?: string; slug?: string }) {
   const { data: sites } = useSites(false, true, slug);
-  const t = useFormText();
   return (
     <div className="mb-5" data-tour="form-site" data-field-error={error ? true : undefined}>
-      <FieldLabel label={t("Site")} required />
+      <FieldLabel label="Site" required />
       <LocatedSiteSelect sites={sites} value={value ?? ""} onChange={(v, auto) => onChange(v || null, auto)} />
       {error && <FieldError message={error} />}
     </div>
@@ -453,7 +444,7 @@ function FieldLabel({ label, required, htmlFor }: { label: string; required?: bo
   return (
     <label htmlFor={htmlFor} className="mb-1.5 block text-body font-semibold text-ink">
       {label}
-      {required && <span className="ms-0.5 text-status-redText" aria-hidden>*</span>}
+      {required && <span className="ml-0.5 text-status-redText" aria-hidden>*</span>}
     </label>
   );
 }
@@ -523,7 +514,6 @@ export function FieldView(props: FieldProps & { paired?: boolean }) {
 
 function FieldControl(props: FieldProps & { inputId: string }) {
   const { field: f, value, onChange, disabled, inputId } = props;
-  const t = useFormText();
   const text = typeof value === "string" || typeof value === "number" ? String(value) : "";
   const invalid = props.error ? "border-status-redDot" : "";
   // Offers every job title in the system as they type; a new one can still be typed.
@@ -598,7 +588,7 @@ function FieldControl(props: FieldProps & { inputId: string }) {
     case "time":
       return <Input id={inputId} type="time" value={text} onChange={(e) => onChange(e.target.value)} disabled={disabled} className={cn("min-h-[44px] md:min-h-9", !paired(f) && "max-w-[180px]", invalid)} />;
     case "select":
-      return <Select id={inputId} value={text} onChange={(e) => onChange(e.target.value)} disabled={disabled} placeholder={f.placeholder ?? t("Choose…")} options={(f.choices ?? []).map((c) => ({ value: c.value, label: c.label }))} className={cn("min-h-[44px] md:min-h-9", invalid)} />;
+      return <Select id={inputId} value={text} onChange={(e) => onChange(e.target.value)} disabled={disabled} placeholder={f.placeholder ?? "Choose…"} options={(f.choices ?? []).map((c) => ({ value: c.value, label: c.label }))} className={cn("min-h-[44px] md:min-h-9", invalid)} />;
     case "multiselect":
       return <MultiSelect field={f} value={Array.isArray(value) ? (value as string[]) : []} onChange={onChange} disabled={disabled} />;
     case "radio":
@@ -618,7 +608,7 @@ function FieldControl(props: FieldProps & { inputId: string }) {
     case "name":
     case "address": {
       const parts = (f.type === "name" ? f.nameParts ?? DEFAULT_NAME_PARTS : f.addressParts ?? DEFAULT_ADDRESS_PARTS) as string[];
-      const labels: Record<string, string> = Object.fromEntries(Object.entries(f.type === "name" ? NAME_PARTS : ADDRESS_PARTS).map(([k, v]) => [k, t(v)]));
+      const labels = (f.type === "name" ? NAME_PARTS : ADDRESS_PARTS) as Record<string, string>;
       const o = (value && typeof value === "object" ? value : {}) as Record<string, string>;
       // First and last on their own share the row, so the pair ends where the fields under it do.
       const pair = f.type === "name" && parts.length <= 2 && parts.every((p) => p !== "prefix" && p !== "suffix");
@@ -682,7 +672,7 @@ function FieldControl(props: FieldProps & { inputId: string }) {
       return <SiteSelect inputId={inputId} value={text} onChange={onChange} disabled={disabled} slug={props.slug} />;
     case "resident": {
       const siteCode = (f.siteField ? String(props.values[f.siteField] ?? "") : props.formSite) || null;
-      return <ResidentPicker siteCode={siteCode} highAcuityOnly={f.highAcuityOnly === true} value={value as ResidentValue | undefined} onChange={onChange} disabled={disabled} needsSite={f.siteField ? t("Pick a site above first.") : t("Pick the site this is for.")} />;
+      return <ResidentPicker siteCode={siteCode} highAcuityOnly={f.highAcuityOnly === true} value={value as ResidentValue | undefined} onChange={onChange} disabled={disabled} needsSite={f.siteField ? "Pick a site above first." : "Pick the site first."} />;
     }
     case "code":
       return f.code ? (
@@ -699,7 +689,6 @@ const AUTOCOMPLETE: Record<string, string> = {
 };
 
 function ChoiceList({ field: f, value, onChange, disabled }: { field: Field; value: unknown; onChange: (v: unknown) => void; disabled?: boolean }) {
-  const t = useFormText();
   const multi = f.type === "checkbox";
   const picked: string[] = multi ? (Array.isArray(value) ? (value as string[]) : []) : typeof value === "string" && value ? [value] : [];
   const known = new Set((f.choices ?? []).map((c) => c.value));
@@ -746,18 +735,17 @@ function ChoiceList({ field: f, value, onChange, disabled }: { field: Field; val
               }}
               className="h-[18px] w-[18px] accent-[rgb(var(--c-brand))]"
             />
-            {t("Other")}
+            Other
           </label>
-          {otherOn && <Input autoFocus value={other ?? ""} onChange={(e) => setOther(e.target.value)} disabled={disabled} placeholder={t("Please say…")} className="mt-2" />}
+          {otherOn && <Input autoFocus value={other ?? ""} onChange={(e) => setOther(e.target.value)} disabled={disabled} placeholder="Please say…" className="mt-2" />}
         </div>
       )}
-      {multi && f.maxSelections && <p className="text-micro text-muted">{t("Pick up to {n}.", { n: f.maxSelections })}</p>}
+      {multi && f.maxSelections && <p className="text-micro text-muted">Pick up to {f.maxSelections}.</p>}
     </div>
   );
 }
 
 function MultiSelect({ field: f, value, onChange, disabled }: { field: Field; value: string[]; onChange: (v: unknown) => void; disabled?: boolean }) {
-  const t = useFormText();
   const [q, setQ] = useState("");
   const choices = f.choices ?? [];
   const shown = choices.filter((c) => c.label.toLowerCase().includes(q.toLowerCase()));
@@ -770,7 +758,7 @@ function MultiSelect({ field: f, value, onChange, disabled }: { field: Field; va
             <span key={v} className="inline-flex items-center gap-1 rounded-pill bg-navsel px-2.5 py-1 text-label font-semibold text-ink">
               {label(v)}
               {!disabled && (
-                <button type="button" aria-label={t("Remove {name}", { name: label(v) })} onClick={() => onChange(value.filter((x) => x !== v))} className="-my-1 -mr-1.5 grid h-7 w-7 place-items-center rounded-input text-muted hover:bg-rowhover hover:text-ink touch:-my-2 touch:h-9 touch:w-9">
+                <button type="button" aria-label={`Remove ${label(v)}`} onClick={() => onChange(value.filter((x) => x !== v))} className="-my-1 -mr-1.5 grid h-7 w-7 place-items-center rounded-input text-muted hover:bg-rowhover hover:text-ink touch:-my-2 touch:h-9 touch:w-9">
                   <X className="h-3.5 w-3.5" />
                 </button>
               )}
@@ -781,7 +769,7 @@ function MultiSelect({ field: f, value, onChange, disabled }: { field: Field; va
       {choices.length > 8 && (
         <div className="relative border-b border-hairline">
           <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted" />
-          <input value={q} onChange={(e) => setQ(e.target.value)} placeholder={t("Search…")} aria-label={t("Search the choices")} className="min-h-10 w-full bg-transparent py-2 pl-9 pr-3 text-body text-ink outline-none touch:min-h-11" />
+          <input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Search…" aria-label="Search the choices" className="min-h-10 w-full bg-transparent py-2 pl-9 pr-3 text-body text-ink outline-none touch:min-h-11" />
         </div>
       )}
       {/* Finger-sized rows on a phone or iPad; the box ends part-way through a row, which is what says it scrolls. */}
@@ -805,7 +793,6 @@ function MultiSelect({ field: f, value, onChange, disabled }: { field: Field; va
 }
 
 function Likert({ field: f, value, onChange, disabled }: { field: Field; value: Record<string, string>; onChange: (v: unknown) => void; disabled?: boolean }) {
-  const t = useFormText();
   const cols = f.choices ?? [];
   const set = (row: string, col: string) => onChange({ ...value, [row]: col });
   return (
@@ -836,7 +823,7 @@ function Likert({ field: f, value, onChange, disabled }: { field: Field; value: 
         {(f.statements ?? []).map((r) => (
           <div key={r.value}>
             <p className="mb-1.5 text-body font-semibold text-ink">{r.label}</p>
-            <Select value={value[r.value] ?? ""} onChange={(e) => set(r.value, e.target.value)} disabled={disabled} placeholder={t("Choose…")} options={cols.map((c) => ({ value: c.value, label: c.label }))} className="min-h-[44px]" />
+            <Select value={value[r.value] ?? ""} onChange={(e) => set(r.value, e.target.value)} disabled={disabled} placeholder="Choose…" options={cols.map((c) => ({ value: c.value, label: c.label }))} className="min-h-[44px]" />
           </div>
         ))}
       </div>
@@ -845,7 +832,6 @@ function Likert({ field: f, value, onChange, disabled }: { field: Field; value: 
 }
 
 function Repeater(props: FieldProps) {
-  const t = useFormText();
   const { field: f, value, onChange, disabled, errors } = props;
   const rows = Array.isArray(value) ? (value as Values[]) : [];
   const subs = f.fields ?? [];
@@ -864,7 +850,7 @@ function Repeater(props: FieldProps) {
             {(rows.length > 1 || (!disabled && rows.length > min)) && <div className="-mt-1 mb-2 flex min-h-9 items-center justify-between touch:min-h-11">
               <span className="text-caption font-semibold text-muted">{rows.length > 1 ? `${i + 1} of ${rows.length}` : ""}</span>
               {!disabled && rows.length > min && (
-                <button type="button" onClick={() => onChange(rows.filter((_, j) => j !== i))} className="-mr-1.5 grid h-9 w-9 place-items-center rounded-input text-muted hover:bg-rowhover hover:text-status-redText touch:h-11 touch:w-11" aria-label={`${t("Remove this row")} (${i + 1})`} title={t("Remove this row")}>
+                <button type="button" onClick={() => onChange(rows.filter((_, j) => j !== i))} className="-mr-1.5 grid h-9 w-9 place-items-center rounded-input text-muted hover:bg-rowhover hover:text-status-redText touch:h-11 touch:w-11" aria-label={`Remove row ${i + 1}`} title="Remove">
                   <Trash2 className="h-4 w-4" />
                 </button>
               )}
@@ -883,7 +869,7 @@ function Repeater(props: FieldProps) {
       })}
       {!disabled && (!f.maxRows || rows.length < f.maxRows) && (
         <Button type="button" variant="secondary" onClick={() => onChange([...rows, {}])}>
-          <Plus className="h-4 w-4" /> {f.addLabel || t("Add row")}
+          <Plus className="h-4 w-4" /> {f.addLabel || "Add row"}
         </Button>
       )}
     </div>
@@ -898,7 +884,6 @@ interface UploadedFile {
 }
 
 function FileInput({ field: f, value, onChange, disabled, slug, keepOffline }: { field: Field; value: UploadedFile[]; onChange: (v: unknown) => void; disabled?: boolean; slug?: string; keepOffline?: boolean }) {
-  const t = useFormText();
   const [busy, setBusy] = useState(0);
   const [err, setErr] = useState<string | null>(null);
   // Filling in through someone's share link: uploads go with it.
@@ -911,7 +896,7 @@ function FileInput({ field: f, value, onChange, disabled, slug, keepOffline }: {
     setErr(null);
     const room = max - latest.current.length;
     const list = Array.from(files).slice(0, room);
-    if (files.length > room) setErr(max === 1 ? t("You can add 1 file at most.") : t("You can add {n} files at most.", { n: max }));
+    if (files.length > room) setErr(`You can add ${max} file${max === 1 ? "" : "s"} at most.`);
     for (const picked of list) {
       setBusy((n) => n + 1);
       try {
@@ -958,7 +943,7 @@ function FileInput({ field: f, value, onChange, disabled, slug, keepOffline }: {
       {!disabled && value.length < max && (
         <label className="flex min-h-[56px] cursor-pointer items-center justify-center gap-2 rounded-input border border-dashed border-strongline bg-subtle/40 px-3 text-body font-semibold text-accent hover:bg-subtle">
           {busy > 0 ? <Loader2 className="h-4 w-4 animate-spin" /> : <Paperclip className="h-4 w-4" />}
-          {busy > 0 ? t("Uploading…") : max > 1 ? t("Add files") : t("Add a file")}
+          {busy > 0 ? "Uploading…" : max > 1 ? "Add files" : "Add a file"}
           <input type="file" className="sr-only" accept={f.accept} multiple={max > 1} onChange={(e) => { void add(e.target.files); e.target.value = ""; }} />
         </label>
       )}
@@ -988,14 +973,13 @@ async function uploadOrKeep(slug: string, fieldId: string, file: File, share?: s
 const formatBytes = (n: number) => (n < 1024 * 1024 ? `${Math.max(1, Math.round(n / 1024))} KB` : `${(n / 1024 / 1024).toFixed(1)} MB`);
 
 function SignatureInput({ value, onChange, disabled }: { value: string; onChange: (v: unknown) => void; disabled?: boolean }) {
-  const t = useFormText();
   const pad = useRef<SignaturePadHandle>(null);
   const [redo, setRedo] = useState(!value);
   if (value && !redo) {
     return (
       <div>
         <img src={value} alt="Signature" className="h-40 w-full rounded-card border border-hairline bg-white object-contain" />
-        {!disabled && <button type="button" onClick={() => { onChange(""); setRedo(true); }} className="mt-1.5 text-label font-semibold text-accent">{t("Sign again")}</button>}
+        {!disabled && <button type="button" onClick={() => { onChange(""); setRedo(true); }} className="mt-1.5 text-label font-semibold text-accent">Sign again</button>}
       </div>
     );
   }
@@ -1003,8 +987,8 @@ function SignatureInput({ value, onChange, disabled }: { value: string; onChange
     <div onPointerUp={() => setTimeout(() => onChange(pad.current?.toDataURL() ?? ""), 0)}>
       <SignaturePad ref={pad} className={cn("h-40 w-full !border-fieldline", disabled && "pointer-events-none opacity-60")} />
       <div className="mt-1 flex items-center justify-between gap-3 text-caption text-muted">
-        <span>{t("Sign with your finger, a pen or the mouse.")}</span>
-        <button type="button" onClick={() => { pad.current?.clear(); onChange(""); }} className="-mr-2 inline-flex min-h-[32px] items-center rounded-input px-2 font-semibold text-accent hover:bg-subtle2 dark:text-white touch:min-h-11">{t("Clear")}</button>
+        <span>Sign with your finger, a pen or the mouse.</span>
+        <button type="button" onClick={() => { pad.current?.clear(); onChange(""); }} className="-mr-2 inline-flex min-h-[32px] items-center rounded-input px-2 font-semibold text-accent hover:bg-subtle2 dark:text-white touch:min-h-11">Clear</button>
       </div>
     </div>
   );
@@ -1021,7 +1005,6 @@ function signersInWords(by: { kind: string; [key: string]: unknown }[]): string 
       case "person": return String(r.name || r.email);
       case "group": return "a staff group";
       case "field": return "the person the form names";
-      case "submitter": return "whoever filed it";
       default: return "";
     }
   });
@@ -1033,19 +1016,9 @@ function signersInWords(by: { kind: string; [key: string]: unknown }[]): string 
  * whoever fills the form in sees it's coming and who signs it. Its signer's own questions (the
  * date signed) go with it. Reopening an entry, it shows the signature once signed.
  */
-function SignOffSlot({ field: f, doc, needed, value, editing }: { field: Field; doc: FormDoc; needed: Set<string>; value: unknown; editing: boolean }) {
+function SignOffSlot({ field: f, doc, value, editing }: { field: Field; doc: FormDoc; value: unknown; editing: boolean }) {
   const who = signersInWords(f.signOff?.by ?? []);
-  // Staff signing their own once the others have: "You sign it", not "someone is asked to".
-  const own = filerSigns(f) && f.signOff!.by.length === 1;
-  // The one it waits for: the nearest up its chain that these answers call for (services/signOff.ts waitsFor).
-  const seen = new Set([f.id]);
-  let first = doc.fields.find((x) => x.id === f.signOff?.after);
-  while (first && !needed.has(first.id) && !seen.has(first.id)) {
-    seen.add(first.id);
-    first = doc.fields.find((x) => x.id === first!.signOff?.after);
-  }
-  const before = first && needed.has(first.id) ? first.label || first.id : null;
-  const also = (f.signOff?.fields ?? []).filter((id) => needed.has(id)).map((id) => doc.fields.find((x) => x.id === id)?.label || id);
+  const also = (f.signOff?.fields ?? []).map((id) => doc.fields.find((x) => x.id === id)?.label || id);
   const signed = typeof value === "string" && value !== "";
   return (
     <div>
@@ -1057,8 +1030,8 @@ function SignOffSlot({ field: f, doc, needed, value, editing }: { field: Field; 
           <PenLine className="mt-0.5 h-4 w-4 shrink-0" aria-hidden />
           <span>
             {editing ? "Not signed yet. " : "Signed after this is filed. "}
-            {own ? `${editing ? "Whoever filed it signs" : "You sign"} it on the entry${before ? `, once “${before}” is signed` : ""}` : who ? `${who.charAt(0).toUpperCase()}${who.slice(1)} ${editing ? "signs it on the entry" : "is asked to sign it on the entry"}` : "It's signed on the entry"}
-            {also.length ? `, and ${own && !editing ? "fill" : "fills"} in ${also.join(" and ")}` : ""}.
+            {who ? `${who.charAt(0).toUpperCase()}${who.slice(1)} ${editing ? "signs it on the entry" : "is asked to sign it on the entry"}` : "It's signed on the entry"}
+            {also.length ? `, and fills in ${also.join(" and ")}` : ""}.
           </span>
         </p>
       )}
@@ -1080,7 +1053,6 @@ interface ResidentValue {
 }
 
 function ResidentPicker({ siteCode, highAcuityOnly, value, onChange, disabled, needsSite }: { siteCode: string | null; highAcuityOnly?: boolean; value?: ResidentValue; onChange: (v: unknown) => void; disabled?: boolean; needsSite: string }) {
-  const t = useFormText();
   const [q, setQ] = useState("");
   const [open, setOpen] = useState(!value);
   // The list drops down only while the search box is in use; it closes on a pick, Escape or a tap outside.
@@ -1115,7 +1087,7 @@ function ResidentPicker({ siteCode, highAcuityOnly, value, onChange, disabled, n
           onFocus={() => setShowList(true)}
           onClick={() => setShowList(true)}
           onKeyDown={(e) => { if (e.key === "Escape") setShowList(false); }}
-          placeholder={t("Search name or room…")}
+          placeholder="Search name or room…"
           disabled={disabled}
           autoFocus={showList}
           role="combobox"
@@ -1126,7 +1098,7 @@ function ResidentPicker({ siteCode, highAcuityOnly, value, onChange, disabled, n
       </div>
       {showList && (
       <ul role="listbox" className="absolute left-0 right-0 top-full z-30 mt-1 max-h-60 overflow-y-auto rounded-input border border-hairline bg-surface p-1 shadow-lg">
-        {isLoading && <li className="px-2 py-2 text-label text-muted">{t("Loading the roster…")}</li>}
+        {isLoading && <li className="px-2 py-2 text-label text-muted">Loading the roster…</li>}
         {people.slice(0, 200).map((t) => (
           <li key={t.id}>
             <button type="button" role="option" aria-selected={false} onClick={() => { onChange({ id: t.id, name: t.displayName, unit: t.unit ?? undefined, ...(t.program ? { program: t.program } : {}) }); setOpen(false); setShowList(false); setQ(""); }} className="flex min-h-[40px] w-full items-center gap-2 rounded px-2 text-left text-body text-ink hover:bg-rowhover">
@@ -1135,7 +1107,7 @@ function ResidentPicker({ siteCode, highAcuityOnly, value, onChange, disabled, n
             </button>
           </li>
         ))}
-        {!isLoading && !people.length && <li className="px-2 py-2 text-label text-muted">{t("Nobody matches.")}</li>}
+        {!isLoading && !people.length && <li className="px-2 py-2 text-label text-muted">Nobody matches.</li>}
       </ul>
       )}
     </div>

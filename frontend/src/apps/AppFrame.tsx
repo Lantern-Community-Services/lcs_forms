@@ -37,7 +37,7 @@ import { attachFrame, frameLoaded, fromFrame, startTutorialFromFrame, tourActive
 
 /** What a page opened through a share link may ask for. Everything else is refused. */
 const GUEST_CALLS = new Set([
-  "app.navigate", "app.setParams", "app.toast", "app.focus", "app.setLanguage", "roster.sites", "entries.create", "files.upload", "files.read", "files.preview", "device.takePhoto", "device.scanBarcode", "device.location",
+  "app.navigate", "app.setParams", "app.toast", "app.focus", "roster.sites", "entries.create", "files.upload", "files.read", "files.preview", "device.takePhoto", "device.scanBarcode", "device.location",
   "local.get", "local.set", "local.remove", "actions.call", "queue.status", "tutorial.active",
 ]);
 
@@ -143,14 +143,6 @@ function srcDoc(runtime: AppRuntime, key: string, base: { js: string; css: strin
 </head><body><div id="root"></div><script>${code}</script></body></html>`;
 }
 
-/** The page's languages for its context: the one it's shown in (one it offers), the others it offers, and that one's words. */
-function frameLanguage(runtime: AppRuntime, lang: string | undefined) {
-  const languages = (runtime.languages ?? []).map(({ code, name, native, dir }) => ({ code, name, native, dir }));
-  const own = languages[0]?.code ?? "en";
-  const shown = lang && languages.some((l) => l.code === lang) ? lang : own;
-  return { lang: shown, languages, strings: shown === own ? {} : runtime.strings?.[shown] ?? {} };
-}
-
 export function AppFrame({
   runtime,
   slug,
@@ -164,8 +156,6 @@ export function AppFrame({
   className,
   shareToken,
   column,
-  lang,
-  onLanguage,
 }: {
   runtime: AppRuntime;
   slug: string;
@@ -182,10 +172,6 @@ export function AppFrame({
   shareToken?: string;
   /** Draw the page in a centred column this wide inside a wider frame (a code form's sheet on a computer). */
   column?: PageWidth;
-  /** The language the page is shown in (lib/languages.tsx useFormLanguage); left out: the form's own. */
-  lang?: string;
-  /** The page switched language itself (useLanguage().setLanguage in @lcs/sdk). */
-  onLanguage?: (code: string) => void;
 }) {
   const ref = useRef<HTMLIFrameElement>(null);
   const toast = useToast();
@@ -225,8 +211,8 @@ export function AppFrame({
   const key = codeKey(runtime, page, device.kind);
   // The document only changes with the code; size and orientation are sent live.
   const doc = useMemo(() => (base ? srcDoc(runtime, key, base, device, column) : ""), [runtime.hash, key, base, column]); // eslint-disable-line react-hooks/exhaustive-deps
-  const latest = useRef({ runtime, params, page, onNavigate, onSetParams, onFocus, onConsole, device, lang, onLanguage });
-  latest.current = { runtime, params, page, onNavigate, onSetParams, onFocus, onConsole, device, lang, onLanguage };
+  const latest = useRef({ runtime, params, page, onNavigate, onSetParams, onFocus, onConsole, device });
+  latest.current = { runtime, params, page, onNavigate, onSetParams, onFocus, onConsole, device };
 
   const send = (msg: Record<string, unknown>) => ref.current?.contentWindow?.postMessage({ __lcsHost: 1, ...msg }, "*");
 
@@ -249,13 +235,11 @@ export function AppFrame({
       ai: { receipts: Boolean(l.runtime.ai?.receipts) && !shareToken },
       // Barcode lookups (products.lookup): signed-in people only, like the readings.
       products: Boolean(l.runtime.products) && !shareToken,
-      // useLanguage(): the language it's shown in, the ones it offers, and that language's words (lang/<code>.json).
-      ...frameLanguage(l.runtime, l.lang),
     };
   };
 
   // Keep the page's idea of the URL, the connection and the theme current.
-  useEffect(() => send({ t: "context", context: context() }), [params, page, device, lang]); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => send({ t: "context", context: context() }), [params, page, device]); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => {
     const push = () => send({ t: "context", context: context() });
     // The app's own reading of the connection (lib/offline.ts): site Wi-Fi with no internet still says navigator.onLine.
@@ -326,7 +310,6 @@ export function AppFrame({
       "app.navigate": async (p: string, prm: Record<string, string>) => latest.current.onNavigate(p, prm ?? {}),
       "app.setParams": async (prm: Record<string, string>) => latest.current.onSetParams(prm ?? {}),
       "app.focus": async (on: boolean) => latest.current.onFocus?.(Boolean(on)),
-      "app.setLanguage": async (code: string) => latest.current.onLanguage?.(String(code)),
       "app.toast": async (message: string, tone: "success" | "error") => toast(String(message).slice(0, 300), tone === "error" ? "error" : "success"),
       "app.openApp": async (path: string) => {
         if (typeof path === "string" && path.startsWith("/") && !path.startsWith("//")) navigate(path);
@@ -406,7 +389,7 @@ export function AppFrame({
       "entries.create": async (entry: Record<string, unknown>, opts: { offline?: boolean; offlineOverride?: string }) => {
         const clientId = (entry.clientId as string) || crypto.randomUUID();
         // The device is the host's to say (forms/fillMeta.ts on the server); the frame sends fillSeconds.
-        const body = { ...entry, clientId, deviceKind: entryDeviceKind(), language: frameLanguage(latest.current.runtime, latest.current.lang).lang };
+        const body = { ...entry, clientId, deviceKind: entryDeviceKind() };
         if (opts?.offline) {
           await enqueue({ clientId, slug, title: latest.current.runtime.form.title, draft, userId: latest.current.runtime.user.id, entry: body, offlineOverride: opts.offlineOverride });
           return { status: "queued", clientId };
@@ -597,7 +580,7 @@ export function AppFrame({
           "entries.create": async (entry: Record<string, unknown>) => {
             if (!isOnline()) throw new Error("You're offline. Filing through a shared link needs a connection; your answers stay on this device until you're back.");
             const clientId = (entry.clientId as string) || crypto.randomUUID();
-            return shareApi.submit(shareToken, { ...entry, tenantId: undefined, clientId, deviceKind: entryDeviceKind(), language: frameLanguage(latest.current.runtime, latest.current.lang).lang });
+            return shareApi.submit(shareToken, { ...entry, tenantId: undefined, clientId, deviceKind: entryDeviceKind() });
           },
           "actions.call": async (name: string, args: unknown) => (await shareApi.action(shareToken, name, args)).value,
           "queue.status": async () => ({ pending: 0, failed: [], online: isOnline(), syncing: false }),

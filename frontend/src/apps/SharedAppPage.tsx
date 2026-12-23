@@ -6,8 +6,6 @@ import { LoadingState } from "@/components/ui/misc";
 import { ThemedLogo } from "@/components/shell/ThemedLogo";
 import { errorMessage } from "@/lib/utils";
 import { AppFrame } from "./AppFrame";
-import { useFormLanguage } from "@/lib/languages";
-import { LanguageMenu } from "@/components/formkit/LanguageSwitch";
 import { shareApi } from "./api";
 
 /**
@@ -26,8 +24,6 @@ export function SharedAppPage({ token }: { token: string }) {
     staleTime: Infinity,
   });
   const [params, setParams] = useState<Record<string, string>>({});
-  // Not signed in: the browser's language, when the form has it (lib/languages.tsx).
-  const language = useFormLanguage(`share:${token}`, runtime?.languages, { url: new URLSearchParams(window.location.search).get("lang"), signedIn: false });
 
   if (isLoading) return <Shell><LoadingState /></Shell>;
   const page = runtime?.pages[0];
@@ -44,7 +40,7 @@ export function SharedAppPage({ token }: { token: string }) {
     );
   }
   return (
-    <Shell title={runtime.form.title} sharedBy={runtime.share?.sharedBy} switcher={language.multiple ? <LanguageMenu languages={language.languages} lang={language.lang} onChange={language.setLang} t={language.tr} /> : null}>
+    <Shell title={runtime.form.title} sharedBy={runtime.share?.sharedBy}>
       <AppFrame
         runtime={runtime}
         slug={runtime.form.slug}
@@ -54,19 +50,16 @@ export function SharedAppPage({ token }: { token: string }) {
         shareToken={token}
         onNavigate={(_p, prm) => setParams(prm)}
         onSetParams={setParams}
-        lang={language.lang}
-        onLanguage={language.setLang}
       />
     </Shell>
   );
 }
 
-function Shell({ title, sharedBy, switcher, children }: { title?: string; sharedBy?: string; switcher?: React.ReactNode; children: React.ReactNode }) {
+function Shell({ title, sharedBy, children }: { title?: string; sharedBy?: string; children: React.ReactNode }) {
   return (
     <div className="app-height flex flex-col bg-surface">
       <header className="flex flex-none items-center gap-3 border-b border-hairline px-4 pb-2.5 pt-[max(10px,env(safe-area-inset-top))] md:px-7">
         <div className="flex h-8 shrink-0 [&_svg]:h-8 [&_svg]:w-auto"><ThemedLogo /></div>
-        {switcher}
         {title && (
           <div className="min-w-0 flex-1 text-right">
             <p className="truncate font-heading text-body-lg font-extrabold text-ink md:text-lead">{title}</p>

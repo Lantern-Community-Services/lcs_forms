@@ -18,7 +18,6 @@ import { blobConfigured, deleteBlobs, fileBytes, putBlob } from "./fileStore.js"
 
 export const DOCUMENT_KINDS = [
   { key: "id", label: "ID" },
-  { key: "intake", label: "Intake packet" },
   { key: "lease", label: "Lease" },
   { key: "consent", label: "Consent / release" },
   { key: "benefits", label: "Benefits" },

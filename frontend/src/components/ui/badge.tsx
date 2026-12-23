@@ -1,4 +1,3 @@
-import { useCaseManagement } from "@/lib/auth";
 import { cn } from "@/lib/utils";
 
 export function Badge({ className, children, style }: { className?: string; children: React.ReactNode; style?: React.CSSProperties }) {
@@ -37,15 +36,11 @@ export function ToneBadge({ tone, children, dot = true, className }: { tone: Ton
   );
 }
 
-/** What being on the roster and having left it are called: with case management on (Dec 2026), Active and Discharged. */
-export const rosterWords = (caseManagement: boolean) => (caseManagement ? { on: "Active", off: "Discharged" } : { on: "On roster", off: "Removed" });
-
 /** Roster status, including the derived "needs review" state. */
 export function TenantStatusBadge({ status, needsAttention }: { status: "active" | "archived"; needsAttention?: boolean }) {
-  const words = rosterWords(useCaseManagement());
-  if (status === "archived") return <ToneBadge tone="neutral">{words.off}</ToneBadge>;
+  if (status === "archived") return <ToneBadge tone="neutral">Removed</ToneBadge>;
   if (needsAttention) return <ToneBadge tone="amber">Needs check-in</ToneBadge>;
-  return <ToneBadge tone="green">{words.on}</ToneBadge>;
+  return <ToneBadge tone="green">On roster</ToneBadge>;
 }
 
 export function RedBadge({ children }: { children: React.ReactNode }) {

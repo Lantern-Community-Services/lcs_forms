@@ -206,7 +206,6 @@ export function entryOut(e: FormEntry, sites: Sites, fields?: string[]) {
     clientId: e.clientId,
     deviceKind: e.deviceKind,
     fillSeconds: e.fillSeconds,
-    language: e.language,
     updatedAt: e.updatedAt.toISOString(),
     updatedByName: e.updatedByName,
   };
@@ -215,7 +214,7 @@ export function entryOut(e: FormEntry, sites: Sites, fields?: string[]) {
 /** Every FormEntry column but `data`. */
 const ENTRY_META = {
   id: true, formId: true, formVersion: true, siteId: true, source: true, status: true, occurredAt: true, tenantId: true, overrideReason: true,
-  clientId: true, createdById: true, createdByName: true, ip: true, userAgent: true, deviceKind: true, fillSeconds: true, language: true, voidedAt: true, voidedByName: true, voidReason: true, archivedAt: true, archivedByName: true,
+  clientId: true, createdById: true, createdByName: true, ip: true, userAgent: true, deviceKind: true, fillSeconds: true, voidedAt: true, voidedByName: true, voidReason: true, archivedAt: true, archivedByName: true,
   starred: true, updatedByName: true, createdAt: true, updatedAt: true,
   followUp: true, followUpDoneAt: true, followUpDoneByName: true, followUpNote: true, followUpValues: true, followUpChecks: true, followUpRemindedAt: true, followUpReminders: true,
   signOff: true, signOffs: true, signOffRemindedAt: true, signOffReminders: true, signOffBackupAt: true,
@@ -430,8 +429,6 @@ export interface NewEntryInput {
   /** The device it was filled on and the seconds it took (forms/fillMeta.ts); the page's runtime sends them. */
   deviceKind?: string | null;
   fillSeconds?: number | null;
-  /** The language the page was shown in (form.json "languages"). */
-  language?: string | null;
   ip?: string | null;
   userAgent?: string | null;
 }
@@ -780,7 +777,6 @@ function serverEntry(e: FormEntry, fields?: string[]) {
     overrideReason: e.overrideReason,
     deviceKind: e.deviceKind,
     fillSeconds: e.fillSeconds,
-    language: e.language,
     updatedAt: e.updatedAt.toISOString(),
   };
 }
@@ -1130,10 +1126,7 @@ function hostFor(app: LoadedApp, user: CurrentUser | null) {
         const asker = (user ?? { userId: "", name: "Server code", permissions: [], siteIds: null }) as CurrentUser;
         const q = args?.q ?? {};
         const site = q.site ? (Array.isArray(q.site) ? q.site.join(",") : String(q.site)) : undefined;
-        return (await loadOccurrences({ user: asker } as unknown as Request, { from: q.from, to: q.to, site })).items
-          // Dates only the person asking sees aren't for a form's server code.
-          .filter((o) => !o.onlyMe)
-          .map(({ canEdit: _c, onlyMe: _m, ...o }) => o);
+        return (await loadOccurrences({ user: asker } as unknown as Request, { from: q.from, to: q.to, site })).items.map(({ canEdit: _c, ...o }) => o);
       }
       case "people": {
         // Staff names and profile colors, for charts and lists that show who did what.

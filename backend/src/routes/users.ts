@@ -13,7 +13,6 @@ import { randomAvatarColor } from "../services/avatars.js";
 import { MAIN_OFFICE_LOCATION, parseLocations } from "./onboarding.js";
 import { effectiveGroups, groupsForTitle } from "../services/staffGroups.js";
 import { systemEmail, withArticle } from "../services/emailTemplates.js";
-import { isChoosable, siteLanguages } from "../services/languages.js";
 
 export const usersRouter = Router();
 usersRouter.use(requireAuth);
@@ -34,22 +33,10 @@ usersRouter.patch(
         avatarColor: z.string().regex(/^#[0-9a-f]{6}$/i).optional(),
         defaultLandingPage: z.enum(LANDING).optional(),
         defaultSiteCode: z.string().nullable().optional(),
-        /** The language their forms open in; null for English. */
-        language: z.string().trim().toLowerCase().max(20).nullable().optional(),
       })
       .parse(req.body);
-    if (body.language === "en") body.language = null;
-    if (body.language && !(await isChoosable(body.language))) throw badRequest("That language isn't one this site offers.");
     const user = await prisma.user.update({ where: { id: req.user!.userId }, data: body });
     res.json({ ok: true, id: user.id });
-  })
-);
-
-/** The languages forms can be filled in (Profile's "Forms open in", the language switch): switched-on ones, English first. */
-usersRouter.get(
-  "/languages",
-  asyncHandler(async (_req, res) => {
-    res.json((await siteLanguages()).filter((l) => l.enabled).map((l) => ({ code: l.code, name: l.name, native: l.native, dir: l.dir, ui: l.ui })));
   })
 );
 

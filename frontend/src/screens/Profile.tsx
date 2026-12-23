@@ -22,7 +22,6 @@ import { useToast } from "@/components/ui/toast";
 import { usePrefs, type ThemeName } from "@/lib/prefs";
 import type { LandingPage } from "@/lib/types";
 import { errorMessage } from "@/lib/utils";
-import { useSiteLanguages } from "@/lib/languages";
 
 const AVATAR_COLORS = [
   "#1d4ed8", "#7c3aed", "#be123c", "#c2410c",
@@ -50,8 +49,6 @@ export function ProfilePage() {
   const toast = useToast();
   const [avatarColor, setAvatarColor] = useState(user?.avatarColor ?? "#2c3453");
   const [landing, setLanding] = useState<LandingPage>(currentLanding(user?.defaultLandingPage));
-  const [formLanguage, setFormLanguage] = useState(user?.language ?? "en");
-  const { data: languages } = useSiteLanguages();
   const [preferenceStatus, setPreferenceStatus] = useState<"idle" | "saving" | "saved" | "error">("idle");
 
   async function save() {
@@ -67,7 +64,7 @@ export function ProfilePage() {
   }
 
   async function savePreferences(
-    patch: { defaultLandingPage?: LandingPage; language?: string | null },
+    patch: { defaultLandingPage?: LandingPage },
     rollback: () => void
   ) {
     setPreferenceStatus("saving");
@@ -104,12 +101,6 @@ export function ProfilePage() {
     const previous = landing;
     setLanding(next);
     void savePreferences({ defaultLandingPage: next }, () => setLanding(previous));
-  }
-
-  function changeFormLanguage(value: string) {
-    const previous = formLanguage;
-    setFormLanguage(value);
-    void savePreferences({ language: value === "en" ? null : value }, () => setFormLanguage(previous));
   }
 
   const themeSwatch = (option: (typeof THEMES)[number]) => (
@@ -256,22 +247,6 @@ export function ProfilePage() {
         <div className="mt-3">
           <Select value={landing} onChange={(e) => changeLanding(e.target.value)} options={landingOptions} disabled={preferenceStatus === "saving"} aria-label="Default landing page" />
         </div>
-        {/* Only once the site has a language besides English (services/languages.ts). */}
-        {languages && languages.length > 1 && (
-          <div className="mt-5 border-t border-hairline pt-4">
-            <p className="kicker">Forms open in</p>
-            <p className="mt-1 text-label text-muted">The language forms open in when they have it. The rest open in English. You can still switch on any form.</p>
-            <div className="mt-3">
-              <Select
-                value={formLanguage}
-                onChange={(e) => changeFormLanguage(e.target.value)}
-                options={languages.map((l) => ({ value: l.code, label: l.native === l.name ? l.name : `${l.native} (${l.name})` }))}
-                disabled={preferenceStatus === "saving"}
-                aria-label="Forms open in"
-              />
-            </div>
-          </div>
-        )}
       </Card>
 
       <NotificationSettings delay="80ms" />

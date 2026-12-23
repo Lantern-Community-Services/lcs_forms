@@ -52,45 +52,7 @@ declare module "@lcs/sdk" {
     today: string;
     /** What the form is being used on — the real window, not the frame. */
     device: Device;
-    /** The language the page is shown in ("en", "es"…): see useLanguage. */
-    lang: string;
-    /** The languages the form offers (form.json "languages" that the site has on), its own first. */
-    languages: Language[];
   }
-
-  /** A language on the site: "es", "Spanish", "Español". */
-  export interface Language {
-    code: string;
-    /** In English. */
-    name: string;
-    /** In itself: what the language switch shows. */
-    native: string;
-    /** "rtl" for Arabic, Urdu…: the frame is laid out right to left. */
-    dir: "ltr" | "rtl";
-  }
-
-  /**
-   * The form in other languages. List them in form.json — "languages": ["en", "es"], the form's own
-   * first — and put each other one's words in lang/<code>.json: { "Save": "Guardar", "Hello {name}":
-   * "Hola {name}" }. Write every word the page shows through t(): t("Save") is "Guardar" while the
-   * page is in Spanish, and "Save" whenever the file has no words for it. {name}s are filled from
-   * vars: t("Hello {name}", { name: user.name }). The site puts a language switch on the form and
-   * opens it in the language on the person's Profile when the form has it; setLanguage changes it
-   * from the page (a "Español" button for a resident). Entries record the language they were filled
-   * in. Answers you store should be values ("yes", "late_rent"), not the words shown, so an entry
-   * reads the same whichever language it was filled in. The MCP's get_form_translation /
-   * set_form_translation find every t("…") text and fill the file.
-   */
-  export function useLanguage(): {
-    lang: string;
-    languages: Language[];
-    dir: "ltr" | "rtl";
-    setLanguage(code: string): void;
-    t(text: string, vars?: Record<string, string | number>): string;
-  };
-
-  /** t() outside a component, in the language shown now (a component re-renders on a switch only through useLanguage). */
-  export function t(text: string, vars?: Record<string, string | number>): string;
 
   /**
    * phone: a touch device with a short side under 600px, or any window under 768px.
@@ -1099,7 +1061,7 @@ declare module "@lcs/server" {
     name: string;
     site: { id: string; code: string; name: string };
     program: string | null;
-    /** referred, contacting, viewing_scheduled, pending_documents, pending_funder, move_in_scheduled, or accepted (on the roster, not moved in yet). */
+    /** referred, eligibility_review, eligible, viewing_scheduled or accepted. */
     stage: string;
     stageLabel: string;
     stageDate: string;

@@ -35,8 +35,6 @@ export interface QueuedFill {
   /** The device it was filled on and the seconds it took (lib/device entryDeviceKind, FormRenderer). */
   deviceKind?: DeviceKind | null;
   fillSeconds?: number | null;
-  /** The language it was filled in (lib/languages.tsx). */
-  language?: string | null;
   /** Filled through someone's share link (/s/<token>): it uploads through the same link. */
   shareToken?: string | null;
   /** The draft in the person's account it was carried on from: the server removes it once this is in (components/formkit/serverDrafts.tsx). */
@@ -216,7 +214,7 @@ export async function syncFills() {
           await putRow(current);
           for (const id of locals) await delFile(id).catch(() => undefined);
         }
-        await fillApi.submit(row.slug, { values: current.values, siteCode: row.siteCode, clientId: row.clientId, codeErrors: row.codeErrors, formVersion: row.formVersion, deviceKind: row.deviceKind, fillSeconds: row.fillSeconds, language: row.language ?? null, ...(row.shareToken ? { shareToken: row.shareToken } : {}), ...(row.draftId ? { draftId: row.draftId } : {}) });
+        await fillApi.submit(row.slug, { values: current.values, siteCode: row.siteCode, clientId: row.clientId, codeErrors: row.codeErrors, formVersion: row.formVersion, deviceKind: row.deviceKind, fillSeconds: row.fillSeconds, ...(row.shareToken ? { shareToken: row.shareToken } : {}), ...(row.draftId ? { draftId: row.draftId } : {}) });
         await delRow(row.clientId);
       } catch (e) {
         if (transient(e)) {

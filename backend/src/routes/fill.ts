@@ -9,9 +9,6 @@ import { findForm, readDoc } from "../forms/service.js";
 import { canUseBuiltForm } from "../services/staffGroups.js";
 import { canFollowUp, checklistFor, doneFieldsFor, loadFollowUp, requireFollowUp, setFollowUp, setFollowUpItem, wasDoneBefore } from "../services/followUp.js";
 import { fillMetaFields } from "../forms/fillMeta.js";
-import { formLanguages } from "../forms/engine.js";
-import { languageInfo } from "../services/languages.js";
-import { removeEntryDates, syncEntryDates } from "../services/entryDates.js";
 import { signEntry, signOffView } from "../services/signOff.js";
 import { linkUsed, resolveShare, type ShareContext } from "../services/shareLinks.js";
 import { dropSubmittedDraft } from "../services/formDrafts.js";
@@ -78,9 +75,6 @@ fillRouter.get(
       canReadEntries: Boolean(req.user) && !clinicalBlocked(form, req.user),
       entriesReach: entryReachOf(form, doc, req.user),
       isAdmin: isFormAdmin(req.user),
-      // The languages it can be filled in (its own first) with the form's words in each: only those on the
-      // site's list and switched on (services/languages.ts). The page picks one from the person's Profile.
-      languages: await languageInfo(formLanguages(doc)),
       ...(share ? { share: { sharedBy: share.link.userName, expiresAt: share.link.expiresAt } } : {}),
     });
   })
@@ -130,7 +124,6 @@ fillRouter.post(
       userAgent: req.headers["user-agent"],
       deviceKind: body.deviceKind,
       fillSeconds: body.fillSeconds,
-      language: body.language,
     });
     if (share && !duplicate) await linkUsed(share.link);
     if (!share) await dropSubmittedDraft(form, req.user, body.draftId);
@@ -338,13 +331,11 @@ fillRouter.post(
     const { reason, restore } = z.object({ reason: z.string().trim().max(500).optional(), restore: z.boolean().optional() }).parse(req.body);
     if (restore) {
       if (!isFormAdmin(req.user)) throw forbidden("Only admins can restore a voided entry.");
-      const restored = await prisma.formEntry.update({ where: { id: entry.id }, data: { status: "active", voidedAt: null, voidedByName: null, voidReason: null } });
-      await syncEntryDates(form, await docForEntry(form, entry.formVersion), restored);
+      await prisma.formEntry.update({ where: { id: entry.id }, data: { status: "active", voidedAt: null, voidedByName: null, voidReason: null } });
       await prisma.formEntryNote.create({ data: { entryId: entry.id, kind: "system", authorName: req.user!.name, body: "Restored (no longer void)." } });
     } else {
       if (!reason) throw badRequest("Say why this entry is being voided.");
       await prisma.formEntry.update({ where: { id: entry.id }, data: { status: "voided", voidedAt: new Date(), voidedByName: req.user!.name, voidReason: reason } });
-      await removeEntryDates(form.id, entry.id);
       await prisma.formEntryNote.create({ data: { entryId: entry.id, kind: "system", authorName: req.user!.name, body: `Voided: ${reason}` } });
     }
     res.json({ ok: true });
@@ -365,7 +356,7 @@ fillRouter.post(
   })
 );
 
-/** Sign one of an entry's sign-offs (a supervisor's signature): the people it names, and Admins; whoever filed it only where it's theirs to sign. */
+/** Sign one of an entry's sign-offs (a supervisor's signature): the people it names, and Admins; never whoever filed it. */
 fillRouter.post(
   "/:slug/entries/:id/sign",
   asyncHandler(async (req, res) => {
@@ -447,7 +438,6 @@ fillRouter.delete(
     if (!isFormAdmin(req.user)) throw forbidden("Only admins can delete entries.");
     const entry = await entryIn(req, form, reach);
     await deleteFiles({ entryId: entry.id });
-    await removeEntryDates(form.id, entry.id);
     await prisma.formEntry.delete({ where: { id: entry.id } });
     res.json({ ok: true });
   })

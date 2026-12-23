@@ -104,13 +104,6 @@ export interface Field {
   // date
   minDate?: string;
   maxDate?: string;
-  /**
-   * Put the date on the calendar of whoever files the entry: only they see it there and in their
-   * Outlook, with a reminder the day before and on the day (services/entryDates.ts). `title` is
-   * what it's called (default: the label); it goes to Outlook and in emails, so never an answer.
-   * Inside a repeater, each row's date is one of its own.
-   */
-  calendar?: { title?: string };
 
   // choices (select, multiselect, radio, checkbox, likert columns)
   choices?: Choice[];
@@ -118,12 +111,6 @@ export interface Field {
   allowOther?: boolean;
   /** A text box that offers a list as people type, and still takes anything else: "job_titles" (every job title in the system). */
   suggest?: "job_titles";
-  /**
-   * text / select / radio: filled in when a resident is picked, with what the roster says of them:
-   * "<resident field>.program" (or .unit, .name). A choice is matched by its value or its label.
-   * It can be changed, and one that was changed is left alone.
-   */
-  fillFrom?: string;
   /** name / email: a staff member's name or address (not a resident's) may go in emails, like other answers. */
   inEmails?: boolean;
   /** radio / checkbox: lay choices out in columns. */
@@ -180,10 +167,9 @@ export interface Field {
   // signature
   /**
    * Signed after the entry is filed, by someone else (a supervisor, a licensed
-   * reviewer), or by whoever filed it once the others have (`by` a submitter):
-   * left out when the form is filled in, then signed on the entry by one of `by`
-   * (services/signOff.ts). Its own conditional still decides whether an entry
-   * needs it.
+   * reviewer): left out when the form is filled in, then signed on the entry by
+   * one of `by` (services/signOff.ts). Its own conditional still decides
+   * whether an entry needs it.
    */
   signOff?: SignOff;
 }
@@ -214,41 +200,6 @@ export function signOffFieldIds(doc: Pick<FormDoc, "fields">): Set<string> {
     for (const id of f.signOff.fields ?? []) ids.add(id);
   }
   return ids;
-}
-
-/** Whether whoever filed the entry signs this one themselves (staff signing after their supervisor). Otherwise nobody signs off their own entry. */
-export const filerSigns = (f: Pick<Field, "signOff">): boolean => Boolean(f.signOff?.by?.some((r) => r.kind === "submitter"));
-
-/** The same name written two ways compares equal: "Amber Hall - HASA-CoC Single Adults (85)" and "Amber Hall - HASA/CoC Single Adults". */
-export const nameKey = (s: string) => s.replace(/\s*\(\d+\)\s*$/, "").toLowerCase().replace(/[^a-z0-9]/g, "");
-
-/** What a resident's answer gives a question filled in from it (fillFrom), or undefined: nothing to give, or no such choice. */
-function fillFromAnswer(f: Field, resident: unknown): string | undefined {
-  const part = f.fillFrom?.split(".")[1] ?? "";
-  const given = String((resident as Record<string, unknown> | null | undefined)?.[part] ?? "").trim();
-  if (!given) return undefined;
-  if (!hasChoices(f)) return given;
-  const choices = f.choices ?? [];
-  return (choices.find((c) => c.value === given) ?? choices.find((c) => nameKey(c.label) === nameKey(given)))?.value;
-}
-
-/**
- * The answers after a resident was picked, changed or cleared (`after`; `before` is what they were):
- * the questions filled in from that resident (fillFrom) follow, except one somebody answered themselves.
- */
-export function fillFromResident(doc: Pick<FormDoc, "fields">, residentId: string, before: Values, after: Values): Values {
-  let next = after;
-  for (const f of doc.fields) {
-    if (f.fillFrom?.split(".")[0] !== residentId) continue;
-    const had = before[f.id];
-    if (!isEmptyValue(had) && had !== fillFromAnswer(f, before[residentId])) continue;
-    const now = fillFromAnswer(f, after[residentId]);
-    if (now === had) continue;
-    next = { ...next };
-    if (now === undefined) delete next[f.id];
-    else next[f.id] = now;
-  }
-  return next;
 }
 
 /**
@@ -371,14 +322,6 @@ export interface FormDoc {
   settings: FormSettings;
   /** The guided tutorial shown the first time someone opens the form. */
   tutorial?: FormTutorial;
-  /** The language the form's own words are in (a code from the site's languages). Default "en". */
-  language?: string;
-  /**
-   * The form in other languages, by language code: its title, each question's words and each
-   * choice's label (by the choice's value, so answers stay the same whatever the language). Any
-   * text left out shows in the form's own language. See "Languages" below.
-   */
-  translations?: Record<string, FormTranslation>;
 }
 
 export type Values = Record<string, unknown>;
@@ -1270,122 +1213,122 @@ export type Errors = Record<string, string>;
 const isObj = (v: unknown): v is Record<string, unknown> => Boolean(v) && typeof v === "object" && !Array.isArray(v);
 
 /** Problem with one field's value, or null. `values` is the whole form (for context). */
-export function fieldError(f: Field, value: unknown, tr: Tr = plainText): string | null {
+export function fieldError(f: Field, value: unknown): string | null {
   const empty = isEmptyValue(value) || (f.type === "consent" && value !== true);
-  if (empty) return f.required && f.type !== "calculation" ? (f.type === "consent" ? tr("Please tick to agree.") : tr("This is required.")) : null;
+  if (empty) return f.required && f.type !== "calculation" ? (f.type === "consent" ? "Please tick to agree." : "This is required.") : null;
 
   const text = typeof value === "string" ? value : null;
   switch (f.type) {
     case "text":
     case "textarea":
     case "hidden": {
-      if (text === null) return tr("Expected text.");
-      if (f.minLength && text.length < f.minLength) return tr("At least {n} characters.", { n: f.minLength });
-      if (f.maxLength && text.length > f.maxLength) return tr("At most {n} characters.", { n: f.maxLength });
+      if (text === null) return "Expected text.";
+      if (f.minLength && text.length < f.minLength) return `At least ${f.minLength} characters.`;
+      if (f.maxLength && text.length > f.maxLength) return `At most ${f.maxLength} characters.`;
       if (f.pattern) {
         try {
-          if (!new RegExp(`^(?:${f.pattern})$`).test(text)) return f.patternMessage || tr("That isn't in the expected format.");
+          if (!new RegExp(`^(?:${f.pattern})$`).test(text)) return f.patternMessage || "That isn't in the expected format.";
         } catch {
           /* a bad pattern is reported by the builder, not the person filling in */
         }
       }
-      return text.length > 20000 ? tr("That's too long.") : null;
+      return text.length > 20000 ? "That's too long." : null;
     }
     case "email":
-      return text !== null && EMAIL_RE.test(text.trim()) ? null : tr("Enter an email address, like name@example.org.");
+      return text !== null && EMAIL_RE.test(text.trim()) ? null : "Enter an email address, like name@example.org.";
     case "phone":
-      return text !== null && text.replace(/\D/g, "").length >= 10 && text.length <= 30 ? null : tr("Enter a phone number with area code.");
+      return text !== null && text.replace(/\D/g, "").length >= 10 && text.length <= 30 ? null : "Enter a phone number with area code.";
     case "url":
-      return text !== null && /^https?:\/\/[^\s]+\.[^\s]+/.test(text.trim()) ? null : tr("Enter a full link starting with https://.");
+      return text !== null && /^https?:\/\/[^\s]+\.[^\s]+/.test(text.trim()) ? null : "Enter a full link starting with https://.";
     case "number":
     case "slider":
     case "rating": {
       const n = typeof value === "number" ? value : Number(value);
-      if (!Number.isFinite(n)) return tr("Enter a number.");
+      if (!Number.isFinite(n)) return "Enter a number.";
       const min = f.type === "rating" ? 1 : f.min;
       const max = f.type === "rating" ? f.max ?? 5 : f.max;
-      if (min !== undefined && n < min) return tr("At least {n}.", { n: min });
-      if (max !== undefined && n > max) return tr("At most {n}.", { n: max });
+      if (min !== undefined && n < min) return `At least ${min}.`;
+      if (max !== undefined && n > max) return `At most ${max}.`;
       return null;
     }
     case "date": {
-      if (text === null || !DATE_RE.test(text)) return tr("Enter a date.");
+      if (text === null || !DATE_RE.test(text)) return "Enter a date.";
       const lo = resolveDate(f.minDate), hi = resolveDate(f.maxDate);
-      if (lo && text < lo) return tr("On or after {date}.", { date: lo });
-      if (hi && text > hi) return tr("On or before {date}.", { date: hi });
+      if (lo && text < lo) return `On or after ${lo}.`;
+      if (hi && text > hi) return `On or before ${hi}.`;
       return null;
     }
     case "time":
-      return text !== null && TIME_RE.test(text) ? null : tr("Enter a time.");
+      return text !== null && TIME_RE.test(text) ? null : "Enter a time.";
     case "select":
     case "radio": {
-      if (text === null) return tr("Pick one.");
+      if (text === null) return "Pick one.";
       if (f.choices?.some((c) => c.value === text)) return null;
-      return f.allowOther && f.type === "radio" && text.length <= 500 ? null : tr("Pick one of the options.");
+      return f.allowOther && f.type === "radio" && text.length <= 500 ? null : "Pick one of the options.";
     }
     case "checkbox":
     case "multiselect": {
-      if (!Array.isArray(value) || value.some((v) => typeof v !== "string")) return tr("Pick from the options.");
-      if (f.maxSelections && value.length > f.maxSelections) return tr("Pick at most {n}.", { n: f.maxSelections });
+      if (!Array.isArray(value) || value.some((v) => typeof v !== "string")) return "Pick from the options.";
+      if (f.maxSelections && value.length > f.maxSelections) return `Pick at most ${f.maxSelections}.`;
       const known = new Set((f.choices ?? []).map((c) => c.value));
       const unknown = value.filter((v) => !known.has(v));
-      if (unknown.length > (f.allowOther && f.type === "checkbox" ? 1 : 0)) return tr("Pick from the options.");
+      if (unknown.length > (f.allowOther && f.type === "checkbox" ? 1 : 0)) return "Pick from the options.";
       return null;
     }
     case "consent":
-      return value === true ? null : tr("Please tick to agree.");
+      return value === true ? null : "Please tick to agree.";
     case "name": {
-      if (!isObj(value)) return tr("Enter a name.");
+      if (!isObj(value)) return "Enter a name.";
       const parts = f.nameParts ?? DEFAULT_NAME_PARTS;
       if (f.required) {
         const missing = parts.filter((p) => (p === "first" || p === "last") && isEmptyValue(value[p]));
-        if (missing.length) return missing.length > 1 ? tr("Enter the first and last name.") : missing[0] === "first" ? tr("Enter the first name.") : tr("Enter the last name.");
+        if (missing.length) return `Enter the ${missing.map((p) => NAME_PARTS[p].toLowerCase()).join(" and ")} name.`;
       }
       return null;
     }
     case "address": {
-      if (!isObj(value)) return tr("Enter an address.");
+      if (!isObj(value)) return "Enter an address.";
       const parts = f.addressParts ?? DEFAULT_ADDRESS_PARTS;
       if (f.required) {
         const need = parts.filter((p) => p !== "line2" && isEmptyValue(value[p]));
-        if (need.length) return tr("Enter the {parts}.", { parts: need.map((p) => tr(ADDRESS_PARTS[p]).toLowerCase()).join(", ") });
+        if (need.length) return `Enter the ${need.map((p) => ADDRESS_PARTS[p].toLowerCase()).join(", ")}.`;
       }
-      if (typeof value.zip === "string" && value.zip && !/^\d{5}(-\d{4})?$/.test(value.zip) && (!value.country || value.country === "United States")) return tr("Enter a 5-digit ZIP code.");
+      if (typeof value.zip === "string" && value.zip && !/^\d{5}(-\d{4})?$/.test(value.zip) && (!value.country || value.country === "United States")) return "Enter a 5-digit ZIP code.";
       return null;
     }
     case "file": {
-      if (!Array.isArray(value) || value.some((x) => !isObj(x) || typeof x.id !== "string")) return tr("Upload a file.");
-      if (value.length > (f.maxFiles ?? 1)) return (f.maxFiles ?? 1) === 1 ? tr("At most 1 file.") : tr("At most {n} files.", { n: f.maxFiles ?? 1 });
+      if (!Array.isArray(value) || value.some((x) => !isObj(x) || typeof x.id !== "string")) return "Upload a file.";
+      if (value.length > (f.maxFiles ?? 1)) return `At most ${f.maxFiles ?? 1} file${(f.maxFiles ?? 1) === 1 ? "" : "s"}.`;
       return null;
     }
     case "signature":
-      return text !== null && SIGNATURE_RE.test(text) && text.length < 600_000 ? null : tr("Please sign.");
+      return text !== null && SIGNATURE_RE.test(text) && text.length < 600_000 ? null : "Please sign.";
     case "likert": {
-      if (!isObj(value)) return tr("Answer each row.");
+      if (!isObj(value)) return "Answer each row.";
       const cols = new Set((f.choices ?? []).map((c) => c.value));
-      if (Object.values(value).some((v) => typeof v !== "string" || !cols.has(v))) return tr("Pick from the scale.");
-      if (f.required && (f.statements ?? []).some((r) => isEmptyValue(value[r.value]))) return tr("Answer each row.");
+      if (Object.values(value).some((v) => typeof v !== "string" || !cols.has(v))) return "Pick from the scale.";
+      if (f.required && (f.statements ?? []).some((r) => isEmptyValue(value[r.value]))) return "Answer each row.";
       return null;
     }
     case "repeater": {
-      if (!Array.isArray(value)) return tr("Expected rows.");
-      if (f.minRows && value.length < f.minRows) return f.minRows === 1 ? tr("Add at least 1 row.") : tr("Add at least {n} rows.", { n: f.minRows });
-      if (f.maxRows && value.length > f.maxRows) return tr("At most {n} rows.", { n: f.maxRows });
+      if (!Array.isArray(value)) return "Expected rows.";
+      if (f.minRows && value.length < f.minRows) return `Add at least ${f.minRows} row${f.minRows === 1 ? "" : "s"}.`;
+      if (f.maxRows && value.length > f.maxRows) return `At most ${f.maxRows} rows.`;
       return null;
     }
     case "site":
-      return text !== null && text.length <= 80 ? null : tr("Pick a site.");
+      return text !== null && text.length <= 80 ? null : "Pick a site.";
     case "resident":
-      return isObj(value) && typeof value.id === "string" ? null : tr("Pick a resident.");
+      return isObj(value) && typeof value.id === "string" ? null : "Pick a resident.";
     case "code":
-      return JSON.stringify(value).length > 200_000 ? tr("That's too much data.") : null;
+      return JSON.stringify(value).length > 200_000 ? "That's too much data." : null;
     default:
       return null;
   }
 }
 
 /** Errors inside repeater rows, keyed "repeater.rowIndex.fieldId". */
-function repeaterErrors(f: Field, rows: unknown, errors: Errors, tr: Tr) {
+function repeaterErrors(f: Field, rows: unknown, errors: Errors) {
   if (!Array.isArray(rows)) return;
   const subs = (f.fields ?? []).filter(isInputField);
   rows.forEach((row, i) => {
@@ -1393,7 +1336,7 @@ function repeaterErrors(f: Field, rows: unknown, errors: Errors, tr: Tr) {
     const vis = visibleFieldIds({ fields: f.fields ?? [] }, r);
     for (const sf of subs) {
       if (!vis.has(sf.id)) continue;
-      const e = fieldError(sf, r[sf.id], tr);
+      const e = fieldError(sf, r[sf.id]);
       if (e) errors[`${f.id}.${i}.${sf.id}`] = e;
     }
   });
@@ -1407,8 +1350,6 @@ export interface ValidateOptions {
   includeSignOff?: boolean;
   /** Custom code blocks that reported themselves invalid: { fieldId: message }. */
   codeErrors?: Record<string, string>;
-  /** The messages in the language the form was filled in (translator()). Default: the form's own words. */
-  tr?: Tr;
 }
 
 export function validateValues(doc: Pick<FormDoc, "fields">, values: Values, opts: ValidateOptions = {}): Errors {
@@ -1417,9 +1358,9 @@ export function validateValues(doc: Pick<FormDoc, "fields">, values: Values, opt
   for (const f of doc.fields) {
     if (!isInputField(f) || !visible.has(f.id)) continue;
     if (opts.only && !opts.only.has(f.id)) continue;
-    const e = fieldError(f, values[f.id], opts.tr);
+    const e = fieldError(f, values[f.id]);
     if (e) errors[f.id] = e;
-    else if (f.type === "repeater") repeaterErrors(f, values[f.id], errors, opts.tr ?? plainText);
+    else if (f.type === "repeater") repeaterErrors(f, values[f.id], errors);
     if (!errors[f.id] && f.type === "code" && opts.codeErrors?.[f.id]) errors[f.id] = opts.codeErrors[f.id];
   }
   return errors;
@@ -1469,10 +1410,6 @@ export function lintForm(doc: Pick<FormDoc, "fields" | "settings"> & { tutorial?
       const id = r.field.split(".")[0];
       if (!known.has(id)) problems.push({ path: `${path}.rules[${j}].field`, message: `No field with id "${id}".` });
     });
-  const lintCalendar = (f: Field, path: string) => {
-    if (f.calendar && f.type !== "date") problems.push({ path: `${path}.calendar`, message: "Only a date question goes on the calendar." });
-    if (f.calendar?.title && /[{}]/.test(f.calendar.title)) problems.push({ path: `${path}.calendar.title`, message: "The calendar title goes to Outlook and in emails, so it can't have answers in it." });
-  };
   doc.fields.forEach((f, i) => {
     const p = `fields[${i}]`;
     checkRules(f.conditional, `${p}.conditional`);
@@ -1508,13 +1445,6 @@ export function lintForm(doc: Pick<FormDoc, "fields" | "settings"> & { tutorial?
       const sf = doc.fields.find((x) => x.id === f.siteField);
       if (!sf || sf.type !== "site") problems.push({ path: `${p}.siteField`, message: `siteField must be the id of a Site field.` });
     }
-    lintCalendar(f, p);
-    if (f.fillFrom !== undefined) {
-      const [from, part, more] = f.fillFrom.split(".");
-      if (!["text", "select", "radio"].includes(f.type)) problems.push({ path: `${p}.fillFrom`, message: "Only a text, dropdown or multiple choice question can be filled in from a resident." });
-      if (doc.fields.find((x) => x.id === from)?.type !== "resident") problems.push({ path: `${p}.fillFrom`, message: `"${from}" isn't a Resident question on this form.` });
-      if (more !== undefined || !["name", "unit", "program"].includes(part ?? "")) problems.push({ path: `${p}.fillFrom`, message: 'Say what to fill in: "<resident question>.program", ".unit" or ".name".' });
-    }
     if (f.type === "repeater") {
       if (!(f.fields ?? []).length) problems.push({ path: `${p}.fields`, message: "A repeater needs at least one sub-field." });
       const subIds = new Set<string>();
@@ -1522,8 +1452,6 @@ export function lintForm(doc: Pick<FormDoc, "fields" | "settings"> & { tutorial?
         if (subIds.has(sf.id)) problems.push({ path: `${p}.fields[${j}].id`, message: `"${sf.id}" is repeated inside the repeater.` });
         subIds.add(sf.id);
         if (["repeater", "page", "file", "signature", "code", "resident"].includes(sf.type)) problems.push({ path: `${p}.fields[${j}].type`, message: `A ${sf.type} field can't go inside a repeater.` });
-        if (sf.fillFrom) problems.push({ path: `${p}.fields[${j}].fillFrom`, message: "A question inside a repeater can't be filled in from a resident." });
-        lintCalendar(sf, `${p}.fields[${j}]`);
       });
     }
     if (f.signOff) {
@@ -1671,243 +1599,4 @@ export function newField(type: FieldType, taken: Iterable<string>, label?: strin
       break;
   }
   return f;
-}
-
-// ───────────────────────── Languages ─────────────────────────
-//
-// A form is written in one language (doc.language, "en" when left out) and can carry its words in
-// others (doc.translations). Which languages there are is the site's list (backend
-// services/languages.ts: Admin, or the MCP's save_language), each with the words the form itself
-// shows around the questions (FORM_UI_TEXT: Next, Submit, "This is required."…). Answers never
-// change with the language: a choice is stored by its value, so an entry filled in Spanish reads
-// the same as one filled in English, and staff see it in the form's own words.
-
-/** The language a form's own words are in when it doesn't say. */
-export const BASE_LANGUAGE = "en";
-
-/** A language code: "es", "ht", "zh-hans" (lowercase, like the site's list). */
-export const LANGUAGE_CODE_RE = /^[a-z]{2,3}(-[a-z0-9]{2,8})?$/;
-
-/** One question's words in another language. Anything left out shows in the form's own words. */
-export interface FieldTranslation {
-  label?: string;
-  description?: string;
-  placeholder?: string;
-  /** html / section / page: the words shown. */
-  content?: string;
-  consentText?: string;
-  nextLabel?: string;
-  addLabel?: string;
-  patternMessage?: string;
-  suffix?: string;
-  /** Choice labels by the choice's value (radio, select, checkbox, multiselect; a likert's scale). */
-  choices?: Record<string, string>;
-  /** A likert's rows, by the row's value. */
-  statements?: Record<string, string>;
-}
-
-/** The form in one other language. */
-export interface FormTranslation {
-  title?: string;
-  description?: string;
-  submitLabel?: string;
-  /** The message shown after submitting (settings.confirmation.message). */
-  confirmation?: string;
-  /** Shown when the form isn't taking entries (settings.limits.closedMessage). */
-  closedMessage?: string;
-  /** By field id (questions inside a repeater too). */
-  fields?: Record<string, FieldTranslation>;
-}
-
-const FIELD_TEXT_KEYS = ["label", "description", "placeholder", "content", "consentText", "nextLabel", "addLabel", "patternMessage", "suffix"] as const;
-
-/**
- * Every word the form shows around the questions, in English: the buttons, the steps, the
- * pickers and every answer check (fieldError). A language's "ui" list translates these (the
- * English is the key); a missing one shows in English. {n}, {date}, {parts}… are filled in.
- */
-export const FORM_UI_TEXT = [
-  // Buttons, steps and notes around the form
-  "Next", "Back", "Submit", "Start", "Page {n}", "Step {n} of {total}", "Steps", "Sections", "(done)", "Progress through this form",
-  "Some answers need a look.", "We kept your unfinished answers from last time.", "Start over", "Discard draft",
-  "Language", "Show me how", "Fill in another", "Your answers were sent.", "Saved on this device. It will be sent when you're back online.",
-  "This form isn't taking entries right now.",
-  // Questions
-  "Site", "Pick the site this is for.", "Choose…", "Other", "Please say…", "Pick up to {n}.", "Search…", "Search the choices", "Remove {name}",
-  "Add row", "Remove this row", "Add a file", "Add files", "Uploading…", "You can add 1 file at most.", "You can add {n} files at most.",
-  "Sign with your finger, a pen or the mouse.", "Clear", "Sign again", "Signed", "Yes", "No",
-  "Search name or room…", "Loading the roster…", "Nobody matches.", "Pick a site above first.",
-  "Prefix", "First", "Middle", "Last", "Suffix", "Street address", "Address line 2", "City", "State", "ZIP code", "Country",
-  // Answer checks
-  "This is required.", "Please tick to agree.", "Expected text.", "At least {n} characters.", "At most {n} characters.",
-  "That isn't in the expected format.", "That's too long.", "Enter an email address, like name@example.org.",
-  "Enter a phone number with area code.", "Enter a full link starting with https://.", "Enter a number.", "At least {n}.", "At most {n}.",
-  "Enter a date.", "On or after {date}.", "On or before {date}.", "Enter a time.", "Pick one.", "Pick one of the options.",
-  "Pick from the options.", "Pick at most {n}.", "Enter a name.", "Enter the first name.", "Enter the last name.",
-  "Enter the first and last name.", "Enter an address.", "Enter the {parts}.", "Enter a 5-digit ZIP code.", "Upload a file.",
-  "At most 1 file.", "At most {n} files.", "Please sign.", "Answer each row.", "Pick from the scale.", "Expected rows.",
-  "Add at least 1 row.", "Add at least {n} rows.", "At most {n} rows.", "Pick a site.", "Pick a resident.", "That's too much data.",
-] as const;
-
-export type UiText = (typeof FORM_UI_TEXT)[number];
-export type Tr = (english: UiText, vars?: Record<string, string | number>) => string;
-
-/** "{n} rows" with { n: 3 } → "3 rows". Unknown names are left as they are. */
-export function fillText(template: string, vars?: Record<string, string | number>): string {
-  if (!vars) return template;
-  return template.replace(/\{(\w+)\}/g, (m, k: string) => (vars[k] !== undefined ? String(vars[k]) : m));
-}
-
-export const plainText: Tr = (english, vars) => fillText(english, vars);
-
-/** The form's words around the questions in one language: its "ui" list, English where it has none. */
-export function translator(strings?: Record<string, string> | null): Tr {
-  if (!strings) return plainText;
-  return (english, vars) => fillText(strings[english]?.trim() || english, vars);
-}
-
-/** The language a form's own words are in. */
-export const baseLanguage = (doc: Pick<FormDoc, "language">) => doc.language || BASE_LANGUAGE;
-
-/** The languages a form can be filled in: its own first, then the ones it has words for. */
-export function formLanguages(doc: Pick<FormDoc, "language" | "translations">): string[] {
-  const base = baseLanguage(doc);
-  return [base, ...Object.keys(doc.translations ?? {}).filter((code) => code !== base)];
-}
-
-function localizeField(f: Field, tx: FormTranslation): Field {
-  const t = tx.fields?.[f.id];
-  let out = f;
-  if (t) {
-    const next: Field = { ...f };
-    for (const k of FIELD_TEXT_KEYS) if (t[k]?.trim()) next[k] = t[k] as string;
-    if (t.choices && f.choices) next.choices = f.choices.map((c) => (t.choices![c.value]?.trim() ? { ...c, label: t.choices![c.value] } : c));
-    if (t.statements && f.statements) next.statements = f.statements.map((c) => (t.statements![c.value]?.trim() ? { ...c, label: t.statements![c.value] } : c));
-    out = next;
-  }
-  if (f.fields?.length) out = { ...out, fields: f.fields.map((sf) => localizeField(sf, tx)) };
-  return out;
-}
-
-/**
- * The form as someone filling it in `lang` sees it: its words in that language wherever it has
- * them, its own everywhere else. Ids, values, rules and calculations are untouched, so answers
- * are the same whichever language they were given in. The form's own language (or one it has no
- * words for) gives back the document itself.
- */
-export function localizeDoc(doc: FormDoc, lang: string | null | undefined): FormDoc {
-  const tx = lang && lang !== baseLanguage(doc) ? doc.translations?.[lang] : undefined;
-  if (!tx) return doc;
-  const s = doc.settings;
-  const settings: FormSettings = { ...s };
-  if (tx.submitLabel?.trim()) settings.submitLabel = tx.submitLabel;
-  if (tx.confirmation?.trim() && s.confirmation) settings.confirmation = { ...s.confirmation, message: tx.confirmation };
-  if (tx.closedMessage?.trim() && s.limits) settings.limits = { ...s.limits, closedMessage: tx.closedMessage };
-  return {
-    ...doc,
-    title: tx.title?.trim() || doc.title,
-    description: tx.description?.trim() ? tx.description : doc.description,
-    fields: doc.fields.map((f) => localizeField(f, tx)),
-    settings,
-  };
-}
-
-/** Field types with nothing on screen to translate. */
-const UNSEEN_TYPES = new Set<FieldType>(["hidden", "code"]);
-
-function fieldSource(f: Field, into: Record<string, FieldTranslation>) {
-  if (!UNSEEN_TYPES.has(f.type)) {
-    const t: FieldTranslation = {};
-    for (const k of FIELD_TEXT_KEYS) {
-      const v = f[k];
-      if (typeof v === "string" && v.trim() && !(k === "suffix" && v.startsWith("@"))) t[k] = v;
-    }
-    if (f.choices?.length) t.choices = Object.fromEntries(f.choices.map((c) => [c.value, c.label]));
-    if (f.statements?.length) t.statements = Object.fromEntries(f.statements.map((c) => [c.value, c.label]));
-    if (Object.keys(t).length) into[f.id] = t;
-  }
-  f.fields?.forEach((sf) => fieldSource(sf, into));
-}
-
-/**
- * Every word of the form that can be translated, in its own language, shaped like a
- * translation: fill the same shape in another language and save it (set_form_translation).
- */
-export function translationSource(doc: FormDoc): FormTranslation {
-  const out: FormTranslation = { title: doc.title };
-  if (doc.description?.trim()) out.description = doc.description;
-  if (doc.settings.submitLabel?.trim()) out.submitLabel = doc.settings.submitLabel;
-  if (doc.settings.confirmation?.type !== "redirect" && doc.settings.confirmation?.message?.trim()) out.confirmation = doc.settings.confirmation.message;
-  if (doc.settings.limits?.closedMessage?.trim()) out.closedMessage = doc.settings.limits.closedMessage;
-  const fields: Record<string, FieldTranslation> = {};
-  doc.fields.forEach((f) => fieldSource(f, fields));
-  out.fields = fields;
-  return out;
-}
-
-/** What the form has no words for yet in `lang`, as paths ("fields.reason.choices.late"); empty when it's all there. */
-export function missingTranslations(doc: FormDoc, lang: string): string[] {
-  const src = translationSource(doc);
-  const tx = doc.translations?.[lang] ?? {};
-  const missing: string[] = [];
-  const has = (v: string | undefined) => Boolean(v?.trim());
-  for (const k of ["title", "description", "submitLabel", "confirmation", "closedMessage"] as const) if (src[k] && !has(tx[k])) missing.push(k);
-  for (const [id, f] of Object.entries(src.fields ?? {})) {
-    const t = tx.fields?.[id] ?? {};
-    for (const k of FIELD_TEXT_KEYS) if (f[k] && !has(t[k])) missing.push(`fields.${id}.${k}`);
-    for (const [v] of Object.entries(f.choices ?? {})) if (!has(t.choices?.[v])) missing.push(`fields.${id}.choices.${v}`);
-    for (const [v] of Object.entries(f.statements ?? {})) if (!has(t.statements?.[v])) missing.push(`fields.${id}.statements.${v}`);
-  }
-  return missing;
-}
-
-/** `patch` laid over `current`: its words replace, objects merge, null takes one out. */
-export function mergeTranslation(current: FormTranslation | undefined, patch: unknown): FormTranslation {
-  const merge = (a: Record<string, unknown>, b: Record<string, unknown>): Record<string, unknown> => {
-    const out: Record<string, unknown> = { ...a };
-    for (const [k, v] of Object.entries(b)) {
-      if (v === null) delete out[k];
-      else if (v && typeof v === "object" && !Array.isArray(v)) out[k] = merge((out[k] && typeof out[k] === "object" ? out[k] : {}) as Record<string, unknown>, v as Record<string, unknown>);
-      else out[k] = v;
-    }
-    return out;
-  };
-  return merge((current ?? {}) as Record<string, unknown>, (patch ?? {}) as Record<string, unknown>) as FormTranslation;
-}
-
-/**
- * Translations kept in step with the form: words for a question or a choice that's no longer
- * there are dropped (a question removed in the builder takes its translations with it), as are
- * empty ones and any for the form's own language.
- */
-export function pruneTranslations(doc: FormDoc): FormDoc {
-  if (!doc.translations) return doc;
-  const byId = new Map<string, Field>();
-  const walk = (fs: Field[]) => fs.forEach((f) => { if (!byId.has(f.id)) byId.set(f.id, f); if (f.fields) walk(f.fields); });
-  walk(doc.fields);
-  const base = baseLanguage(doc);
-  const out: Record<string, FormTranslation> = {};
-  for (const [code, tx] of Object.entries(doc.translations)) {
-    if (code === base || !tx) continue;
-    const t: FormTranslation = {};
-    for (const k of ["title", "description", "submitLabel", "confirmation", "closedMessage"] as const) if (tx[k]?.trim()) t[k] = tx[k];
-    const fields: Record<string, FieldTranslation> = {};
-    for (const [id, ft] of Object.entries(tx.fields ?? {})) {
-      const f = byId.get(id);
-      if (!f || !ft) continue;
-      const kept: FieldTranslation = {};
-      for (const k of FIELD_TEXT_KEYS) if (ft[k]?.trim()) kept[k] = ft[k];
-      const values = new Set((f.choices ?? []).map((c) => c.value));
-      const rows = new Set((f.statements ?? []).map((c) => c.value));
-      const choices = Object.fromEntries(Object.entries(ft.choices ?? {}).filter(([v, l]) => values.has(v) && l?.trim()));
-      const statements = Object.fromEntries(Object.entries(ft.statements ?? {}).filter(([v, l]) => rows.has(v) && l?.trim()));
-      if (Object.keys(choices).length) kept.choices = choices;
-      if (Object.keys(statements).length) kept.statements = statements;
-      if (Object.keys(kept).length) fields[id] = kept;
-    }
-    if (Object.keys(fields).length) t.fields = fields;
-    // A language with nothing in it yet is kept: adding it is how a form starts being offered in it.
-    out[code] = t;
-  }
-  return { ...doc, translations: Object.keys(out).length ? out : undefined };
 }

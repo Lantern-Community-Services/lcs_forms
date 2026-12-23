@@ -3,7 +3,7 @@ import * as esbuild from "esbuild";
 import postcss from "postcss";
 import tailwindcss from "tailwindcss";
 import { frameTheme, framePlugin } from "./tailwindTheme.js";
-import { languageFileProblems, readManifest, serverEntry, type FileProblem, type Files } from "./project.js";
+import { readManifest, serverEntry, type FileProblem, type Files } from "./project.js";
 import { tutorialAnchorWarnings } from "./tutorialAnchors.js";
 import { COMPONENT_DIR, COMPONENT_PREFIX, withLibrary, type LibraryEntry } from "./library.js";
 
@@ -196,9 +196,6 @@ export async function buildProject(ownFiles: Files): Promise<BuildResult> {
   const css = await buildCss(files);
   all.push(...css.problems);
   warnings.push(...tutorialAnchorWarnings(files, manifest));
-  const langs = languageFileProblems(files, manifest);
-  all.push(...langs.errors);
-  warnings.push(...langs.warnings);
   if (all.length) return { ok: false, problems: all, warnings };
 
   const build: Build = { hash, pages, server, css: css.css, warnings, ...(Object.keys(used).length ? { components: used } : {}) };

@@ -16,21 +16,19 @@ import { isInternalAddress } from "../services/emailTemplate.js";
 import { notify } from "../services/notifications.js";
 import { emailValues, entryInput, outcomeNote, routeEmail, routeQuietly } from "../services/routing.js";
 import { canFollowUp, checklistCount, checklistFor, loadFollowUp, openFollowUp, parseDoneValues, type FollowUpSettings } from "../services/followUp.js";
-import { syncEntryDates } from "../services/entryDates.js";
 import { askAfterEdit, isSignerOn, keepSignOffAnswers, openSignOffs, parseSigned, signOffsAfterEdit } from "../services/signOff.js";
 import { movedRuleCheck } from "../services/ruleConversion.js";
 import { TZ, stamp } from "../services/exportCommon.js";
 import { canUseBuiltForm, entryReach, isBuiltFormLimited, notifiedCanOpen } from "../services/staffGroups.js";
 import { formIncludesOffice, isOffice } from "../services/officeSites.js";
 import {
-  baseLanguage, cleanValues, conditionPasses, editLocks, formatValue, isEmptyValue, isInputField, renderTemplate, translator, validateValues, visibleFieldIds,
+  cleanValues, conditionPasses, editLocks, formatValue, isEmptyValue, isInputField, renderTemplate, validateValues, visibleFieldIds,
   type Field, type FormDoc, type Values,
 } from "./engine.js";
 import { readDoc, versionDoc } from "./service.js";
 import { buildExport } from "../apps/exports.js";
 import type { ExportDocument } from "../apps/exportDocuments.js";
 import { deviceLabel, fillMeta, fillMinutes } from "./fillMeta.js";
-import { languageInfo } from "../services/languages.js";
 import { entryTenantId } from "./entryTenant.js";
 import { noteResidents } from "../services/entryResidents.js";
 import { CLINICAL_REFUSAL, PART2_NOTICE, PART2_NOTICE_SHORT, auditClinicalExport, clinicalBlocked, isClinicalForm } from "./clinical.js";
@@ -258,8 +256,6 @@ export interface SubmitInput {
   /** The device it was filled on and the seconds it took (forms/fillMeta.ts), as the fill page measured them. */
   deviceKind?: string | null;
   fillSeconds?: number | null;
-  /** The language the form was shown in: its answer checks speak it too (a refused answer's message). */
-  language?: string | null;
   /** Messages from custom code blocks that reported themselves invalid. */
   codeErrors?: Record<string, string>;
   /** Machine callers with no person: the site ids they may use (null = every site). */
@@ -397,9 +393,7 @@ export async function submitEntry(input: SubmitInput) {
   }
 
   const values = cleanValues(filled.doc, input.values ?? {});
-  // An answer refused here is shown to the person in the language they filled it in.
-  const shownIn = input.language && input.language !== baseLanguage(filled.doc) ? (await languageInfo([input.language]))[0] : undefined;
-  const errors = validateValues(filled.doc, values, { codeErrors: input.codeErrors, tr: translator(shownIn?.ui) });
+  const errors = validateValues(filled.doc, values, { codeErrors: input.codeErrors });
   await resolveLookups(filled.doc, form, values, { user, machineSiteIds: input.machineSiteIds }, errors);
   // A form without a required site but with a Site field: the entry belongs to that site.
   if (!siteId) {
@@ -445,8 +439,6 @@ export async function submitEntry(input: SubmitInput) {
   await openFollowUp(form, entry.id);
   // Waits for its sign-offs (a supervisor's signature) when it needs any.
   await openSignOffs(form, filled.doc, entry);
-  // Its dates marked for the calendar (a next appointment) go on theirs.
-  await syncEntryDates(form, filled.doc, entry);
 
   // The roster hears that these residents were seen.
   for (const f of filled.doc.fields) {
@@ -723,7 +715,6 @@ export function entryRow(e: FormEntry & { site?: { name: string; code: string } 
     createdAt: e.createdAt,
     deviceKind: e.deviceKind,
     fillSeconds: e.fillSeconds,
-    language: e.language,
     updatedAt: e.updatedAt,
     updatedByName: e.updatedByName,
     voidedAt: e.voidedAt,
@@ -945,7 +936,6 @@ async function saveEdit(form: BuiltForm, doc: FormDoc, entry: FormEntry, incomin
 
   const updated = (await prisma.formEntry.findUnique({ where: { id: entry.id } }))!;
   if (signOff?.opened.length) askAfterEdit(form, updated, signOff.opened);
-  await syncEntryDates(form, doc, updated);
   return updated;
 }
 

@@ -6,7 +6,6 @@ import { asyncHandler, badRequest, HttpError } from "../http.js";
 import { createEntry, guestFor, requireOpen, runAction } from "../apps/runtime.js";
 import { uploadAppFile } from "../apps/files.js";
 import { fillMetaFields } from "../forms/fillMeta.js";
-import { appLanguages } from "../apps/languages.js";
 import { formIncludesOffice, notOffice, OFFICE } from "../services/officeSites.js";
 import { linkUsed, resolveShare } from "../services/shareLinks.js";
 import { noteActionFailure } from "../services/devlog.js";
@@ -55,7 +54,6 @@ appShareRouter.get(
       offlineActions: [],
       tutorial: null,
       share: { sharedBy: link.userName, expiresAt: link.expiresAt, sites },
-      ...(await appLanguages(app)),
     });
   })
 );

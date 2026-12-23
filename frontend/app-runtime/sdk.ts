@@ -19,17 +19,6 @@ interface AppContext {
   device: Device;
   ai?: { receipts?: boolean };
   products?: boolean;
-  /** The language it's shown in, the ones the form offers (its own first), and that language's words (lang/<code>.json). */
-  lang?: string;
-  languages?: Language[];
-  strings?: Record<string, string>;
-}
-
-export interface Language {
-  code: string;
-  name: string;
-  native: string;
-  dir: "ltr" | "rtl";
 }
 
 export interface Device {
@@ -48,14 +37,6 @@ function applyDevice(d: Device | undefined) {
   root.dataset.device = d.kind;
   root.dataset.orientation = d.orientation;
   root.dataset.bp = d.breakpoints.join(" ");
-}
-
-/** The page's language on <html>: screen readers read it right, and rtl: classes and logical margins follow. */
-function applyLanguage(c: AppContext) {
-  const root = document.documentElement;
-  const lang = c.lang ?? "en";
-  root.lang = lang;
-  root.dir = c.languages?.find((l) => l.code === lang)?.dir ?? "ltr";
 }
 
 let ctx: AppContext | null = null;
@@ -80,7 +61,6 @@ export function onHostMessage(data: { t: string; [k: string]: unknown }) {
   } else if (data.t === "context") {
     ctx = data.context as AppContext;
     applyDevice(ctx.device);
-    applyLanguage(ctx);
     ctxListeners.forEach((l) => l());
   } else if (data.t === "event") {
     eventListeners.get(data.name as string)?.forEach((l) => l(data.payload));
@@ -118,34 +98,6 @@ export function useApp(): AppContext {
 /** The device the form is being used on (the real window, not the frame), kept current. */
 export function useDevice(): Device {
   return useApp().device;
-}
-
-/** "Hello {name}" with { name: "Ana" } → "Hello Ana". */
-function fillWords(text: string, vars?: Record<string, string | number>) {
-  return vars ? text.replace(/\{(\w+)\}/g, (m, k: string) => (k in vars ? String(vars[k]) : m)) : text;
-}
-
-/** A page's words in the language it's shown in: lang/<code>.json's, or the words as written when it has none for them. */
-export function t(text: string, vars?: Record<string, string | number>): string {
-  const own = ctx?.strings?.[text];
-  return fillWords(own && own.trim() ? own : text, vars);
-}
-
-/** The form in other languages (form.json "languages", lang/<code>.json); re-renders when the language changes. */
-export function useLanguage() {
-  const c = useApp();
-  const lang = c?.lang ?? "en";
-  const languages = c?.languages ?? [];
-  const strings = c?.strings;
-  // A new t for each language, so a component memoising on it re-renders on a switch.
-  const tr = useCallback((text: string, vars?: Record<string, string | number>) => fillWords(strings?.[text]?.trim() ? strings[text] : text, vars), [strings]);
-  return {
-    lang,
-    languages,
-    dir: (languages.find((l) => l.code === lang)?.dir ?? "ltr") as "ltr" | "rtl",
-    setLanguage: (code: string) => void call("app.setLanguage", code),
-    t: tr,
-  };
 }
 
 export const app = {

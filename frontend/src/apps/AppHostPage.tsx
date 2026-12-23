@@ -18,8 +18,6 @@ import { AppFrame, type ConsoleLine } from "./AppFrame";
 import { useAppRuntime, type PageWidth } from "./api";
 import { LockFormButton, useLocked } from "@/components/shell/FormLock";
 import { onQueueChange, queueStatus, type QueueStatus } from "./queue";
-import { useFormLanguage } from "@/lib/languages";
-import { LanguageMenu } from "@/components/formkit/LanguageSwitch";
 
 /**
  * The form's Notifications tab: its routing (who's told about what), for
@@ -33,7 +31,7 @@ const RoutingEditor = lazyScreen(() => import("@/screens/admin/Routing"), "Routi
 /** A code form: its tabs across the top, the current page in a sandboxed frame below. */
 export function AppHostPage() {
   const { slug = "", page } = useParams();
-  const { can, user } = useAuth();
+  const { can } = useAuth();
   // Handed to a resident (lib/formLock.ts): only the page they're on — no other tabs, Notifications or Edit.
   const locked = Boolean(useLocked());
   const canRoute = can("forms.manage") && !locked;
@@ -82,8 +80,6 @@ export function AppHostPage() {
   });
   const startTutorial = tutorial.start;
   useEffect(() => setFrameTutorialStarter(startTutorial), [startTutorial]);
-  // form.json "languages": the switch in the header, and the language handed to the page (useLanguage in @lcs/sdk).
-  const language = useFormLanguage(slug, runtime?.languages, { url: search.get("lang"), profile: user?.language, signedIn: true });
 
   if (isLoading) return <LoadingState />;
   if (error || !runtime) {
@@ -104,7 +100,7 @@ export function AppHostPage() {
   // Opened from another screen (?back=, e.g. an entry from a resident's profile): a way back there, kept
   // while the person moves around the form, and never handed to the form's page as one of its params.
   const back = locked ? null : backFrom(search);
-  const { draft: _draft, back: _back, backLabel: _backLabel, lang: _lang, ...params } = Object.fromEntries(search.entries());
+  const { draft: _draft, back: _back, backLabel: _backLabel, ...params } = Object.fromEntries(search.entries());
   const withDraft = (prm: Record<string, string>) => {
     const q = new URLSearchParams(prm);
     if (draft) q.set("draft", "1");
@@ -143,7 +139,6 @@ export function AppHostPage() {
           <>
             {draft && <span className="rounded-pill bg-status-violetBg px-2 py-0.5 text-micro font-bold text-status-violetText">Draft</span>}
             <QueueBadge slug={slug} />
-            {language.multiple && <LanguageMenu languages={language.languages} lang={language.lang} onChange={language.setLang} t={language.tr} />}
             {tutorial.available && (
               <button type="button" data-tour="app-help" onClick={() => tutorial.start()} className={headerLinkClass} title="Show me how this form works">
                 <CircleHelp className="h-3.5 w-3.5" /> <span className="hidden sm:inline">Show me how</span>
@@ -191,8 +186,6 @@ export function AppHostPage() {
           onSetParams={(prm) => setSearch(new URLSearchParams(withDraft(prm).slice(1)), { replace: true })}
           onFocus={(on) => setAppFocus(on && !desktop)}
           onConsole={relay}
-          lang={language.lang}
-          onLanguage={language.setLang}
         />
         </div>
         </div>
