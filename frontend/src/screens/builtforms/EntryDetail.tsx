@@ -498,7 +498,7 @@ function SignOffPanel({ slug, id, signOffs, onSigned }: { slug: string; id: stri
 function signOffLine(s: SignOffState): string {
   // s.who / s.backup.who are the server's own words (services/signOff.ts describeSigners), shown as they come.
   if (s.signed) return s.signed.backup ? t("Signed by {name} (backup), {when}", { name: s.signed.byName, when: formatDateTime(s.signed.at) }) : t("Signed by {name}, {when}", { name: s.signed.byName, when: formatDateTime(s.signed.at) });
-  if (s.after) return s.who === "whoever filed it" ? t("After {after}. Then whoever filed it signs it.", { after: s.after }) : t("After {after}. Then {who} sign it.", { after: s.after, who: s.who });
+  if (s.after) return t("After {after}. Then {who} sign it.", { after: s.after, who: s.who });
   const backup = !s.backup
     ? ""
     : s.backup.asked
@@ -552,7 +552,7 @@ function SignDialog({ slug, id, signOff, onClose, onSigned }: { slug: string; id
                 const set = (v: string) => setAnswers((x) => ({ ...x, [f.id]: v }));
                 const choices = f.choices ?? [];
                 return (
-                  <Field key={f.id} label={f.required ? f.label || f.id : t("{label} (optional)", { label: f.label || f.id })} hint={errors[f.id] ?? f.description} className={f.type === "textarea" ? "sm:col-span-2" : undefined}>
+                  <Field key={f.id} label={f.required ? f.label || f.id : t("{label} (optional)", { label: f.label || f.id })} hint={errors[f.id] ?? f.description}>
                     {choices.length ? (
                       <Select
                         aria-label={f.label}

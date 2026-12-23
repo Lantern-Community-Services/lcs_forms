@@ -28,9 +28,7 @@ import {
  * A third: a code form's server code (ctx.calendar.form), for the events that
  * form owns, e.g. an event request put on the calendar while it waits for
  * approval (`pending`). Nobody changes those on the calendar itself; they
- * change with the form. And dates people put on a form (a client's next
- * appointment, services/entryDates.ts): on the calendar of whoever filed it, and
- * seen by nobody else, Admins included (`privateToId`).
+ * change with the form.
  * Days and times are New York wall-clock text; see schema.prisma.
  */
 
@@ -250,27 +248,24 @@ const managesAll = (req: Request) => Boolean(req.user?.permissions.includes("cal
  * them theirs, so they can't touch what other sites see. Nobody, for an event
  * a code form owns: it changes with the form (see FormOwner).
  */
-export function canChangeEvent(req: Request, ev: { allSites: boolean; siteIds: string[]; sourceFormId?: string | null; privateToId?: string | null }): boolean {
-  if (ev.sourceFormId || ev.privateToId) return false;
+export function canChangeEvent(req: Request, ev: { allSites: boolean; siteIds: string[]; sourceFormId?: string | null }): boolean {
+  if (ev.sourceFormId) return false;
   if (managesAll(req)) return true;
   if (!req.user?.permissions.includes("calendar.edit")) return false;
   return !ev.allSites && ev.siteIds.length > 0 && ev.siteIds.every((id) => canAccessSite(req, id));
 }
 
-function assertCanChange(req: Request, ev: { allSites: boolean; siteIds: string[]; sourceFormId?: string | null; privateToId?: string | null }) {
+function assertCanChange(req: Request, ev: { allSites: boolean; siteIds: string[]; sourceFormId?: string | null }) {
   if (canChangeEvent(req, ev)) return;
-  // Someone else's own date: as if it weren't there (loadSeries).
-  if (ev.privateToId && ev.privateToId !== req.user?.userId) throw notFound("That event is no longer on the calendar.");
   if (ev.sourceFormId) throw forbidden("This event belongs to a form: change it there.");
   if (ev.allSites) throw forbidden("Only an Admin can add or change events for every site.");
   throw forbidden("You can only add or change events for your own sites.");
 }
 
-const sitesOf = (ev: { allSites: boolean; sites: { siteId: string }[]; sourceFormId?: string | null; privateToId?: string | null }) => ({
+const sitesOf = (ev: { allSites: boolean; sites: { siteId: string }[]; sourceFormId?: string | null }) => ({
   allSites: ev.allSites,
   siteIds: ev.sites.map((s) => s.siteId),
   sourceFormId: ev.sourceFormId ?? null,
-  privateToId: ev.privateToId ?? null,
 });
 
 /**
@@ -356,9 +351,8 @@ function assertFormSites(input: { allSites: boolean }) {
   if (input.allSites) throw forbidden("A form's own events are for chosen sites, not every site.");
 }
 
-/** Can this person see this event: it's for every site, or for one of theirs; one person's own date, only them. */
-function canSee(req: Request, ev: { allSites: boolean; sites: { siteId: string }[]; privateToId: string | null }): boolean {
-  if (ev.privateToId) return ev.privateToId === req.user?.userId;
+/** Can this person see this event: it's for every site, or for one of theirs. */
+function canSee(req: Request, ev: { allSites: boolean; sites: { siteId: string }[] }): boolean {
   const mine = req.user?.siteIds;
   return ev.allSites || mine === null || mine === undefined || ev.sites.some((s) => mine.includes(s.siteId));
 }
@@ -387,8 +381,6 @@ export interface Occurrence extends When {
   pending: boolean;
   /** The code form that owns it (open /apps/<slug>), with its reference. */
   source: { slug: string; title: string; ref: string | null } | null;
-  /** Only the person asking sees it: a date they put on the form in `source`, whose entry is its `ref` (/f/<slug>/entries/<ref>). */
-  onlyMe: boolean;
   /** The room it books (the Main Office's conference rooms), if any. */
   room: { id: string; name: string; siteName: string } | null;
 }
@@ -418,7 +410,6 @@ function occurrenceOf(ev: SeriesRow, rule: Recurrence | null, date: string, ex: 
     teamsJoinUrl: ev.teamsJoinUrl,
     pending: ev.pending,
     source: sourceOf(ev),
-    onlyMe: Boolean(ev.privateToId),
     room: roomOf(ev),
   };
 }
@@ -460,16 +451,11 @@ export async function loadOccurrences(req: Request, query: Record<string, unknow
 
   // An admin looking at all sites sees everything, including events for sites
   // since closed. Anyone else: the sites in view.
-  // Their own dates (privateToId) come with them, wherever they're for; nobody else's do.
   const asked = typeof query.site === "string" && query.site.trim() !== "";
-  const inSites: Prisma.CalendarEventWhereInput | null =
-    req.user!.siteIds === null && !asked ? null : { sites: { some: { siteId: { in: (await sitesInScope(req, query.site, { office: true })).map((s) => s.id) } } } };
-  const siteFilter: Prisma.CalendarEventWhereInput = {
-    OR: [
-      { privateToId: null, ...(inSites ? { OR: [{ allSites: true }, inSites] } : {}) },
-      { privateToId: req.user!.userId, ...(asked && inSites ? inSites : {}) },
-    ],
-  };
+  const siteFilter: Prisma.CalendarEventWhereInput =
+    req.user!.siteIds === null && !asked
+      ? {}
+      : { OR: [{ allSites: true }, { sites: { some: { siteId: { in: (await sitesInScope(req, query.site, { office: true })).map((s) => s.id) } } } }] };
 
   const rows = await prisma.calendarEvent.findMany({
     where: {

@@ -528,6 +528,19 @@ const words: Record<string, string> = {
   "Offline due to property damage": "Fuera de servicio por daños",
   "Temporarily housing another tenant": "Aloja temporalmente a otro inquilino",
   "Ready for occupancy": "Lista para ocupar",
+  // Only prod's code (before case management's applicant intake) shows these.
+  "1 open applicant needs one too: {list}. Accept them first to move them in.": "1 solicitante abierto también necesita una: {list}. Acéptelo primero para registrar su ingreso.",
+  "{n} open applicants need one too: {list}. Accept them first to move them in.": "{n} solicitantes abiertos también necesitan una: {list}. Acéptelos primero para registrar su ingreso.",
+  "{n} open applicants need one too: {list} and {more} more. Accept them first to move them in.": "{n} solicitantes abiertos también necesitan una: {list} y {more} más. Acéptelos primero para registrar su ingreso.",
+  "Nobody on {site}'s roster is waiting to move in. Add them to the roster first.": "Nadie en la lista de {site} está esperando ingresar. Agréguelo primero a la lista.",
+  "Moving in starts their checklist: Initial Assessment and Face Sheet in 3 days, HMIS Project Start and Psychosocial in 30, a Housing Assessment every month.": "El ingreso inicia su lista de tareas: Initial Assessment y Face Sheet en 3 días, HMIS Project Start y Psychosocial en 30, y un Housing Assessment cada mes.",
+  "Offered when someone moves in.": "Se ofrece cuando alguien ingresa.",
+  "Paperwork each resident is owed since moving in: assessments, face sheets, monthly housing assessments.": "Trámites pendientes de cada residente desde su ingreso: evaluaciones, hojas de datos, evaluaciones de vivienda mensuales.",
+  "planned {date}": "previsto el {date}",
+  "unit": "unidad",
+  "Ready for this {type}:": "Listos para {type}:",
+  "1 applicant needs a {type}": "1 solicitante busca {type}",
+  "{n} applicants need a {type}": "{n} solicitantes buscan {type}",
 };
 
 export default words;

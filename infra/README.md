@@ -51,16 +51,28 @@ The `environment` tag is the source of truth for what is production, not the nam
 
 ## How a change ships
 
-1. Branch from `main`, open a PR. `main` is protected; nobody pushes to it directly.
-2. Merge → `.github/workflows/cd-forms.yml` builds both images, tags them with the commit SHA, pushes
-   to `acrlcsforms`, and deploys to **dev**. The api runs `prisma migrate deploy` on that first start
-   (`RUN_MIGRATIONS=then-start` for the deploy). The job waits until `/api/health/deploy` reports the
-   new commit and the commit's newest migration, then clears the flag; if that never happens it puts
-   the previous api image back and fails.
-3. The **prod** job waits for an approval in GitHub (Environments → prod → required reviewers).
-   Approve, and the same images go to production.
-4. Rollback = rerun the workflow on the last good commit, or set the previous image tag on the web apps.
-   Schema never rolls back; write a forward migration.
+Each site deploys from its own branch: **`dev` → the dev site, `main` → prod**. `main` always holds
+what prod runs, or is about to.
+
+1. **Everyday work:** branch from `dev`, open a PR into `dev`. Merge → `.github/workflows/cd-forms.yml`
+   builds the images, tags them with the commit SHA, pushes them to `acrlcsforms`, and deploys to
+   **dev**. Prod isn't touched.
+2. **A release (everything on dev):** open a PR from `dev` into `main`. `main` is protected; nobody
+   pushes to it directly. Merge → the images are built for prod, and the **prod** job waits for an
+   approval in GitHub (Environments → prod → required reviewers). Unfinished features ship switched
+   off (Admin → Settings → Case management).
+3. **One fix for prod on its own:** branch from `main`, make or cherry-pick the fix, open a PR into
+   `main`, merge and approve.
+4. **After 2 or 3, merge `main` back into `dev`** with a merge commit, never a squash: git uses that
+   history to know what each branch already has. Don't take work out of `main` to hold it back from
+   prod: leave it on `dev`.
+
+Each deploy runs `prisma migrate deploy` on the api's first start (`RUN_MIGRATIONS=then-start` for the
+deploy). The job waits until `/api/health/deploy` reports the new commit and the commit's newest
+migration, then clears the flag; if that never happens it puts the previous api image back and fails.
+
+Rollback = rerun the workflow on the last good commit, or set the previous image tag on the web apps.
+Schema never rolls back; write a forward migration.
 
 The workflow authenticates with OIDC against `id-forms-deploy`; there are no stored cloud secrets in
 GitHub. Per-environment values are GitHub environment variables (`AZURE_CLIENT_ID`, `AZURE_TENANT_ID`,
