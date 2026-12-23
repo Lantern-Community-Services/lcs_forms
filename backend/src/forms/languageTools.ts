@@ -1,7 +1,7 @@
 import { z } from "zod";
 import { HttpError, badRequest } from "../http.js";
 import type { Actor } from "../services/audit.js";
-import { removeLanguage, saveLanguage, saveLanguageInput, siteCoverage, siteLanguages, uiCoverage, type Language } from "../services/languages.js";
+import { contentCoverage, removeLanguage, saveLanguage, saveLanguageInput, siteCoverage, siteLanguages, uiCoverage, type Language } from "../services/languages.js";
 import { SITE_TEXT } from "../services/siteText.js";
 import { FORM_UI_TEXT, baseLanguage, formLanguages, mergeTranslation, missingTranslations, translationSource, type FormDoc } from "./engine.js";
 import { findAnyForm, readDoc, saveDraft } from "./service.js";
@@ -30,11 +30,12 @@ export function registerLanguageTools(tool: ToolRegistrar, need: (scope: string)
     builtIn: l.builtIn,
     siteWords: l.code === "en" ? "the site's own" : counts(siteCoverage(l)),
     formWords: l.code === "en" ? "the forms' own" : counts(uiCoverage(l)),
+    contentWords: l.code === "en" ? "as written" : Object.keys(l.content).length,
   });
 
   tool(
     "list_languages",
-    "The site's languages: code, name, its own name (shown on Profile and on a form's language switch), whether it's on, and how many of its words it has — siteWords: the site's own (menus, pages, buttons: people who pick it on their Profile see the whole site in it), formWords: the forms' own (buttons, steps, answer checks). English is the site's own. A form is offered in a language when it's on here and the form has words for it (set_form_translation). Switching a language off hides it from Profile and every form.",
+    "The site's languages: code, name, its own name (shown on Profile and on a form's language switch), whether it's on, and how many of its words it has — siteWords: the site's own (menus, pages, buttons: people who pick it on their Profile see the whole site in it), formWords: the forms' own (buttons, steps, answer checks), contentWords: how many of the catalog's and forms' titles it has (get_language part \"content\"). English is the site's own. A form is offered in a language when it's on here and the form has words for it (set_form_translation). Switching a language off hides it from Profile and every form.",
     {},
     async () => {
       need("forms:build");
@@ -45,8 +46,8 @@ export function registerLanguageTools(tool: ToolRegistrar, need: (scope: string)
 
   tool(
     "get_language",
-    "One language's words, English → this language (null: still shows in English). part \"forms\": the words forms show around their questions (Next, Submit, \"This is required.\", the name and address parts…), changed with save_language's ui. part \"site\": the site's own words (menus, pages, buttons, messages; over a thousand), changed with save_language's site; a key that starts with [something] is the same English in another sense (\"[status] Open\" vs \"Open\" the button). Without part, both. missing: true lists only the ones still in English. Placeholders in braces ({n}, {date}, {name}…) are filled in, so keep them.",
-    { code, part: z.enum(["forms", "site"]).optional(), missing: z.boolean().optional().describe("Only the words it doesn't have yet") },
+    "One language's words, English → this language (null: still shows in English). part \"forms\": the words forms show around their questions (Next, Submit, \"This is required.\", the name and address parts…), changed with save_language's ui. part \"site\": the site's own words (menus, pages, buttons, messages; over a thousand), changed with save_language's site; a key that starts with [something] is the same English in another sense (\"[status] Open\" vs \"Open\" the button). part \"content\": what people wrote that the site shows around forms — every catalog category's name and description, every card's title and description, every published form's title — as written → this language, changed with save_language's content (a form's own title inside the form comes from its own translation: set_form_translation). Without part, forms and site. missing: true lists only the ones still in English. Placeholders in braces ({n}, {date}, {name}…) are filled in, so keep them.",
+    { code, part: z.enum(["forms", "site", "content"]).optional(), missing: z.boolean().optional().describe("Only the words it doesn't have yet") },
     async ({ code, part, missing }) => {
       need("forms:build");
       const lang = (await siteLanguages()).find((l) => l.code === code);
@@ -59,6 +60,12 @@ export function registerLanguageTools(tool: ToolRegistrar, need: (scope: string)
         }
         return out;
       };
+      if (part === "content") {
+        const { texts } = await contentCoverage(lang);
+        // Words kept for a text the catalog doesn't show any more (a card renamed since): harmless, listed to tidy up.
+        const unused = lang.code === "en" ? [] : Object.keys(lang.content).filter((k) => !texts.includes(k));
+        return { ...summary(lang), content: words(texts, lang.content), ...(unused.length ? { unused } : {}) };
+      }
       return {
         ...summary(lang),
         ...(part !== "site" ? { words: words(FORM_UI_TEXT, lang.ui) } : {}),
@@ -70,7 +77,7 @@ export function registerLanguageTools(tool: ToolRegistrar, need: (scope: string)
 
   tool(
     "save_language",
-    "Add a language to the site, or change one: its name in English and in itself, right-to-left, on/off, the site's own words (site) and the forms' own words (ui) — each English → this language, merged over what it has; null puts one back to the built-in or English. A new language needs name and native. Takes effect at once (Profile, the site, every form that has words for it); nothing to publish. get_language lists the words.",
+    "Add a language to the site, or change one: its name in English and in itself, right-to-left, on/off, the site's own words (site), the forms' own words (ui) and what people wrote that the site shows around forms (content: form titles, catalog cards and categories, as written) — each English → this language, merged over what it has; null puts one back to the built-in or English. A new language needs name and native. Takes effect at once (Profile, the site, every form that has words for it); nothing to publish. get_language lists the words.",
     { ...saveLanguageInput.shape, code },
     async (input) => {
       need("forms:build");
@@ -149,7 +156,7 @@ export function registerLanguageTools(tool: ToolRegistrar, need: (scope: string)
 
   tool(
     "set_form_translation",
-    "Save a form's words in one language into its draft (publish to make them live), which also starts offering the form in that language. Basic form: `translation` shaped like get_form_translation's source — { title, description, submitLabel, confirmation, closedMessage, fields: { <field id>: { label, description, placeholder, content, consentText, nextLabel, addLabel, patternMessage, suffix, choices: { <choice value>: label }, statements: { <row value>: label } } } } — merged over what's there (null takes a word out). Code form: `words` — { \"text as written in t()\": \"translation\" } — merged into lang/<code>.json, and the language added to form.json \"languages\". remove: true stops offering the form in that language (its words go).",
+    "Save a form's words in one language into its draft (publish to make them live), which also starts offering the form in that language. Basic form: `translation` shaped like get_form_translation's source — { title, description, submitLabel, confirmation, closedMessage, fields: { <field id>: { label, description, placeholder, content, consentText, nextLabel, addLabel, patternMessage, suffix, choices: { <choice value>: label }, statements: { <row value>: label } } }, tutorial: { title, steps: { <step id or number>: { title, body } } } } — merged over what's there (null takes a word out). Code form: `words` — { \"text as written in t()\": \"translation\" } — merged into lang/<code>.json, and the language added to form.json \"languages\". remove: true stops offering the form in that language (its words go).",
     {
       form: z.string().describe("The form's id or slug (basic or code form)"),
       language: code,

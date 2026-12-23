@@ -6,7 +6,7 @@ import { Button } from "@/components/ui/button";
 import { relativeDayName, whenText } from "@/lib/calendar";
 import type { CalendarOccurrence, CalendarScope } from "@/lib/types";
 import { cn } from "@/lib/utils";
-import { t, tKey, tx } from "@/lib/i18n";
+import { t, tc, tKey, tx } from "@/lib/i18n";
 import { colorOf, type ColorOf } from "./colors";
 
 /**
@@ -43,7 +43,7 @@ export function EventDetail({
       footer={
         occ?.source ? (
           <Button variant="secondary" onClick={() => navigate(sourceLink(occ.source!))} className="min-h-[44px] flex-1 md:min-h-0 md:flex-none">
-            <ExternalLink className="h-4 w-4" /> {t("Open in {form}", { form: occ.source.title })}
+            <ExternalLink className="h-4 w-4" /> {t("Open in {form}", { form: tc(occ.source.title) })}
           </Button>
         ) : occ?.canEdit ? (
           <>
@@ -66,7 +66,7 @@ export function EventDetail({
                 {occ.source
                   ? tx("{needs} It goes to Outlook once it's approved in {form}.", {
                       needs: <span className="font-semibold">{t("Needs approval.")}</span>,
-                      form: occ.source.title,
+                      form: tc(occ.source.title),
                     })
                   : tx("{needs} It goes to Outlook once it's approved.", { needs: <span className="font-semibold">{t("Needs approval.")}</span> })}
               </span>

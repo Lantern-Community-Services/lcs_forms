@@ -1655,7 +1655,17 @@ export interface FormTranslation {
   closedMessage?: string;
   /** By field id (questions inside a repeater too). */
   fields?: Record<string, FieldTranslation>;
+  /** The form's tutorial ("tutorial"): its title, and each step's title and body by tutorialStepKey. */
+  tutorial?: TutorialTranslation;
 }
+
+export interface TutorialTranslation {
+  title?: string;
+  steps?: Record<string, { title?: string; body?: string }>;
+}
+
+/** A tutorial step's key in a translation: its id, or its number from 1 when it has none. */
+export const tutorialStepKey = (s: Pick<TutorialStep, "id">, i: number): string => s.id?.trim() || String(i + 1);
 
 const FIELD_TEXT_KEYS = ["label", "description", "placeholder", "content", "consentText", "nextLabel", "addLabel", "patternMessage", "suffix"] as const;
 
@@ -1747,6 +1757,18 @@ export function localizeDoc(doc: FormDoc, lang: string | null | undefined): Form
     description: tx.description?.trim() ? tx.description : doc.description,
     fields: doc.fields.map((f) => localizeField(f, tx)),
     settings,
+    tutorial: doc.tutorial && tx.tutorial ? localizeTutorial(doc.tutorial, tx.tutorial) : doc.tutorial,
+  };
+}
+
+function localizeTutorial(t: FormTutorial, tx: TutorialTranslation): FormTutorial {
+  return {
+    ...t,
+    title: tx.title?.trim() || t.title,
+    steps: t.steps.map((s, i) => {
+      const w = tx.steps?.[tutorialStepKey(s, i)];
+      return w ? { ...s, title: w.title?.trim() || s.title, body: w.body?.trim() ? w.body : s.body } : s;
+    }),
   };
 }
 
@@ -1780,6 +1802,12 @@ export function translationSource(doc: FormDoc): FormTranslation {
   const fields: Record<string, FieldTranslation> = {};
   doc.fields.forEach((f) => fieldSource(f, fields));
   out.fields = fields;
+  if (doc.tutorial?.steps.length) {
+    out.tutorial = {
+      ...(doc.tutorial.title?.trim() ? { title: doc.tutorial.title } : {}),
+      steps: Object.fromEntries(doc.tutorial.steps.map((s, i) => [tutorialStepKey(s, i), { title: s.title, ...(s.body?.trim() ? { body: s.body } : {}) }])),
+    };
+  }
   return out;
 }
 
@@ -1795,6 +1823,12 @@ export function missingTranslations(doc: FormDoc, lang: string): string[] {
     for (const k of FIELD_TEXT_KEYS) if (f[k] && !has(t[k])) missing.push(`fields.${id}.${k}`);
     for (const [v] of Object.entries(f.choices ?? {})) if (!has(t.choices?.[v])) missing.push(`fields.${id}.choices.${v}`);
     for (const [v] of Object.entries(f.statements ?? {})) if (!has(t.statements?.[v])) missing.push(`fields.${id}.statements.${v}`);
+  }
+  if (src.tutorial) {
+    if (src.tutorial.title && !has(tx.tutorial?.title)) missing.push("tutorial.title");
+    for (const [k, s] of Object.entries(src.tutorial.steps ?? {})) {
+      for (const part of ["title", "body"] as const) if (s[part] && !has(tx.tutorial?.steps?.[k]?.[part])) missing.push(`tutorial.steps.${k}.${part}`);
+    }
   }
   return missing;
 }
@@ -1844,6 +1878,22 @@ export function pruneTranslations(doc: FormDoc): FormDoc {
       if (Object.keys(kept).length) fields[id] = kept;
     }
     if (Object.keys(fields).length) t.fields = fields;
+    // The tutorial's words, for the steps it still has.
+    if (doc.tutorial && tx.tutorial) {
+      const keys = new Set(doc.tutorial.steps.map((s, i) => tutorialStepKey(s, i)));
+      const steps: Record<string, { title?: string; body?: string }> = {};
+      for (const [k, w] of Object.entries(tx.tutorial.steps ?? {})) {
+        if (!keys.has(k) || !w) continue;
+        const kept: { title?: string; body?: string } = {};
+        if (w.title?.trim()) kept.title = w.title;
+        if (w.body?.trim()) kept.body = w.body;
+        if (Object.keys(kept).length) steps[k] = kept;
+      }
+      const tt: TutorialTranslation = {};
+      if (tx.tutorial.title?.trim()) tt.title = tx.tutorial.title;
+      if (Object.keys(steps).length) tt.steps = steps;
+      if (Object.keys(tt).length) t.tutorial = tt;
+    }
     // A language with nothing in it yet is kept: adding it is how a form starts being offered in it.
     out[code] = t;
   }

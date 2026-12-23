@@ -6,7 +6,7 @@ import { useLocked } from "@/components/shell/FormLock";
 import { useAuth } from "@/lib/auth";
 import { useFillForm } from "@/lib/builder";
 import { useDeviceKind } from "@/lib/device";
-import { t } from "@/lib/i18n";
+import { t, tc } from "@/lib/i18n";
 
 /**
  * Every basic-form tab lines up at this width, whichever tab is open: the same as Page's own
@@ -39,7 +39,8 @@ export function BuiltFormHeader({
   const locked = Boolean(useLocked());
   const desktop = useDeviceKind() === "desktop";
 
-  const title = shownTitle || (data?.doc.title ?? data?.form.title ?? fallback?.title ?? "");
+  // On the fill page, the title in the form's own language; elsewhere (Entries…) the site's (tc).
+  const title = shownTitle || tc(data?.doc.title ?? data?.form.title ?? fallback?.title ?? "");
   const formId = data?.form.id ?? fallback?.id;
   const isAdmin = (data?.isAdmin ?? fallback?.isAdmin ?? false) && can("forms.manage");
   const canReadEntries = data?.canReadEntries ?? fallback?.canReadEntries ?? false;

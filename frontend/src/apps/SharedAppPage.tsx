@@ -6,7 +6,7 @@ import { LoadingState } from "@/components/ui/misc";
 import { ThemedLogo } from "@/components/shell/ThemedLogo";
 import { errorMessage } from "@/lib/utils";
 import { AppFrame } from "./AppFrame";
-import { useFormLanguage } from "@/lib/languages";
+import { formWordsFor, useFormLanguage } from "@/lib/languages";
 import { LanguageMenu } from "@/components/formkit/LanguageSwitch";
 import { shareApi } from "./api";
 import { t } from "@/lib/i18n";
@@ -45,7 +45,7 @@ export function SharedAppPage({ token }: { token: string }) {
     );
   }
   return (
-    <Shell title={runtime.form.title} sharedBy={runtime.share?.sharedBy} switcher={language.multiple ? <LanguageMenu languages={language.languages} lang={language.lang} onChange={language.setLang} t={language.tr} /> : null}>
+    <Shell title={formWordsFor(runtime.strings, language.lang, language.own)(runtime.form.title)} sharedBy={runtime.share?.sharedBy} switcher={language.multiple ? <LanguageMenu languages={language.languages} lang={language.lang} onChange={language.setLang} t={language.tr} /> : null}>
       <AppFrame
         runtime={runtime}
         slug={runtime.form.slug}
