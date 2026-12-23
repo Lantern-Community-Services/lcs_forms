@@ -396,5 +396,18 @@ const words: Record<string, string> = {
   "iPhone HEIC photos can't be shown here. Take the photo in the app, or save it as JPEG.":
     "Las fotos HEIC de iPhone no se pueden mostrar aquí. Tome la foto en la aplicación o guárdela como JPEG.",
   "There's no preview for this kind of file. Download it to open it.": "No hay vista previa para este tipo de archivo. Descárguelo para abrirlo.",
+
+  // ── components/formkit/serverDrafts.tsx (a basic form's unfinished answers, before it opens) ──
+  "Carry on where you left off?": "¿Quiere seguir donde lo dejó?",
+  "You have unfinished answers saved for this form.": "Tiene respuestas sin terminar guardadas para este formulario.",
+  "Saved {when}": "Guardado {when}",
+  "Saved {when} on this device": "Guardado {when} en este dispositivo",
+  "Saved {when} · last open on this device": "Guardado {when} · abierto por última vez en este dispositivo",
+  "Resume": "Continuar",
+  "Discard the unfinished answers for “{name}”? They're removed from every device.":
+    "¿Descartar las respuestas sin terminar de “{name}”? Se quitan de todos los dispositivos.",
+  "Discard {name}": "Descartar {name}",
+  "Start new": "Empezar de nuevo",
+  "Unfinished answers are kept for 30 days.": "Las respuestas sin terminar se guardan durante 30 días.",
 };
 export default words;

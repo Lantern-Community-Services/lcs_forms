@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef } from "react";
 import { Loader2, LocateFixed, MapPin, MapPinOff } from "lucide-react";
 import { Select } from "@/components/ui/select";
+import { useFormText } from "@/lib/languages";
 import { formatDistance, hasLocation, sitesByDistance, useCurrentPosition } from "@/lib/location";
 import type { Site } from "@/lib/types";
 import { cn } from "@/lib/utils";
@@ -35,6 +36,8 @@ export function LocatedSiteSelect({
   id?: string;
   className?: string;
 }) {
+  // In the form's language (FormRenderer's words).
+  const t = useFormText();
   const list = useMemo(() => sites ?? [], [sites]);
   const canLocate = !disabled && list.length > 1 && list.some(hasLocation);
   const { status, position, locate } = useCurrentPosition(canLocate);
@@ -84,22 +87,22 @@ export function LocatedSiteSelect({
         value={value}
         onChange={(e) => pick(e.target.value)}
         disabled={disabled || loading}
-        placeholder={loading ? "Loading…" : !value && locating ? "Finding your location…" : "Pick a site…"}
+        placeholder={loading ? t("Loading…") : !value && locating ? t("Finding your location…") : t("Pick a site…")}
         options={options}
         className={cn(className, icon && "!pl-10")}
       />
       {locating && (
-        <span className={cn(btn, "pointer-events-none text-muted")} role="status" aria-label="Finding your location">
+        <span className={cn(btn, "pointer-events-none text-muted")} role="status" aria-label={t("Finding your location")}>
           <Loader2 className="h-[18px] w-[18px] animate-spin" />
         </span>
       )}
       {!locating && pinned && (
-        <span className={cn(btn, "pointer-events-none text-status-greenText")} title="Picked from your location" aria-label="Picked from your location">
+        <span className={cn(btn, "pointer-events-none text-status-greenText")} title={t("Picked from your location")} aria-label={t("Picked from your location")}>
           <MapPin className="h-[18px] w-[18px]" />
         </span>
       )}
       {!locating && off && (
-        <button type="button" onClick={locate} className={cn(btn, "text-muted hover:text-ink")} title="Location is off — tap to try again" aria-label="Location is off. Try again">
+        <button type="button" onClick={locate} className={cn(btn, "text-muted hover:text-ink")} title={t("Location is off — tap to try again")} aria-label={t("Location is off. Try again")}>
           <MapPinOff className="h-[18px] w-[18px]" />
         </button>
       )}
@@ -108,8 +111,8 @@ export function LocatedSiteSelect({
           type="button"
           onClick={() => pick(here!.site.code)}
           className={cn(btn, "text-accent hover:bg-rowhover dark:text-white")}
-          title={`You seem to be at ${here!.site.name} — tap to switch`}
-          aria-label={`You seem to be at ${here!.site.name}. Switch to it`}
+          title={t("You seem to be at {site} — tap to switch", { site: here!.site.name })}
+          aria-label={t("You seem to be at {site}. Switch to it", { site: here!.site.name })}
         >
           <LocateFixed className="h-[18px] w-[18px]" />
         </button>
