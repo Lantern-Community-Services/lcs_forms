@@ -188,6 +188,16 @@ const itemClass = (active: boolean, phone: boolean) =>
  */
 const DOCK_LABEL = "line-clamp-2 max-w-full break-words text-center";
 
+/**
+ * On a phone a dock item is about 9 letters wide: a longer single word ("Calendario", "formularios")
+ * is set a little smaller so it isn't broken in the middle. English names are all short enough.
+ */
+function dockLabelClass(label: string, phone: boolean) {
+  if (!phone) return DOCK_LABEL;
+  const longest = Math.max(...label.split(/\s+/).map((w) => w.length));
+  return cn(DOCK_LABEL, longest > 10 ? "text-[10px]" : longest > 8 ? "text-[11px]" : null);
+}
+
 function Badge({ count }: { count: number }) {
   return (
     <span
@@ -205,7 +215,7 @@ function DockLink({ to, end, label, Icon, active, count = 0, phone, onClick, tou
   return (
     <NavLink to={to} end={end} onClick={onClick} data-tour={tour} data-ui="dock-item" data-active={active ? "" : undefined} className={itemClass(active, phone)}>
       <Icon className="h-[22px] w-[22px]" />
-      <span className={DOCK_LABEL}>{label}</span>
+      <span className={dockLabelClass(label, phone)}>{label}</span>
       {count > 0 && <Badge count={count} />}
     </NavLink>
   );
@@ -215,7 +225,7 @@ function DockButton({ label, Icon, active, onClick, phone, expanded, tour }: { l
   return (
     <button type="button" onClick={onClick} aria-expanded={expanded} aria-haspopup="dialog" data-tour={tour} data-ui="dock-item" data-active={active ? "" : undefined} className={itemClass(active, phone)}>
       <Icon className="h-[22px] w-[22px]" />
-      <span className={DOCK_LABEL}>{label}</span>
+      <span className={dockLabelClass(label, phone)}>{label}</span>
     </button>
   );
 }
