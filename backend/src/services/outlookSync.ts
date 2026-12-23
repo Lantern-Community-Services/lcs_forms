@@ -561,9 +561,17 @@ export async function syncEvent(id: string): Promise<void> {
   if (outlookId && (!organizerId || !holders.has(organizerId) || leaving.has(organizerId))) {
     // They've signed out (or left): their meeting can't be reached. The next
     // sender takes over with a new one; theirs is cancelled when they're back.
-    const next = senders.find((s) => s !== organizerId && holders.has(s) && !leaving.has(s));
+    const reachable = Boolean(organizerId && holders.has(organizerId));
+    let next: string | undefined;
+    for (const s of senders) {
+      if (s === organizerId || !holders.has(s) || leaving.has(s)) continue;
+      // While the organizer can still be reached, only to someone whose Outlook can take it: better theirs than none.
+      if (reachable && !(await canTakeOver(s, ev.teamsMeeting))) continue;
+      next = s;
+      break;
+    }
     if (next) {
-      if (organizerId && holders.has(organizerId)) replaced = { ownerId: organizerId, outlookId };
+      if (organizerId && reachable) replaced = { ownerId: organizerId, outlookId };
       else {
         if (organizerId) await toTrash(organizerId, true, outlookId, ev.title);
         await prisma.calendarEvent.update({ where: { id }, data: { outlookEventId: null, outlookOrganizerId: null, teamsJoinUrl: null, outlookHash: null } });
@@ -575,7 +583,7 @@ export async function syncEvent(id: string): Promise<void> {
       stuck = !organizerId || !holders.has(organizerId);
     }
   }
-  if (!outlookId) organizerId = senders.find((s) => holders.has(s) && !leaving.has(s)) ?? null;
+  if (!outlookId && !replaced) organizerId = senders.find((s) => holders.has(s) && !leaving.has(s)) ?? null;
 
   const fallback = new Set(copies.filter((c) => c.fallbackInvite).map((c) => c.userId));
   const hasCopy = new Set(copies.filter((c) => c.outlookEventId).map((c) => c.userId));
@@ -711,10 +719,16 @@ export async function syncEvent(id: string): Promise<void> {
       }
     }
     // Save the id before the day-by-day changes, so a failure there can't send a second meeting.
-    await prisma.$transaction([
-      prisma.calendarEvent.update({ where: { id }, data: { outlookEventId: outlookId, outlookOrganizerId: sender, teamsJoinUrl: joinUrl } }),
-      ...(replaced ? [toTrash(replaced.ownerId, true, replaced.outlookId, ev.title)] : []),
-    ]);
+    await prisma
+      .$transaction([
+        prisma.calendarEvent.update({ where: { id }, data: { outlookEventId: outlookId, outlookOrganizerId: sender, teamsJoinUrl: joinUrl } }),
+        ...(replaced ? [toTrash(replaced.ownerId, true, replaced.outlookId, ev.title)] : []),
+      ])
+      .catch(async (e: { code?: string }) => {
+        // The event was deleted here while it was being sent: call this one off too, or nothing here would know of it.
+        if (e.code === "P2025") await toTrash(sender, true, outlookId!, ev.title);
+        throw e;
+      });
     for (const x of extras) await cancelMeeting(sender, x.id, true);
     if (adopted || extras.length) {
       console.warn(
@@ -725,7 +739,7 @@ export async function syncEvent(id: string): Promise<void> {
     if (recurrence) await applyExceptions(sender, outlookId!, ev, true);
   } else if (outlookId) {
     // Nobody wants the invite any more: call the meeting off (later, if the organizer has signed out).
-    if (!stuck && organizerId) await cancelMeeting(organizerId, outlookId);
+    if (!stuck && organizerId) await cancelMeeting(organizerId, outlookId, true);
     else if (organizerId) await toTrash(organizerId, true, outlookId, ev.title);
     outlookId = null;
     joinUrl = null;
@@ -1145,6 +1159,16 @@ async function teamsAvailable(userId: string): Promise<boolean> {
   return ok;
 }
 
+/** Whether a meeting can be handed to them: their sign-in works, their calendar is here, and it can host Teams if that's needed. */
+async function canTakeOver(userId: string, teams: boolean): Promise<boolean> {
+  try {
+    return (await teamsAvailable(userId)) || !teams;
+  } catch (e) {
+    if (e instanceof NoGraphToken || (e instanceof GraphError && [401, 403, 404].includes(e.status))) return false;
+    throw e;
+  }
+}
+
 /** Whether someone's calendar can host Teams meetings at all, as Exchange sees it. */
 export async function meetingProvidersFor(userId: string): Promise<string[] | null> {
   if (!configured()) return null;
@@ -1180,10 +1204,11 @@ const nyDay = (iso: string) => nyFormat.format(new Date(/[zZ]|[+-]\d\d:?\d\d$/.t
 /**
  * Call off a meeting (or one occurrence of the app's own series): attendees get
  * a cancellation. One with nobody invited is just deleted. Only ever one the
- * app made; one that's gone already is fine.
+ * app made (`known`: its id is from the app's own send, or it's a day of such a
+ * series); one that's gone already is fine.
  */
-async function cancelMeeting(userId: string, outlookId: string, occurrenceOfOurs = false) {
-  if (!occurrenceOfOurs && (await ownership(userId, outlookId)) !== "ours") return;
+async function cancelMeeting(userId: string, outlookId: string, known = false) {
+  if (!known && (await ownership(userId, outlookId)) !== "ours") return;
   try {
     await graph(userId, "POST", `${item(outlookId)}/cancel`, { comment: "Removed from the Lantern Forms calendar." });
   } catch (e) {
@@ -1495,7 +1520,8 @@ export async function runQueue(): Promise<{ sent: number; failed: number; waitin
         continue;
       }
       try {
-        if (t.meeting) await cancelMeeting(t.ownerId, t.outlookEventId);
+        // Its id came back from the app's own send, so it's the app's even if Outlook has lost its tag.
+        if (t.meeting) await cancelMeeting(t.ownerId, t.outlookEventId, true);
         else await deleteItem(t.ownerId, t.outlookEventId);
         await prisma.calendarOutlookTrash.delete({ where: { id: t.id } });
       } catch (e) {

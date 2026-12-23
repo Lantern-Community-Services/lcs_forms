@@ -64,7 +64,7 @@ export const ARTICLES: HelpArticle[] = [
         heading: tKey("What it's for"),
         points: [
           tKey("Pick a report, the months, and one site or all of them. Look at it on the page, or download the same thing as a PDF or CSV."),
-          tKey("Occupancy is as of the end of last month. The others count finished months only, back to January 2025."),
+          tKey("Occupancy is as of the end of the last finished quarter. The others count finished months only, back to January 2025."),
           tKey("Admins and Board Viewers have it. It's the only page a Board Viewer has."),
         ],
       },
@@ -74,7 +74,8 @@ export const ARTICLES: HelpArticle[] = [
           tKey("A count under 5, none included, is shown as “fewer than 5”, so nobody can be picked out."),
           tKey("Every other count is rounded up or down to a multiple of 5, partly by chance, so a small one can't be worked out from the rest. It's usually within 5 of the real number."),
           tKey("The parts may not add up to the total. That's the rounding, not a mistake."),
-          tKey("Whole quarters, and a year up to the end of one, are counted by themselves. Any other months are added up from rounded counts, so they're less exact."),
+          tKey("On Occupancy, units are exact, and a site's occupied units are given within 5."),
+          tKey("Whole quarters, and a year up to the end of one, are counted by themselves. Any other months are added up from rounded counts, so they're less exact, and a small one can read “fewer than 10” or more."),
         ],
       },
       {

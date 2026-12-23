@@ -2,13 +2,14 @@
  * Measures how much the summary reports give away about the counts they hide (services/smallNumbers.ts),
  * on made-up records. No database, no server.
  *
- *   npx tsx scripts/small-numbers-check.ts              all of it, under a minute
- *   npx tsx scripts/small-numbers-check.ts rounding | shelters | sites | others      one part
+ *   npx tsx scripts/small-numbers-check.ts              all of it, a minute or two
+ *   npx tsx scripts/small-numbers-check.ts rounding | shelters | types | sites | others      one part
  *
- * The reader in "shelters" and "sites" is as well informed as one can be: they know this method, have every
- * month, quarter and year for every site, priority and total, and know how much usually happens at each site.
- * From that it works out how likely each value of each hidden count is (by going through a great many sets of
- * records that would give the same reports, likelier ones more often), and counts those it's 95% sure of.
+ * The reader in "shelters", "types" and "sites" is as well informed as one can be: they know this method, have
+ * every month, quarter and year for every site, priority, type and total, and know exactly how much usually
+ * happens at each site. From that it works out how likely each value of each hidden number is (by going through a
+ * great many sets of records that would give the same reports, likelier ones more often), and counts the numbers
+ * of 1 to 4 it's 95% sure of. A few are: always near the edge, nearly all 4s. The limits are what's accepted.
  */
 import { add, chances, countUp, HIDE_UP_TO, isOne, monthsBetween, percent, periodsOf, say, shares, tell, type Fact } from "../src/services/smallNumbers.js";
 import { lengthsToTell, within5 } from "../src/services/summaryReports.js";
@@ -71,9 +72,13 @@ if (!only || only === "rounding") {
 }
 
 // ── A reader who knows everything but the records ─────────────────────────
-interface Shape { sites: number; mean: number; kinds: number[]; years: number; turns: number }
+/**
+ * `kinds`: what share of the records is of each kind. `told`: the categories a kind is told by (the value it has in
+ * each); left out, each kind is told by itself. `own`: how much of a site's records are of its own kind.
+ */
+interface Shape { sites: number; mean: number; kinds: number[]; told?: number[][]; own?: number; years: number; turns: number }
 /** How many hidden counts of 1 to 4 there were, and how many of them the reader is at least 95% sure of. */
-function reader({ sites, mean, kinds, years, turns }: Shape): { hidden: number; sure: number } {
+function reader({ sites, mean, kinds, told: by = kinds.length > 1 ? [kinds.map((_, k) => k)] : [], own, years, turns }: Shape): { hidden: number; sure: number } {
   const months = monthsBetween("2026-01", "2026-11");
   const M = months.length, K = kinds.length;
   const id = (s: number, m: number, k: number) => (s * M + m) * K + k;
@@ -92,25 +97,29 @@ function reader({ sites, mean, kinds, years, turns }: Shape): { hidden: number; 
       const here = mean * (0.4 + 1.2 * random());
       for (let m = 0; m < M; m++) kinds.forEach((share, k) => {
         const c = id(s, m, k);
-        usual[c] = Math.max(0.02, here * share);
-        x[c] = some(here * share);
-        for (let i = 0; i < x[c]; i++) facts.push({ month: months[m], site: `s${s}`, cats: { kind: `k${k}` } });
+        const often = here * (own === undefined ? share : k === s % K ? own : (1 - own) / (K - 1));
+        usual[c] = Math.max(0.02, often);
+        x[c] = some(often);
+        for (let i = 0; i < x[c]; i++) facts.push({ month: months[m], site: `s${s}`, cats: Object.fromEntries(by.map((value, d) => [`c${d}`, `v${value[k]}`])) });
       });
     }
     const drawn = new Map<string, number>();
     const counts = countUp("x", facts, months[0], months[M - 1], (name) => drawn.get(name) ?? drawn.set(name, random()).get(name)!);
     const told: number[] = [], sum: number[] = [], of: number[][] = Array.from(x, () => []);
-    for (let s = -1; s < sites; s++) for (let k = K > 1 ? -1 : 0; k < K; k++) for (const [a, b] of spans) {
+    // Every number the pages can show: all sites and each, everything and each value of each category.
+    const which = [{ d: -1, v: -1 }, ...by.flatMap((value, d) => [...new Set(value)].map((v) => ({ d, v })))];
+    for (let s = -1; s < sites; s++) for (const { d, v } of which) for (const [a, b] of spans) {
       const t = told.length;
-      told.push(counts.total({ ...(s < 0 ? {} : { site: `s${s}` }), ...(k < 0 || K === 1 ? {} : { cat: "kind", value: `k${k}` }) }, a, b).min);
+      told.push(counts.total({ ...(s < 0 ? {} : { site: `s${s}` }), ...(d < 0 ? {} : { cat: `c${d}`, value: `v${v}` }) }, a, b).min);
       sum.push(0);
-      for (let ss = s < 0 ? 0 : s; ss < (s < 0 ? sites : s + 1); ss++) for (let kk = k < 0 ? 0 : k; kk < (k < 0 ? K : k + 1); kk++) for (let m = months.indexOf(a); m <= months.indexOf(b); m++) {
+      for (let ss = s < 0 ? 0 : s; ss < (s < 0 ? sites : s + 1); ss++) for (let kk = 0; kk < K; kk++) if (d < 0 || by[d][kk] === v) for (let m = months.indexOf(a); m <= months.indexOf(b); m++) {
         sum[t] += x[id(ss, m, kk)];
         of[id(ss, m, kk)].push(t);
       }
     }
-    const real = Int32Array.from(x);
-    const seen = Array.from(x, () => new Float64Array(HIDE_UP_TO + 1));
+    const real = [...sum];
+    const secret = told.flatMap((n, t) => (n === 0 && real[t] > 0 ? [t] : []));
+    const seen = new Map(secret.map((t) => [t, new Float64Array(HIDE_UP_TO + 1)]));
     const weight = new Float64Array(200);
     for (let turn = 0; turn < turns; turn++) {
       for (let c = 0; c < x.length; c++) {
@@ -143,27 +152,32 @@ function reader({ sites, mean, kinds, years, turns }: Shape): { hidden: number; 
         for (const t of of[a]) sum[t]--;
         for (const t of of[b]) sum[t]++;
       }
-      if (turn >= turns / 5) for (let c = 0; c < x.length; c++) if (small(x[c])) seen[c][x[c]]++;
+      if (turn >= turns / 5) for (const t of secret) seen.get(t)![sum[t]]++;
     }
     const kept = turns - Math.ceil(turns / 5);
-    real.forEach((n, c) => {
-      if (n < 1 || !small(n)) return;
-      hidden++;
-      if (seen[c][n] / kept >= 0.95) sure++;
-    });
+    hidden += secret.length;
+    for (const t of secret) if (seen.get(t)![real[t]] / kept >= 0.95) sure++;
   }
   return { hidden, sure };
 }
 const PRIORITIES = [0.2, 0.1, 0.65, 0.05];
 function sureOf(name: string, limit: number, shape: Shape) {
   const { hidden, sure } = reader(shape);
-  check(`${name}: hardly ever 95% sure of a hidden count`, sure / hidden <= limit, `${sure} of ${hidden}`);
+  check(`${name}: hardly ever 95% sure of a hidden number`, sure / hidden <= limit, `${sure} of ${hidden}${sure ? `, 1 in ${Math.round(hidden / sure)}` : ""}; at most 1 in ${Math.round(1 / limit)}`);
 }
 if (!only || only === "shelters") {
   sureOf("4 shelters, 3 incidents a month each, by priority", 1 / 2000, { sites: 4, mean: 3, kinds: PRIORITIES, years: 90, turns: 350 });
   sureOf("4 shelters, 8 a month", 1 / 2000, { sites: 4, mean: 8, kinds: PRIORITIES, years: 90, turns: 350 });
   // The hardest to keep: each is what's left of the other.
   sureOf("2 sites, 5 a month", 1 / 500, { sites: 2, mean: 5, kinds: PRIORITIES, years: 120, turns: 350 });
+}
+if (!only || only === "types") {
+  // Priorities and types of the same incidents, each type nearly always the same priority.
+  const byBoth = [[0, 0, 1, 2, 2, 2, 3], [0, 1, 2, 3, 4, 5, 6]];
+  sureOf("4 shelters, by priority and type", 1 / 300, { sites: 4, mean: 5, kinds: [0.12, 0.08, 0.1, 0.3, 0.2, 0.15, 0.05], told: byBoth, years: 45, turns: 350 });
+  sureOf("17 sites, by priority and type", 1 / 300, { sites: 17, mean: 5, kinds: [0.12, 0.08, 0.1, 0.3, 0.2, 0.15, 0.05], told: byBoth, years: 7, turns: 300 });
+  // The worst there is: a type that hardly happens anywhere else.
+  sureOf("8 sites, each with a type of its own", 1 / 50, { sites: 8, mean: 3, kinds: Array(8).fill(1 / 8), own: 0.9, years: 14, turns: 300 });
 }
 if (!only || only === "sites") {
   sureOf("17 sites, 1 or 2 moves a month", 1 / 2000, { sites: 17, mean: 1.5, kinds: [1], years: 60, turns: 350 });
@@ -185,17 +199,32 @@ if (!only || only === "others") {
   }
   check("occupied units: always right, and never narrower than 5", holds && wide);
 
-  // Two months' occupancy, less the move-outs, for a month with a few move-ins. (Move-outs of 5 or more could be told as anything.)
-  let pinned = 0, tried = 0;
-  for (let i = 0; i < 200_000; i++) {
-    const units = 20 + Math.floor(random() * 80), before = Math.max(0, units - some(4));
-    const outs = Math.min(before, some(1.5)), ins = Math.min(units - before + outs, some(1.5));
-    if (ins < 1 || !small(ins) || !small(outs)) continue;
-    tried++;
-    const [a, b] = [within5(before, units), within5(before - outs + ins, units)];
-    if (Math.max(0, b.min - a.max) === Math.min(4, b.max - a.min + 4)) pinned++;
+  // Quiet buildings: a year of occupancy, read at each quarter's end, with move-ins and move-outs too few to be told.
+  // Everyone who'd see the same pages, together: how often a month was what it was.
+  let known = 0, months = 0;
+  for (const [units, moves] of [[30, 1.2], [50, 3.6], [100, 2.4]]) {
+    const same = new Map<string, { n: number; at: Float64Array }>();
+    for (let i = 0; i < 400_000; i++) {
+      let lived = units - Math.floor(random() * 10);
+      const seen = [say(within5(lived, units))], moved: number[] = [];
+      for (let m = 0; m < 12; m++) {
+        const outs = some(moves / 12), ins = some(moves / 12);
+        lived += ins - outs;
+        moved.push(ins, outs);
+        if (m % 3 === 2) seen.push(say(within5(Math.min(lived, units), units)));
+      }
+      if (lived > units || !small(moved.reduce((a, n, k) => a + (k % 2 ? 0 : n), 0)) || !small(moved.reduce((a, n, k) => a + (k % 2 ? n : 0), 0))) continue;
+      const g = same.get(seen.join()) ?? same.set(seen.join(), { n: 0, at: new Float64Array(24 * 5) }).get(seen.join())!;
+      g.n++;
+      moved.forEach((n, k) => g.at[k * 5 + n]++);
+    }
+    for (const { n, at } of same.values()) if (n >= 100) at.forEach((times, k) => {
+      if (k % 5 === 0) return;
+      months += times;
+      if (times / n >= 0.95) known += times;
+    });
   }
-  check("move-ins can't be worked out from two months' occupancy", pinned === 0, `${pinned} of ${tried}`);
+  check("nobody is 95% sure of a quiet building's move-ins or move-outs in a month", known === 0, `${known} of ${months}`);
 
   const stays = Array.from({ length: 60 }, (_, i) => ({ site: i < 4 ? "few" : i < 9 ? "five" : "many", month: `2025-${String((i % 12) + 1).padStart(2, "0")}`, days: 100 + i * 37 }));
   const l = lengthsToTell(stays, ["2025-Q1", "2025-Q2"], ["2025"], ["few", "five", "many", "none"]);

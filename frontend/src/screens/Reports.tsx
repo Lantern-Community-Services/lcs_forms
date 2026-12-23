@@ -92,7 +92,7 @@ function Report({ list }: { list: ReportList }) {
 
   const sites = report ? list.sites.filter((s) => report.types.includes(s.siteType)) : [];
   const site = sites.find((s) => s.code === params.get("site"))?.code ?? null;
-  // One day's report (the end of last month) has no months to pick.
+  // One day's report (the end of the last finished quarter) has no months to pick.
   const dated = report?.key !== "occupancy";
 
   const asked: Asked | null = report ? { report: report.key, from: dated ? from : null, to: dated ? to : null, site } : null;
@@ -227,7 +227,7 @@ function Shown({ report: r }: { report: SummaryReport }) {
         {r.sections.map((s) => <Section key={s.key} section={s} />)}
       </div>
       <p className="mt-4 text-label text-muted">
-        {t("Totals only. To keep people from being picked out, counts are rounded up or down to a multiple of 5, so they may not add up, and one under 5 is shown as “fewer than 5”.")}
+        {t("Totals only. To keep people from being picked out, counts of people and records are rounded up or down to a multiple of 5, so they may not add up. A small one is shown only as “fewer than 5”, or as “fewer than 10” or more when several periods are added up.")}
       </p>
     </div>
   );

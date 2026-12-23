@@ -881,13 +881,17 @@ only Incidents is offered. Each can be downloaded as a PDF or CSV of what's on t
   something happened, or anything typed. There's no fuller version behind it.
 - **Small numbers** (`services/smallNumbers.ts`): a count under 5, none included, is "fewer than 5". Every other one
   is told as a multiple of 5 near it, within 5 about nine times in ten, by a chance drawn once per number from
-  `JWT_SECRET`, so asking again gives the same answer. No number is a sure bound on the real one, so no hidden count
-  can be proved from the rest, and even someone who knows the method and the usual volumes is hardly ever nearly
-  sure of one. Percents come from the rounded counts. Changing `JWT_SECRET` redraws them all; two downloads from
+  `JWT_SECRET`, so asking again gives the same answer unless the records were corrected in between. Percents come
+  from the rounded counts. A hidden number is surely 0 to 4 and a shown one surely 5 or more, so where many sit at
+  that edge together, someone who knows the method and each site's usual volumes can be nearly sure of about 1
+  hidden number in 1,000, almost always that it's a 4. Changing `JWT_SECRET` redraws them all; two downloads from
   before and after would say a little more than either.
+- **Occupancy** is as of the end of the last finished quarter, and a site's is within 5: month by month, a quiet
+  building's would show that someone came or went.
 - **The role** (`auth/summaryOnly.ts`): every address is refused unless it's on a short list, so a route added later
-  is closed to Board Viewers by default. `services/summaryOnly.ts` keeps them out of notifications, emails and
-  calendar invites, and clears what an earlier role left when someone is given this one.
+  is closed to Board Viewers by default. `notifications.ts`, `mailer.ts` and `outlookSync.ts` keep them out of
+  notifications, emails and calendar invites, and `services/summaryOnly.ts` clears what an earlier role left when
+  someone is given this one.
 - **The audit log** has a line for every run and download (`reports.viewed`, `reports.exported`): who, which report,
   which months and sites.
 - **Checks:** `npx tsx scripts/small-numbers-check.ts` measures how sure a well informed reader could be of a hidden number;
@@ -1179,7 +1183,7 @@ pipeline and infrastructure live in `infra/` and `.github/workflows/`.
 | Main Office Staff | Same as Site Staff for now, at the sites they're approved for (it no longer sees every site); its own role so it can get main-office duties later. |
 | Site Staff | Submit and read forms, look at the roster, read the calendar, at their approved sites. Events are asked for through Event Requests. |
 | Arete Staff | Arete, the security partner (aretenyc.com accounts, an admitted domain). Sees **only** the forms its role names (`RoleDef.forms`: the two incident report forms), at its assigned sites: files reports and reads their sites' reports and Reports. No roster screen; the incident forms look residents up for them. An Admin can still give one person another form. |
-| Board Viewer | **Only the Reports page** (below): totals for every site. No residents, forms, entries, calendar, notifications or Claude. Only an Admin can give it, to one person at a time; signing in with an Arete address never does. |
+| Board Viewer | **Only the Reports page** (above): totals for every site. No residents, forms, entries, calendar, notifications or Claude. Only an Admin can give it, to one person at a time; signing in with an Arete address never does. |
 
 Two per-person switches add to a role: **Can manage the roster** (Site Managers or Admins turn it on)
 and **Can edit the calendar** (Admins only). The old Site Admin role was folded into Site Manager

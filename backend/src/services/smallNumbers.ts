@@ -16,16 +16,21 @@ import { env } from "../env.js";
  *     never off by more than 4 was tried: numbers at the very edge of that proved others exactly.
  *
  * The chance is drawn once for each number, from a secret of this server's: the same number is always
- * told the same way, so asking again gives nothing more. It's drawn without looking at any other
- * number, so what's hidden can't be guessed from what the reports chose to say.
+ * told the same way, so asking again gives nothing more, unless the records themselves were corrected in
+ * between. It's drawn without looking at any other number, so what's hidden can't be guessed from what the
+ * reports chose to say.
  *
  * Only calendar periods are counted: a month, a quarter, and a year up to the end of a quarter. Any
  * other stretch of months is added up from those, out of numbers already told, so picking overlapping
  * dates gives nothing new either.
  *
- * What this does and doesn't do: no hidden count can be proved, and someone who knows this method and
- * how much usually happens is hardly ever nearly sure of one. scripts/small-numbers-check.ts measures
- * both. They may well guess that a quiet building had none or one, as anyone could.
+ * What this does and doesn't do: a hidden number is surely 0 to 4 and a shown one surely 5 or more, and
+ * where many sit right at that edge together a hidden one can now and then be worked out. Someone who
+ * knows this method and how much usually happens at each site is nearly sure of about 1 in 1,000, almost
+ * always that it's a 4; of about 1 in 100 for a type of incident that only ever happens at one site.
+ * scripts/small-numbers-check.ts measures it. Telling 0 to 4 by chance too would end that, but then things
+ * that never happened would be listed. They may also guess that a quiet building had none or one, as
+ * anyone could.
  */
 
 /** Counts up to this are never told apart: "Fewer than 5". */
@@ -124,7 +129,7 @@ export function add(all: Told[]): Told {
 }
 
 export interface Counts {
-  /** The first month anything was recorded, and the last one covered. */
+  /** The first month to list, itself worked out from what's told: the first with 5 or more in all. And the last one covered. */
   first: string;
   last: string;
   total(series: Series, from: string, to: string): Told;
@@ -143,15 +148,20 @@ export function countUp(about: string, facts: Fact[], first: string, last: strin
       }
     }
   }
+  const told = (series: Series, a: string, b: string) => {
+    const k = key(series);
+    const months = at.get(k);
+    return tell(months ? monthsBetween(a, b).reduce((sum, m) => sum + (months.get(m) ?? 0), 0) : 0, `${about}|${k}|${a}|${b}`, draw);
+  };
+  const begins = monthsBetween(first, last).find((m) => isOne(told({}, m, m))) ?? first;
   return {
-    first,
+    first: begins,
     last,
     total(series, from, to) {
-      const k = key(series);
-      const months = at.get(k);
-      return add(
-        periodsOf(from, to).map(([a, b]) => tell(months ? monthsBetween(a, b).reduce((sum, m) => sum + (months.get(m) ?? 0), 0) : 0, `${about}|${k}|${a}|${b}`, draw))
-      );
+      // Periods over before the first month listed had next to nothing in them; adding 2 for each would be adding what never was.
+      const all = periodsOf(from, to);
+      const since = all.filter(([, b]) => b >= begins);
+      return add((since.length ? since : all.slice(-1)).map(([a, b]) => told(series, a, b)));
     },
   };
 }

@@ -67,7 +67,7 @@ export interface Report {
 
 // ── Sites ────────────────────────────────────────────────────────────────
 
-/** `closed`: turned off since. Its past still counts and has a row where there are records, but it isn't a site to pick. */
+/** `closed`: turned off since. Its past still counts, but it isn't a site to pick. */
 type SiteRow = { id: string; code: string; name: string; siteType: string; closed: boolean };
 /** Demo and test sites on the live site hold nothing real, so they aren't in any total. A test site is all made up. */
 const PRACTICE = /-demo$|^test-|^zz-/;
@@ -97,19 +97,18 @@ interface Counted {
 /** Records that belong to no site on the list (one of another kind now, or none was recorded). Its name can't be a site id. */
 const ELSEWHERE = "-";
 
-/** Records from finished months, counted. A closed site is listed only if it has some. null: there are no records at all. */
+/** Records from finished months, counted. null: fewer than 5 of them, none included, so there's nothing to tell yet. */
 function count(about: string, sites: SiteRow[], facts: Fact[]): Counted | null {
   const last = lastMonth();
   const inTime = facts.filter((f) => f.month >= EARLIEST && f.month <= last);
-  if (!inTime.length) return null;
-  const first = inTime.reduce((m, f) => (f.month < m ? f.month : m), last);
-  const used = new Set(inTime.map((f) => f.site));
-  const listed = sites.filter((s) => !s.closed || used.has(s.id));
-  const known = new Set(listed.map((s) => s.id));
+  if (inTime.length <= HIDE_UP_TO) return null;
+  const known = new Set(sites.map((s) => s.id));
   const placed = inTime.map((f) => (known.has(f.site) ? f : { ...f, site: ELSEWHERE }));
-  if (placed.some((f) => f.site === ELSEWHERE)) listed.push({ id: ELSEWHERE, code: ELSEWHERE, name: "Another site, or none recorded", siteType: "", closed: false });
-  return { counts: countUp(about, placed, first, last), sites: listed };
+  const elsewhere = { id: ELSEWHERE, code: ELSEWHERE, name: "Another site, or none recorded", siteType: "", closed: true };
+  return { counts: countUp(about, placed, EARLIEST, last), sites: [...sites, elsewhere] };
 }
+/** A closed site, and "Another site", has a row only where one of its numbers is 5 or more: a row of its own would say it had something. */
+const hasRow = (s: SiteRow, ...totals: (Told | undefined)[]) => !s.closed || totals.some((t) => t && isOne(t));
 
 const month = (d: Date) => ymd(d).slice(0, 7);
 const supportive = (sites: SiteRow[]) => sites.filter((s) => s.siteType === "supportive");
@@ -278,12 +277,12 @@ async function lengthOfStay(all: SiteRow[]): Promise<Lengths | null> {
     .filter((s) => s.startKind !== "moved_in" || recorded.has(s.id) || (s.tenant.moveInDate && ymd(s.tenant.moveInDate) === ymd(s.moveInDate)))
     .map((s) => ({ site: s.siteId, month: month(s.moveOutDate!), days: Math.round((s.moveOutDate!.getTime() - s.moveInDate.getTime()) / 86_400_000) }))
     .filter((s) => s.days >= 0 && s.month >= EARLIEST && s.month <= last);
-  if (!stays.length) return null;
-  const sites = supportive(all).filter((s) => !s.closed || stays.some((x) => x.site === s.id));
+  if (stays.length < ENOUGH) return null;
   const finished = monthsBetween(EARLIEST, last);
   const quarters = finished.filter(endsQuarter).map(quarterOf);
   const years = finished.filter((m) => m.endsWith("-12")).map(yearOf);
-  return { told: lengthsToTell(stays, quarters, years, sites.map((s) => s.id)), years, quarters, sites };
+  const told = lengthsToTell(stays, quarters, years, supportive(all).map((s) => s.id));
+  return { told, years, quarters, sites: supportive(all).filter((s) => !s.closed || years.some((y) => told.has(`${y}|${s.id}`))) };
 }
 
 export function lengthsToTell(stays: { site: string; month: string; days: number }[], quarters: string[], years: string[], siteIds: string[]): Lengths["told"] {
@@ -308,7 +307,7 @@ export function lengthsToTell(stays: { site: string; month: string; days: number
 // ── Occupancy ────────────────────────────────────────────────────────────
 
 interface Occupied {
-  /** The end of the last finished month. */
+  /** The end of the last finished quarter. */
   asOf: string;
   sites: { site: SiteRow; units: number; occupied: Told }[];
   units: number;
@@ -332,11 +331,16 @@ export function within5(n: number, units: number): Told {
 /** Everyone's: the empty units are what's rounded, so there's never more lived in than there are. */
 const fullLess = (units: number, vacant: Told): Told => ({ min: Math.max(0, units - vacant.max), max: Math.max(0, units - vacant.min) });
 
-/** Units lived in at the end of last month, from the stays. Units are the ones in use now: when one was retired isn't kept. */
+/**
+ * Units lived in at the end of the last finished quarter, from the stays. Not of every month: a quiet building's
+ * band moving from one month to the next would say someone came or went in that month. Units are the ones in use
+ * now: when one was retired isn't kept.
+ */
 async function occupancy(all: SiteRow[]): Promise<Occupied | null> {
   const sites = open(supportive(all));
   const ids = sites.map((s) => s.id);
-  const next = day(`${addMonths(lastMonth(), 1)}-01`);
+  const quarter = quarterOf(addMonths(lastMonth(), -2));
+  const next = day(`${addMonths(quarterMonths(quarter)[2], 1)}-01`);
   const [units, stays] = await Promise.all([
     prisma.unit.findMany({ where: { siteId: { in: ids }, active: true }, select: { id: true, siteId: true } }),
     prisma.stay.findMany({
@@ -359,7 +363,7 @@ async function occupancy(all: SiteRow[]): Promise<Occupied | null> {
     asOf: ymd(new Date(next.getTime() - 86_400_000)),
     sites: rows.map(({ site, units: u, n }) => ({ site, units: u, occupied: within5(n, u) })),
     units: units.length,
-    occupied: fullLess(units.length, tell(units.length - rows.reduce((a, r) => a + r.n, 0), `vacant|${lastMonth()}`)),
+    occupied: fullLess(units.length, tell(units.length - rows.reduce((a, r) => a + r.n, 0), `vacant|${quarter}`)),
   };
 }
 
@@ -409,7 +413,7 @@ export interface ReportList {
 }
 
 const ABOUT: Record<ReportKey, string> = {
-  occupancy: "Units, and how many were lived in at the end of last month",
+  occupancy: "Units, and how many were lived in at the end of last quarter",
   moves: "By month and site, and why people left",
   "length-of-stay": "Median and average days, for people who moved out",
   checklist: "Residents' paperwork done on time, late or missing",
@@ -431,7 +435,7 @@ export async function reportList(): Promise<ReportList> {
 
 export interface Asked {
   report: ReportKey;
-  /** Whole months, both included. Left out for occupancy, which is one day's. */
+  /** Whole months, both included. Left out for occupancy, which is one day's (the end of the last finished quarter). */
   from?: string;
   to?: string;
   /** A site's code; left out for all of them. */
@@ -496,14 +500,14 @@ function occupancySection(o: Occupied | null, site?: SiteRow): ReportSection {
           rows: mine.map((s) => ({ label: s.site.name, cells: s.units ? cells(s.units, s.occupied) : [{ text: "Not set up" }, { text: "" }, { text: "" }, { text: "" }] })),
         }],
     notes: [
-      "A unit counts as occupied when someone lived there at the end of the month. A family in one unit is one occupied unit.",
-      "A site's occupied units are given within 5: exact ones, read month after month, would show how many people moved in or out.",
+      "A unit counts as occupied when someone lived there at the end of the quarter. A family in one unit is one occupied unit.",
+      "Units are exact. A site's occupied units are given within 5: exact ones, read quarter after quarter, would show how many people moved in or out.",
     ],
   };
 }
 
 function movesSection(ins: Counted | null, outs: Counted | null, m: Months, site?: SiteRow): ReportSection {
-  if (!ins && !outs) return nothing("moves", null, "No moves have been recorded yet.");
+  if (!ins && !outs) return nothing("moves", null, "There's nothing to show until 5 or more moves have been recorded.");
   const of = site ? { site: site.id } : {};
   const total = (c: Counted | null, series: { site?: string }, a = m.from, b = m.to): Cell => told(c ? c.counts.total(series, a, b) : { min: 0, max: HIDE_UP_TO });
   const first = [ins?.counts.first, outs?.counts.first].filter((x): x is string => Boolean(x)).sort()[0];
@@ -512,7 +516,7 @@ function movesSection(ins: Counted | null, outs: Counted | null, m: Months, site
     rows: monthRows(first, m).map((x) => ({ label: x, period: x, cells: [total(ins, of, x, x), total(outs, of, x, x)] })),
   }];
   if (!site) {
-    const sites = [...(ins?.sites ?? []), ...(outs?.sites ?? [])].filter((s, i, list) => list.findIndex((x) => x.id === s.id) === i).sort((a, b) => Number(a.id === ELSEWHERE) - Number(b.id === ELSEWHERE) || a.name.localeCompare(b.name));
+    const sites = (ins ?? outs)!.sites.filter((s) => hasRow(s, ...[ins, outs].map((c) => c?.counts.total({ site: s.id }, m.from, m.to))));
     tables.push({ key: "sites", title: "By site", columns: ["Site", "Move-ins", "Move-outs"], rows: sites.map((s) => ({ label: s.name, cells: [total(ins, { site: s.id }), total(outs, { site: s.id })] })) });
   }
   if (outs) tables.push(categoryTable(outs, "reason", REASONS, "Why people moved out", ["Reason", "Move-outs"], m, site));
@@ -524,17 +528,17 @@ function movesSection(ins: Counted | null, outs: Counted | null, m: Months, site
   };
 }
 
-/** Each value of a category that comes to 5 or more. The rest aren't named: that there was a death, say, is already too much. */
+/** Each value of a category with a count that can be told. The rest aren't named: that there was a death, say, is already too much. */
 function categoryTable(c: Counted, cat: string, values: readonly string[], title: string, columns: [string, string], m: Months, site?: SiteRow): ReportTable {
   const rows = values
     .map((value) => ({ value, n: c.counts.total({ ...(site ? { site: site.id } : {}), cat, value }, m.from, m.to) }))
     .filter((r) => r.n.min > HIDE_UP_TO)
     .sort((a, b) => b.n.min - a.n.min || values.indexOf(a.value) - values.indexOf(b.value));
-  return { key: cat, title, columns, rows: rows.map((r) => ({ label: r.value, cells: [told(r.n)] })), note: "Only the ones with 5 or more are listed." };
+  return { key: cat, title, columns, rows: rows.map((r) => ({ label: r.value, cells: [told(r.n)] })), note: "Ones with only small counts aren't listed." };
 }
 
 function lengthSection(l: Lengths | null, m: Months, site?: SiteRow): ReportSection {
-  if (!l) return nothing("length-of-stay", null, "Nobody has moved out yet.");
+  if (!l) return nothing("length-of-stay", null, "There's nothing to show until 5 or more people have moved out.");
   const [y1, y2] = [yearOf(m.from), yearOf(m.to)];
   const median = (key: string): Cell => ({ days: l.told.get(key)?.median ?? null });
   const picked = l.years.filter((y) => y >= y1 && y <= y2);
@@ -562,7 +566,7 @@ function lengthSection(l: Lengths | null, m: Months, site?: SiteRow): ReportSect
 
 /** Everyone's items are counted; a site's are a share, because each new resident brings the same few and the number would give away how many came. */
 function checklistSection(c: { all: Counted; items: Item[] } | null, m: Months, site?: SiteRow): ReportSection {
-  if (!c) return nothing("checklist", null, "No checklist items have been due yet.");
+  if (!c) return nothing("checklist", null, "There's nothing to show until 5 or more checklist items have been due.");
   const { counts, sites } = c.all;
   const known = new Set(sites.map((s) => s.id));
   /** Worked out from the counts as they'd be told, never from the real ones, and only when they're 5 people's or more. */
@@ -576,7 +580,7 @@ function checklistSection(c: { all: Counted; items: Item[] } | null, m: Months, 
   const months = monthRows(counts.first, m);
   const notes = [
     "Items staff marked as skipped, or that were called off when someone moved out, aren't counted. A late item was done after it was due; a missing one still isn't done.",
-    "Percents are worked out from the rounded counts, to the nearest 5. One isn't shown when it's for fewer than 5 items, or for fewer than 5 people's.",
+    "Percents are worked out from the rounded counts, to the nearest 5. One isn't shown when its count is a small one, or is for fewer than 5 people.",
   ];
   if (site) {
     const top = percents(site.id, m.from, m.to);
@@ -597,7 +601,7 @@ function checklistSection(c: { all: Counted; items: Item[] } | null, m: Months, 
     tiles: line(m.from, m.to).map((cell, i) => ({ label: columns[i], cell })),
     tables: [
       { key: "months", title: "By month due", columns: ["Month", ...columns], rows: months.map((x) => ({ label: x, period: x, cells: line(x, x) })) },
-      { key: "sites", title: "By site", columns: ["Site", ...labels], rows: sites.map((s) => ({ label: s.name, cells: percents(s.id, m.from, m.to) })) },
+      { key: "sites", title: "By site", columns: ["Site", ...labels], rows: sites.filter((s) => hasRow(s, counts.total({ site: s.id }, m.from, m.to))).map((s) => ({ label: s.name, cells: percents(s.id, m.from, m.to) })) },
     ],
   };
 }
@@ -606,19 +610,19 @@ function incidentSection(kind: IncidentKind, c: Counted | null | "no form", m: M
   const { title, types, someSitesBefore } = INCIDENTS[kind];
   const heading = named ? title : null;
   if (c === "no form") return nothing(kind, heading, "These incident reports aren't kept here.");
-  if (!c) return nothing(kind, heading, "No incidents have been reported.");
+  if (!c) return nothing(kind, heading, "There's nothing to show until 5 or more incidents have been reported.");
   const line = (series: { site?: string }, a = m.from, b = m.to) => [c.counts.total(series, a, b), ...PRIORITIES.map((value) => c.counts.total({ ...series, cat: "priority", value }, a, b))].map(told);
   const labels = ["Incidents", ...PRIORITIES];
   const of = site ? { site: site.id } : {};
   const months = monthRows(c.counts.first, m);
   const tables: ReportTable[] = [{ key: "months", title: "By month", columns: ["Month", ...labels], rows: months.map((x) => ({ label: x, period: x, cells: line(of, x, x) })) }];
-  if (!site) tables.push({ key: "sites", title: "By site", columns: ["Site", ...labels], rows: c.sites.map((s) => ({ label: s.name, cells: line({ site: s.id }) })) });
+  if (!site) tables.push({ key: "sites", title: "By site", columns: ["Site", ...labels], rows: c.sites.filter((s) => hasRow(s, c.counts.total({ site: s.id }, m.from, m.to))).map((s) => ({ label: s.name, cells: line({ site: s.id }) })) });
   tables.push(categoryTable(c, "type", types, "By type", ["Type", "Incidents"], m, site));
   const notes = ["By the day it happened. Priority 1 is the most serious."];
-  if (c.counts.first > m.from) notes.push("Months before the first report here aren't listed.");
+  if (c.counts.first > m.from) notes.push("The list starts with the first month that had 5 or more.");
   if (someSitesBefore && m.from < someSitesBefore) notes.push("Before December 2025, only some sites' reports are here, so there were more incidents in those months than shown.");
   return { key: kind, title: heading, tiles: line(of).map((cell, i) => ({ label: labels[i], cell })), tables, notes };
 }
 
 /** Said on every report and download. */
-export const HOW_HIDDEN = "Totals only. To keep people from being picked out, counts are rounded up or down to a multiple of 5, so they may not add up, and one under 5 is shown as “fewer than 5”.";
+export const HOW_HIDDEN = "Totals only. To keep people from being picked out, counts of people and records are rounded up or down to a multiple of 5, so they may not add up. A small one is shown only as “fewer than 5”, or as “fewer than 10” or more when several periods are added up.";
