@@ -5,7 +5,7 @@ import { expressionRefs, type Field, type FormDoc } from "@/lib/formEngine";
 const clone = <T,>(v: T): T => JSON.parse(JSON.stringify(v));
 
 /**
- * Change a field's id everywhere it's used: other fields' rules, siteField, fillFrom,
+ * Change a field's id everywhere it's used: other fields' rules, siteField,
  * calculations, merge tags in text, notifications. Renaming by hand would
  * silently break every rule that pointed at the old id.
  */
@@ -13,7 +13,7 @@ export function renameFieldId(doc: FormDoc, oldId: string, newId: string): FormD
   const tag = new RegExp(`\\{${oldId}([.:}])`, "g");
   const walk = (node: unknown, key?: string): unknown => {
     if (typeof node === "string") {
-      if ((key === "field" || key === "fillFrom") && (node === oldId || node.startsWith(`${oldId}.`))) return newId + node.slice(oldId.length);
+      if (key === "field" && (node === oldId || node.startsWith(`${oldId}.`))) return newId + node.slice(oldId.length);
       if ((key === "siteField" || key === "id") && node === oldId) return newId;
       return node.replace(tag, `{${newId}$1`);
     }
@@ -43,7 +43,6 @@ export function referencesTo(doc: FormDoc, id: string): string[] {
     const uses =
       f.conditional?.rules.some((r) => r.field.split(".")[0] === id) ||
       f.siteField === id ||
-      f.fillFrom?.split(".")[0] === id ||
       (f.expression && expressionRefs(f.expression).includes(id)) ||
       (typeof f.content === "string" && tag.test(f.content)) ||
       (typeof f.defaultValue === "string" && tag.test(f.defaultValue));

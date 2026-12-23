@@ -18,7 +18,6 @@ import { useToast } from "@/components/ui/toast";
 import { fillApi, useEntries, type EntryRow } from "@/lib/builder";
 import { formatValue, isInputField, type Field } from "@/lib/formEngine";
 import { cn, errorMessage, formatDateTime } from "@/lib/utils";
-import { numberFormat, t, tKey } from "@/lib/i18n";
 
 const PAGE = 50;
 /** Keep in step with PDF_MAX_ENTRIES on the server. */
@@ -33,31 +32,19 @@ interface Sort { key: string; dir: "asc" | "desc" }
 const NEWEST: Sort = { key: "createdAt", dir: "desc" };
 
 const RANGES: { value: Range; label: string }[] = [
-  { value: "any", label: tKey("Any time") },
-  { value: "today", label: tKey("Today") },
-  { value: "7", label: tKey("Last 7 days") },
-  { value: "30", label: tKey("Last 30 days") },
-  { value: "month", label: tKey("This month") },
-  { value: "custom", label: tKey("Custom dates…") },
+  { value: "any", label: "Any time" },
+  { value: "today", label: "Today" },
+  { value: "7", label: "Last 7 days" },
+  { value: "30", label: "Last 30 days" },
+  { value: "month", label: "This month" },
+  { value: "custom", label: "Custom dates…" },
 ];
 
 const FORMATS: { format: Format; Icon: typeof FileText; label: string; hint: string }[] = [
-  { format: "xlsx", Icon: FileSpreadsheet, label: "Excel", hint: tKey("One row per entry, with filters") },
-  { format: "csv", Icon: SheetIcon, label: "CSV", hint: tKey("Plain spreadsheet data") },
-  { format: "pdf", Icon: FileText, label: "PDF", hint: tKey("Each entry laid out as its form") },
+  { format: "xlsx", Icon: FileSpreadsheet, label: "Excel", hint: "One row per entry, with filters" },
+  { format: "csv", Icon: SheetIcon, label: "CSV", hint: "Plain spreadsheet data" },
+  { format: "pdf", Icon: FileText, label: "PDF", hint: "Each entry laid out as its form" },
 ];
-
-/** A count as shown (1,234), in the site's language. */
-const num = (n: number) => numberFormat().format(n);
-
-/** "12 voided entries match": how many entries the list holds, in one sentence per case. */
-function countText(n: number, voided: boolean, matching: boolean): string {
-  const one = n === 1;
-  if (voided && matching) return one ? t("1 voided entry matches") : t("{n} voided entries match", { n: num(n) });
-  if (voided) return one ? t("1 voided entry") : t("{n} voided entries", { n: num(n) });
-  if (matching) return one ? t("1 entry matches") : t("{n} entries match", { n: num(n) });
-  return one ? t("1 entry") : t("{n} entries", { n: num(n) });
-}
 
 const iso = (d: Date) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
 
@@ -161,26 +148,26 @@ export function BuiltFormEntriesPage() {
 
   const sortOptions = useMemo(() => {
     const opts = [
-      { value: "createdAt:desc", label: t("Newest first") },
-      { value: "createdAt:asc", label: t("Oldest first") },
-      ...(hasSites ? [{ value: "site:asc", label: t("Site (A–Z)") }] : []),
-      { value: "by:asc", label: t("Submitted by (A–Z)") },
-      ...columns.map((c) => ({ value: `field:${c.id}:asc`, label: t("{name} (A–Z)", { name: c.label || c.id }) })),
+      { value: "createdAt:desc", label: "Newest first" },
+      { value: "createdAt:asc", label: "Oldest first" },
+      ...(hasSites ? [{ value: "site:asc", label: "Site (A–Z)" }] : []),
+      { value: "by:asc", label: "Submitted by (A–Z)" },
+      ...columns.map((c) => ({ value: `field:${c.id}:asc`, label: `${c.label || c.id} (A–Z)` })),
     ];
     const current = `${sort.key}:${sort.dir}`;
-    if (!opts.some((o) => o.value === current)) opts.push({ value: current, label: t("{name} (Z–A)", { name: sortLabel(sort.key, columns) }) });
+    if (!opts.some((o) => o.value === current)) opts.push({ value: current, label: `${sortLabel(sort.key, columns)} (Z–A)` });
     return opts;
   }, [hasSites, columns, sort]);
 
   const moreCount = (status !== "active" ? 1 : 0) + (starred ? 1 : 0) + (followUp ? 1 : 0) + (signOff ? 1 : 0) + (archived !== "hide" ? 1 : 0);
   const chips: { key: string; label: string; clear: () => void }[] = [];
-  if (range !== "any") chips.push({ key: "range", label: range === "custom" ? `${from || "…"} – ${to || "…"}` : t(RANGES.find((r) => r.value === range)!.label), clear: () => setRange("any") });
-  if (site) chips.push({ key: "site", label: siteOptions.find((s) => s.id === site)?.name ?? t("Site"), clear: () => setSite("") });
-  if (status !== "active") chips.push({ key: "status", label: status === "voided" ? t("Voided only") : t("Active and voided"), clear: () => setStatus("active") });
-  if (followUp) chips.push({ key: "followUp", label: followUp === "open" ? t("Follow-up open") : t("Follow-up done"), clear: () => setFollowUp("") });
-  if (signOff) chips.push({ key: "signOff", label: signOff === "waiting" ? t("Needs signature") : t("Signed off"), clear: () => setSignOff("") });
-  if (starred) chips.push({ key: "starred", label: t("Starred"), clear: () => setStarred(false) });
-  if (archived !== "hide") chips.push({ key: "archived", label: archived === "only" ? t("Archived only") : t("With archived"), clear: () => setArchived("hide") });
+  if (range !== "any") chips.push({ key: "range", label: range === "custom" ? `${from || "…"} – ${to || "…"}` : RANGES.find((r) => r.value === range)!.label, clear: () => setRange("any") });
+  if (site) chips.push({ key: "site", label: siteOptions.find((s) => s.id === site)?.name ?? "Site", clear: () => setSite("") });
+  if (status !== "active") chips.push({ key: "status", label: status === "voided" ? "Voided only" : "Active and voided", clear: () => setStatus("active") });
+  if (followUp) chips.push({ key: "followUp", label: followUp === "open" ? "Follow-up open" : "Follow-up done", clear: () => setFollowUp("") });
+  if (signOff) chips.push({ key: "signOff", label: signOff === "waiting" ? "Needs signature" : "Signed off", clear: () => setSignOff("") });
+  if (starred) chips.push({ key: "starred", label: "Starred", clear: () => setStarred(false) });
+  if (archived !== "hide") chips.push({ key: "archived", label: archived === "only" ? "Archived only" : "With archived", clear: () => setArchived("hide") });
   const filtered = Boolean(q.trim()) || chips.length > 0;
   function clearAll() {
     setQ("");
@@ -216,7 +203,7 @@ export function BuiltFormEntriesPage() {
       const next = new Set(prev);
       if (on) {
         if (next.size >= SELECT_MAX) {
-          toast(t("Tick up to {n} entries, or export everything the filters match.", { n: num(SELECT_MAX) }), "error");
+          toast(`Tick up to ${SELECT_MAX.toLocaleString()} entries, or export everything the filters match.`, "error");
           return prev;
         }
         next.add(id);
@@ -248,15 +235,9 @@ export function BuiltFormEntriesPage() {
       const out = await fillApi.archive(slug, on, allMatching ? undefined : [...selected], filterQs);
       clearSelection();
       await qc.invalidateQueries({ queryKey: ["fill", slug] });
-      toast(
-        out.count
-          ? on
-            ? out.count === 1 ? t("Archived 1 entry.") : t("Archived {n} entries.", { n: num(out.count) })
-            : out.count === 1 ? t("Brought back 1 entry.") : t("Brought back {n} entries.", { n: num(out.count) })
-          : on ? t("Those are archived already.") : t("None of those are archived.")
-      );
+      toast(out.count ? `${on ? "Archived" : "Brought back"} ${out.count.toLocaleString()} entr${out.count === 1 ? "y" : "ies"}.` : on ? "Those are archived already." : "None of those are archived.");
     } catch (e) {
-      toast(errorMessage(e, t("Couldn't change that.")), "error");
+      toast(errorMessage(e, "Couldn't change that."), "error");
     } finally {
       setArchiving(false);
     }
@@ -265,21 +246,21 @@ export function BuiltFormEntriesPage() {
   async function exportAs(format: Format) {
     const count = chosen || total;
     if (format === "pdf" && count > PDF_MAX) {
-      toast(t("A PDF can hold up to {n} entries. Tick the ones you need, or narrow the filters.", { n: PDF_MAX }), "error");
+      toast(`A PDF can hold up to ${PDF_MAX} entries. Tick the ones you need, or narrow the filters.`, "error");
       return;
     }
     setBusy(format);
     try {
       await fillApi.exportFile(slug, filterQs, format, !allMatching && selected.size ? [...selected] : undefined);
     } catch (e) {
-      toast(errorMessage(e, t("Export failed.")), "error");
+      toast(errorMessage(e, "Export failed."), "error");
     } finally {
       setBusy(null);
     }
   }
 
   const header = <BuiltFormHeader slug={slug} fallback={data ? { title: data.form.title, id: data.form.id, isAdmin: data.isAdmin, canReadEntries: true } : undefined} />;
-  if (error) return <>{header}<Page className={BUILT_FORM_HEADER_WIDTH}><Card><EmptyState title={errorMessage(error, t("Couldn't load entries."))} /></Card></Page></>;
+  if (error) return <>{header}<Page className={BUILT_FORM_HEADER_WIDTH}><Card><EmptyState title={errorMessage(error, "Couldn't load entries.")} /></Card></Page></>;
   if (isLoading || !data) return <>{header}<LoadingState /></>;
   const pages = Math.max(1, Math.ceil(data.total / PAGE));
 
@@ -288,11 +269,11 @@ export function BuiltFormEntriesPage() {
       <DropdownMenuTrigger asChild>
         <Button variant={chosen ? "primary" : "secondary"} disabled={busy !== null || !total}>
           {busy ? <Loader2 className="h-4 w-4 animate-spin" /> : <Download className="h-4 w-4" />}
-          {chosen ? t("Export {n}", { n: num(chosen) }) : t("Export")}
+          {chosen ? `Export ${chosen.toLocaleString()}` : "Export"}
         </Button>
       </DropdownMenuTrigger>
       <DropdownMenuContent align="end" className="w-[250px]">
-        <DropdownMenuLabel>{chosen ? t("The {n} selected", { n: num(chosen) }) : filtered ? t("All {n} that match", { n: num(total) }) : t("All {n} entries", { n: num(total) })}</DropdownMenuLabel>
+        <DropdownMenuLabel>{chosen ? `The ${chosen.toLocaleString()} selected` : filtered ? `All ${total.toLocaleString()} that match` : `All ${total.toLocaleString()} entries`}</DropdownMenuLabel>
         {FORMATS.map(({ format, Icon, label, hint }) => {
           const tooMany = format === "pdf" && (chosen || total) > PDF_MAX;
           return (
@@ -300,7 +281,7 @@ export function BuiltFormEntriesPage() {
               <Icon className="h-4 w-4 text-muted" />
               <span className="flex-1">
                 <span className="block">{label}</span>
-                <span className="block text-micro text-muted">{tooMany ? t("Up to {n} entries — tick the ones you need", { n: PDF_MAX }) : t(hint)}</span>
+                <span className="block text-micro text-muted">{tooMany ? `Up to ${PDF_MAX} entries — tick the ones you need` : hint}</span>
               </span>
             </DropdownMenuItem>
           );
@@ -328,17 +309,17 @@ export function BuiltFormEntriesPage() {
     <Page className={BUILT_FORM_HEADER_WIDTH}>
       {/* Search and filters */}
       <div className="flex flex-wrap items-center gap-2">
-        <SearchInput wrapperClassName="min-w-[220px] flex-[2_1_260px]" placeholder={t("Search answers or who submitted…")} value={q} onChange={(e) => setQ(e.target.value)} />
+        <SearchInput wrapperClassName="min-w-[220px] flex-[2_1_260px]" placeholder="Search answers or who submitted…" value={q} onChange={(e) => setQ(e.target.value)} />
         <div className="min-w-[140px] flex-1 md:w-[150px] md:flex-none">
-          <Select value={range} onChange={(e) => setRange(e.target.value as Range)} aria-label={t("When")} options={RANGES.map((r) => ({ value: r.value, label: t(r.label) }))} />
+          <Select value={range} onChange={(e) => setRange(e.target.value as Range)} aria-label="When" options={RANGES} />
         </div>
         {hasSites && (
           <div className="min-w-[160px] flex-1 md:w-[190px] md:flex-none">
             <Select
               value={site}
               onChange={(e) => setSite(e.target.value)}
-              aria-label={t("Site")}
-              options={[{ value: "", label: t("All sites") }, ...siteOptions.map((s) => ({ value: s.id, label: `${s.name} (${num(s.count)})` }))]}
+              aria-label="Site"
+              options={[{ value: "", label: "All sites" }, ...siteOptions.map((s) => ({ value: s.id, label: `${s.name} (${s.count.toLocaleString()})` }))]}
             />
           </div>
         )}
@@ -351,20 +332,20 @@ export function BuiltFormEntriesPage() {
               setSort({ key: v.slice(0, at), dir: v.slice(at + 1) as "asc" | "desc" });
               setPage(0);
             }}
-            aria-label={t("Sort")}
+            aria-label="Sort"
             options={sortOptions}
           />
         </div>
         <DropdownMenu>
           <DropdownMenuTrigger asChild>
-            <Button variant="secondary" aria-label={t("More filters")}>
-              <SlidersHorizontal className="h-4 w-4" /> {t("Filters")}
+            <Button variant="secondary" aria-label="More filters">
+              <SlidersHorizontal className="h-4 w-4" /> Filters
               {moreCount > 0 && <span className="ml-0.5 rounded-pill bg-navy px-1.5 text-micro font-bold text-navy-fg">{moreCount}</span>}
             </Button>
           </DropdownMenuTrigger>
           <DropdownMenuContent align="end" className="w-[220px]">
-            <DropdownMenuLabel>{t("Status")}</DropdownMenuLabel>
-            {([["active", t("[entries] Active")], ["voided", t("Voided")], ["all", t("Active and voided")]] as const).map(([v, label]) => (
+            <DropdownMenuLabel>Status</DropdownMenuLabel>
+            {([["active", "Active"], ["voided", "Voided"], ["all", "Active and voided"]] as const).map(([v, label]) => (
               <DropdownMenuCheckboxItem key={v} checked={status === v} onCheckedChange={() => setStatus(v)}>
                 <Check className={cn("h-4 w-4", status === v ? "text-accent" : "invisible")} /> {label}
               </DropdownMenuCheckboxItem>
@@ -372,8 +353,8 @@ export function BuiltFormEntriesPage() {
             {data.followUp && (
               <>
                 <DropdownMenuSeparator />
-                <DropdownMenuLabel>{t("Follow-up")}</DropdownMenuLabel>
-                {([["", t("Any")], ["open", t("[follow-up] Open")], ["done", t("Done")]] as const).map(([v, label]) => (
+                <DropdownMenuLabel>Follow-up</DropdownMenuLabel>
+                {([["", "Any"], ["open", "Open"], ["done", "Done"]] as const).map(([v, label]) => (
                   <DropdownMenuCheckboxItem key={v || "any"} checked={followUp === v} onCheckedChange={() => setFollowUp(v)}>
                     <Check className={cn("h-4 w-4", followUp === v ? "text-accent" : "invisible")} /> {label}
                   </DropdownMenuCheckboxItem>
@@ -383,8 +364,8 @@ export function BuiltFormEntriesPage() {
             {data.doc.fields.some((f) => f.signOff) && (
               <>
                 <DropdownMenuSeparator />
-                <DropdownMenuLabel>{t("Sign-off")}</DropdownMenuLabel>
-                {([["", t("Any")], ["waiting", t("Needs signature")], ["done", t("Signed off")]] as const).map(([v, label]) => (
+                <DropdownMenuLabel>Sign-off</DropdownMenuLabel>
+                {([["", "Any"], ["waiting", "Needs signature"], ["done", "Signed off"]] as const).map(([v, label]) => (
                   <DropdownMenuCheckboxItem key={v || "any"} checked={signOff === v} onCheckedChange={() => setSignOff(v)}>
                     <Check className={cn("h-4 w-4", signOff === v ? "text-accent" : "invisible")} /> {label}
                   </DropdownMenuCheckboxItem>
@@ -392,15 +373,15 @@ export function BuiltFormEntriesPage() {
               </>
             )}
             <DropdownMenuSeparator />
-            <DropdownMenuLabel>{t("Archived")}</DropdownMenuLabel>
-            {([["hide", t("Hide archived")], ["only", t("Archived only")], ["all", t("Show them too")]] as const).map(([v, label]) => (
+            <DropdownMenuLabel>Archived</DropdownMenuLabel>
+            {([["hide", "Hide archived"], ["only", "Archived only"], ["all", "Show them too"]] as const).map(([v, label]) => (
               <DropdownMenuCheckboxItem key={v} checked={archived === v} onCheckedChange={() => setArchived(v)}>
                 <Check className={cn("h-4 w-4", archived === v ? "text-accent" : "invisible")} /> {label}
               </DropdownMenuCheckboxItem>
             ))}
             <DropdownMenuSeparator />
             <DropdownMenuCheckboxItem checked={starred} onCheckedChange={(on) => setStarred(on === true)}>
-              <Check className={cn("h-4 w-4", starred ? "text-accent" : "invisible")} /> {t("Starred only")}
+              <Check className={cn("h-4 w-4", starred ? "text-accent" : "invisible")} /> Starred only
             </DropdownMenuCheckboxItem>
           </DropdownMenuContent>
         </DropdownMenu>
@@ -408,8 +389,8 @@ export function BuiltFormEntriesPage() {
 
       {range === "custom" && (
         <div className="mt-2 flex flex-wrap items-center gap-2 text-label text-muted">
-          <label className="flex items-center gap-1.5">{t("From")} <Input type="date" value={customFrom} onChange={(e) => setCustomFrom(e.target.value)} className="w-[160px]" /></label>
-          <label className="flex items-center gap-1.5">{t("to")} <Input type="date" value={customTo} onChange={(e) => setCustomTo(e.target.value)} className="w-[160px]" /></label>
+          <label className="flex items-center gap-1.5">From <Input type="date" value={customFrom} onChange={(e) => setCustomFrom(e.target.value)} className="w-[160px]" /></label>
+          <label className="flex items-center gap-1.5">to <Input type="date" value={customTo} onChange={(e) => setCustomTo(e.target.value)} className="w-[160px]" /></label>
         </div>
       )}
 
@@ -418,12 +399,12 @@ export function BuiltFormEntriesPage() {
           {chips.map((c) => (
             <span key={c.key} className="inline-flex min-h-[28px] items-center gap-1 rounded-pill border border-hairline bg-subtle pl-2.5 pr-1 text-label text-ink">
               {c.label}
-              <button type="button" onClick={c.clear} aria-label={t("Remove {name}", { name: c.label })} className="rounded-pill p-0.5 text-muted hover:bg-rowhover hover:text-ink">
+              <button type="button" onClick={c.clear} aria-label={`Remove ${c.label}`} className="rounded-pill p-0.5 text-muted hover:bg-rowhover hover:text-ink">
                 <X className="h-3.5 w-3.5" />
               </button>
             </span>
           ))}
-          <button type="button" onClick={clearAll} className="px-1.5 text-label font-semibold text-accent hover:underline">{t("Clear all")}</button>
+          <button type="button" onClick={clearAll} className="px-1.5 text-label font-semibold text-accent hover:underline">Clear all</button>
         </div>
       )}
 
@@ -431,30 +412,29 @@ export function BuiltFormEntriesPage() {
       <div className={cn("mb-3 mt-4 flex min-h-[40px] flex-wrap items-center gap-x-3 gap-y-2 rounded-card px-0", chosen > 0 && "border border-navy/30 bg-navsel px-3 py-1.5")}>
         {chosen > 0 ? (
           <p className="min-w-0 flex-1 text-body text-ink">
-            <span className="font-semibold">{t("[entries] {n} selected", { n: num(chosen) })}</span>
+            <span className="font-semibold">{chosen.toLocaleString()} selected</span>
             {!allMatching && selected.size < total && total <= SELECT_MAX * 50 && (
               <button type="button" onClick={() => { setAllMatching(true); setSelected(new Set()); }} className="ml-3 font-semibold text-accent hover:underline">
-                {filtered ? t("Select all {n} that match", { n: num(total) }) : t("Select all {n}", { n: num(total) })}
+                Select all {total.toLocaleString()}{filtered ? " that match" : ""}
               </button>
             )}
-            <button type="button" onClick={clearSelection} className="ml-3 font-semibold text-accent hover:underline">{t("Clear")}</button>
+            <button type="button" onClick={clearSelection} className="ml-3 font-semibold text-accent hover:underline">Clear</button>
           </p>
         ) : (
           <p className="min-w-0 flex-1 text-body text-muted">
-            {countText(total, status === "voided", filtered)}
-            {data.reach === "own" ? ` · ${t("yours, and any you were told about")}` : data.reach === "site" ? ` · ${t("your sites' and your own")}` : ""}
+            {`${total.toLocaleString()} ${status === "voided" ? "voided " : ""}entr${total === 1 ? "y" : "ies"}${filtered ? " match" : ""}${data.reach === "own" ? " · yours, and any you were told about" : data.reach === "site" ? " · your sites' and your own" : ""}`}
           </p>
         )}
         {chosen > 0 && data.canArchive && (
           <>
             {archived !== "only" && (
               <Button variant="secondary" disabled={archiving} onClick={() => void archiveChosen(true)}>
-                <Archive className="h-4 w-4" /> {t("Archive")}
+                <Archive className="h-4 w-4" /> Archive
               </Button>
             )}
             {archived !== "hide" && (
               <Button variant="secondary" disabled={archiving} onClick={() => void archiveChosen(false)}>
-                <ArchiveRestore className="h-4 w-4" /> {t("Bring back")}
+                <ArchiveRestore className="h-4 w-4" /> Bring back
               </Button>
             )}
           </>
@@ -465,9 +445,9 @@ export function BuiltFormEntriesPage() {
       {!data.items.length ? (
         <Card>
           <EmptyState
-            title={t("No entries")}
-            hint={filtered || status !== "active" ? t("Nothing matches these filters.") : t("When people fill in the form, their answers show up here.")}
-            action={!filtered && status === "active" ? <Link to={`/f/${slug}`}><Button variant="secondary">{t("Fill in the form")}</Button></Link> : undefined}
+            title="No entries"
+            hint={filtered || status !== "active" ? "Nothing matches these filters." : "When people fill in the form, their answers show up here."}
+            action={!filtered && status === "active" ? <Link to={`/f/${slug}`}><Button variant="secondary">Fill in the form</Button></Link> : undefined}
           />
         </Card>
       ) : (
@@ -479,17 +459,17 @@ export function BuiltFormEntriesPage() {
                   {/* A tap anywhere in the cell ticks, not only on the 20px box itself (see the rows). */}
                   <th className="w-10 cursor-pointer px-3 py-2.5 touch:px-4" onClick={(ev) => { if (ev.target === ev.currentTarget) togglePage(pageTicked !== pageIds.length); }}>
                     <Checkbox
-                      aria-label={t("Select this page")}
+                      aria-label="Select this page"
                       checked={pageTicked === 0 ? false : pageTicked === pageIds.length ? true : "indeterminate"}
                       onCheckedChange={(on) => togglePage(on === true)}
                     />
                   </th>
-                  <SortHead k="createdAt">{t("Submitted")}</SortHead>
-                  <SortHead k="by">{t("By")}</SortHead>
-                  {hasSites && <SortHead k="site">{t("Site")}</SortHead>}
+                  <SortHead k="createdAt">Submitted</SortHead>
+                  <SortHead k="by">By</SortHead>
+                  {hasSites && <SortHead k="site">Site</SortHead>}
                   {columns.map((c) => <SortHead key={c.id} k={`field:${c.id}`} wrap>{c.label || c.id}</SortHead>)}
                   {doneColumns.map((c) => (
-                    <th key={`done:${c.id}`} className="px-3 py-2.5" title={t("Filled in when the follow-up was marked done")}>
+                    <th key={`done:${c.id}`} className="px-3 py-2.5" title="Filled in when the follow-up was marked done">
                       <span className="line-clamp-2 [overflow-wrap:anywhere]">{c.label}</span>
                     </th>
                   ))}
@@ -510,19 +490,19 @@ export function BuiltFormEntriesPage() {
                           if (ev.target === ev.currentTarget) toggle(e.id, !ticked);
                         }}
                       >
-                        <Checkbox aria-label={t("Select entry")} checked={ticked} onCheckedChange={(on) => toggle(e.id, on === true)} />
+                        <Checkbox aria-label="Select entry" checked={ticked} onCheckedChange={(on) => toggle(e.id, on === true)} />
                       </td>
                       <td className="whitespace-nowrap px-3 py-2.5 text-ink">
                         {formatDateTime(e.createdAt)}
-                        {e.starred && <Star className="ml-1.5 inline h-3.5 w-3.5 -translate-y-px fill-[#f5a524] text-[#f5a524]" aria-label={t("Starred")} />}
+                        {e.starred && <Star className="ml-1.5 inline h-3.5 w-3.5 -translate-y-px fill-[#f5a524] text-[#f5a524]" aria-label="Starred" />}
                       </td>
                       <td className="whitespace-nowrap px-3 py-2.5 text-ink">{e.createdByName}</td>
                       {hasSites && <td className="whitespace-nowrap px-3 py-2.5 text-ink">{e.site?.name ?? "—"}</td>}
                       {columns.map((c) => <AnswerCell key={c.id} value={formatValue(c, e.values[c.id])} />)}
                       {doneColumns.map((c) => <AnswerCell key={`done:${c.id}`} value={e.followUp?.values?.find((x) => x.id === c.id)?.value} />)}
                       <td className="whitespace-nowrap px-3 py-2.5 text-right text-muted">
-                        {e.status === "voided" && <ToneBadge tone="red">{t("Void")}</ToneBadge>}
-                        {e.archivedAt && <span className="ml-2"><ToneBadge tone="neutral">{t("Archived")}</ToneBadge></span>}
+                        {e.status === "voided" && <ToneBadge tone="red">Void</ToneBadge>}
+                        {e.archivedAt && <span className="ml-2"><ToneBadge tone="neutral">Archived</ToneBadge></span>}
                         {e.followUp && <span className="ml-2"><ToneBadge tone={e.followUp.status === "open" ? "amber" : "green"}>{followUpText(e.followUp)}</ToneBadge></span>}
                         {e.signOff && <span className="ml-2"><SignOffBadge s={e.signOff} /></span>}
                         {(e.noteCount ?? 0) > 0 && <span className="ml-2 inline-flex items-center gap-1 text-micro"><MessageSquare className="h-3.5 w-3.5" />{e.noteCount}</span>}
@@ -539,14 +519,14 @@ export function BuiltFormEntriesPage() {
               return (
                 <li key={e.id} className={cn("flex items-start border-b border-hairline last:border-0", ticked && "bg-navsel/60")}>
                   <label className="flex min-h-[44px] items-center py-3 pl-4 pr-1">
-                    <Checkbox aria-label={t("Select entry")} checked={ticked} onCheckedChange={(on) => toggle(e.id, on === true)} />
+                    <Checkbox aria-label="Select entry" checked={ticked} onCheckedChange={(on) => toggle(e.id, on === true)} />
                   </label>
                   <Link to={`/f/${slug}/entries/${e.id}`} className={cn("block min-w-0 flex-1 py-3 pl-2 pr-4", e.status === "voided" && "opacity-60")}>
                     <div className="flex items-center gap-2">
                       {e.starred && <Star className="h-3.5 w-3.5 fill-[#f5a524] text-[#f5a524]" />}
                       <span className="flex-1 truncate text-body font-semibold text-ink">{columns[0] ? formatValue(columns[0], e.values[columns[0].id]) || "—" : e.createdByName}</span>
-                      {e.status === "voided" && <ToneBadge tone="red">{t("Void")}</ToneBadge>}
-                      {e.archivedAt && <ToneBadge tone="neutral">{t("Archived")}</ToneBadge>}
+                      {e.status === "voided" && <ToneBadge tone="red">Void</ToneBadge>}
+                      {e.archivedAt && <ToneBadge tone="neutral">Archived</ToneBadge>}
                       {e.followUp && <ToneBadge tone={e.followUp.status === "open" ? "amber" : "green"}>{followUpText(e.followUp)}</ToneBadge>}
                       {e.signOff && <SignOffBadge s={e.signOff} />}
                     </div>
@@ -566,9 +546,9 @@ export function BuiltFormEntriesPage() {
 
       {pages > 1 && (
         <div className="mt-4 flex items-center justify-center gap-3 text-label text-muted">
-          <Button variant="secondary" size="sm" disabled={page === 0} onClick={() => setPage(page - 1)} aria-label={t("Previous page")}><ChevronLeft className="h-4 w-4" /></Button>
-          {t("Page {page} of {pages}", { page: page + 1, pages })}
-          <Button variant="secondary" size="sm" disabled={page >= pages - 1} onClick={() => setPage(page + 1)} aria-label={t("Next page")}><ChevronRight className="h-4 w-4" /></Button>
+          <Button variant="secondary" size="sm" disabled={page === 0} onClick={() => setPage(page - 1)} aria-label="Previous page"><ChevronLeft className="h-4 w-4" /></Button>
+          Page {page + 1} of {pages}
+          <Button variant="secondary" size="sm" disabled={page >= pages - 1} onClick={() => setPage(page + 1)} aria-label="Next page"><ChevronRight className="h-4 w-4" /></Button>
         </div>
       )}
     </Page>
@@ -590,20 +570,20 @@ function AnswerCell({ value }: { value: string | null | undefined }) {
 }
 
 function sortLabel(key: string, columns: Field[]) {
-  if (key === "createdAt") return t("Submitted");
-  if (key === "by") return t("Submitted by");
-  if (key === "site") return t("Site");
+  if (key === "createdAt") return "Submitted";
+  if (key === "by") return "Submitted by";
+  if (key === "site") return "Site";
   const c = columns.find((x) => `field:${x.id}` === key);
-  return c ? c.label || c.id : t("Column");
+  return c ? c.label || c.id : "Column";
 }
 
 /** An entry's sign-off: waiting for a signature (a supervisor's), or signed off. */
 function SignOffBadge({ s }: { s: NonNullable<EntryRow["signOff"]> }) {
-  return s.status === "waiting" ? <ToneBadge tone="amber">{t("Needs signature")}</ToneBadge> : <ToneBadge tone="green">{t("Signed off")}</ToneBadge>;
+  return s.status === "waiting" ? <ToneBadge tone="amber">Needs signature</ToneBadge> : <ToneBadge tone="green">Signed off</ToneBadge>;
 }
 
 /** An entry's follow-up badge: Open or Done, with how far its checklist has got ("Open · 2 of 4"). */
 function followUpText(f: NonNullable<EntryRow["followUp"]>) {
-  if (f.status !== "open") return t("Done");
-  return f.checkTotal ? t("Open · {done} of {total}", { done: f.checked ?? 0, total: f.checkTotal }) : t("[follow-up] Open");
+  const word = f.status === "open" ? "Open" : "Done";
+  return f.checkTotal && f.status === "open" ? `${word} · ${f.checked ?? 0} of ${f.checkTotal}` : word;
 }

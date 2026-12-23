@@ -2,11 +2,8 @@
  * Contact details and ID numbers as they're typed: formatted on the fly and
  * checked the same way the server checks them (backend services/formats.ts and
  * services/shelterIntake.ts), so a mistake shows up while the person is still
- * on the question rather than after Save. What's wrong is said in the person's
- * language (lib/i18n t()).
+ * on the question rather than after Save.
  */
-
-import { dateFormat, t } from "./i18n";
 
 const digitsOf = (v: string) => v.replace(/\D/g, "");
 
@@ -34,10 +31,10 @@ export function phoneProblem(v: string | undefined | null): string | null {
   const s = (v ?? "").trim();
   if (!s) return null;
   const d = digitsOf(s);
-  if (international(s)) return d.length >= 8 && d.length <= 15 ? null : t("An international number needs 8 to 15 digits after the +.");
+  if (international(s)) return d.length >= 8 && d.length <= 15 ? null : "An international number needs 8 to 15 digits after the +.";
   const us = d.length === 11 && d.startsWith("1") ? d.slice(1) : d;
-  if (us.length < 10) return t("Enter all 10 digits, like (212) 555-0100.");
-  if (!/^[2-9]\d{2}[2-9]\d{6}$/.test(us)) return t("That isn't a valid US phone number.");
+  if (us.length < 10) return "Enter all 10 digits, like (212) 555-0100.";
+  if (!/^[2-9]\d{2}[2-9]\d{6}$/.test(us)) return "That isn't a valid US phone number.";
   return null;
 }
 
@@ -52,8 +49,8 @@ export function typeSsn(raw: string): string {
 export function ssnProblem(v: string | undefined | null): string | null {
   const d = digitsOf(v ?? "");
   if (!d) return null;
-  if (d.length !== 9) return t("A Social Security Number has nine digits.");
-  if (/^(000|666|9)/.test(d) || d.slice(3, 5) === "00" || d.slice(5) === "0000") return t("That isn't a valid Social Security Number.");
+  if (d.length !== 9) return "A Social Security Number has nine digits.";
+  if (/^(000|666|9)/.test(d) || d.slice(3, 5) === "00" || d.slice(5) === "0000") return "That isn't a valid Social Security Number.";
   return null;
 }
 
@@ -66,8 +63,8 @@ export const tidyEmail = (v: string) => v.trim().toLowerCase();
 export function emailProblem(v: string | undefined | null): string | null {
   const s = (v ?? "").trim();
   if (!s) return null;
-  if (!s.includes("@")) return t("An email address has an @ in it, like name@example.com.");
-  return s.length <= 254 && EMAIL_RE.test(s) ? null : t("That isn't a complete email address (name@example.com).");
+  if (!s.includes("@")) return "An email address has an @ in it, like name@example.com.";
+  return s.length <= 254 && EMAIL_RE.test(s) ? null : "That isn't a complete email address (name@example.com).";
 }
 
 /** A CARES number while it's typed: digits only, twelve at most. */
@@ -76,7 +73,7 @@ export const typeCares = (raw: string) => digitsOf(raw).slice(0, 12);
 export function caresProblem(v: string | undefined | null): string | null {
   const d = digitsOf(v ?? "");
   if (!d) return null;
-  return d.length >= 4 ? null : t("A CARES # has at least 4 digits.");
+  return d.length >= 4 ? null : "A CARES # has at least 4 digits.";
 }
 
 const todayYmd = () => {
@@ -87,18 +84,18 @@ const todayYmd = () => {
 /** A date that can't be in the future (a birth date, an admission): what's wrong with it, or null. */
 export function pastDateProblem(v: string | undefined | null): string | null {
   if (!v) return null;
-  if (/^\d{1,2}\/\d{1,2}\/\d{4}$/.test(v)) return t("There's no such day. Check the month and the day.");
-  if (!/^\d{4}-\d{2}-\d{2}$/.test(v)) return t("Enter the whole date: MM/DD/YYYY.");
-  if (Number(v.slice(0, 4)) < 1900) return t("That date is too long ago.");
-  if (v > todayYmd()) return t("That date is in the future.");
+  if (/^\d{1,2}\/\d{1,2}\/\d{4}$/.test(v)) return "There's no such day. Check the month and the day.";
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(v)) return "Enter the whole date: MM/DD/YYYY.";
+  if (Number(v.slice(0, 4)) < 1900) return "That date is too long ago.";
+  if (v > todayYmd()) return "That date is in the future.";
   return null;
 }
 
 /** "2024-03": a month that has already started. */
 export function pastMonthProblem(v: string | undefined | null): string | null {
   if (!v) return null;
-  if (!/^\d{4}-(0[1-9]|1[0-2])$/.test(v)) return t("Choose a month and a year.");
-  if (v > todayYmd().slice(0, 7)) return t("That month hasn't happened yet.");
+  if (!/^\d{4}-(0[1-9]|1[0-2])$/.test(v)) return "Choose a month and a year.";
+  if (v > todayYmd().slice(0, 7)) return "That month hasn't happened yet.";
   return null;
 }
 
@@ -108,11 +105,10 @@ export const tidyLanguage = (v: string) => {
   return s && s === s.toLowerCase() ? s.replace(/(^|[\s(-])(\p{L})/gu, (_, a: string, b: string) => a + b.toUpperCase()) : s;
 };
 
-/** English, for counting the months and matching: to show a month's name, use dateFormat({ month: "long" }) (lib/i18n). */
 export const MONTH_NAMES = ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"];
 
-/** "2024-03" → "March 2024" (in the person's language: "marzo de 2024"). */
+/** "2024-03" → "March 2024". */
 export function monthWords(v: string): string {
   const m = /^(\d{4})-(\d{2})$/.exec(v);
-  return m ? dateFormat({ month: "long", year: "numeric", timeZone: "UTC" }).format(new Date(Date.UTC(Number(m[1]), Number(m[2]) - 1, 1))) : v;
+  return m ? `${MONTH_NAMES[Number(m[2]) - 1]} ${m[1]}` : v;
 }

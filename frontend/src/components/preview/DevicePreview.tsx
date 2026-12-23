@@ -3,7 +3,6 @@ import { ExternalLink, Laptop, RefreshCw, RotateCw, Smartphone, Tablet } from "l
 import { cn } from "@/lib/utils";
 import { Select } from "@/components/ui/select";
 import { previewFrameName, type DeviceKind } from "@/lib/device";
-import { t } from "@/lib/i18n";
 
 /**
  * The real app, in a phone, iPad or desktop frame (or iPad and phone side by
@@ -113,7 +112,7 @@ export function DevicePreview({
     <div className={cn("flex h-full min-h-0 flex-col", className)}>
       <div className="flex flex-none flex-wrap items-center gap-1.5 border-b border-hairline bg-surface px-3 py-1.5">
         <div className="inline-flex rounded-input border border-hairline p-0.5">
-          {([["phone", t("Phone"), Smartphone], ["tablet", "iPad", Tablet], ["desktop", t("Desktop"), Laptop], ["both", t("iPad + phone"), null]] as const).map(([m, label, Icon]) => (
+          {([["phone", "Phone", Smartphone], ["tablet", "iPad", Tablet], ["desktop", "Desktop", Laptop], ["both", "iPad + phone", null]] as const).map(([m, label, Icon]) => (
             <button key={m} type="button" onClick={() => update({ mode: m })} className={cn("inline-flex items-center gap-1 rounded-[5px] px-2 py-1 text-caption font-semibold", s.mode === m ? "bg-navy text-navy-fg" : "text-muted hover:text-ink")}>
               {Icon && <Icon className="h-3.5 w-3.5" />} {label}
             </button>
@@ -124,20 +123,20 @@ export function DevicePreview({
             key={k}
             value={s[k]}
             onChange={(e) => update({ [k]: e.target.value } as Partial<Saved>)}
-            aria-label={k === "phone" ? t("Phone model") : k === "tablet" ? t("iPad model") : t("Desktop model")}
+            aria-label={`${k} model`}
             options={Object.keys(MODELS[k]).map((name) => ({ value: name, label: name }))}
             className="w-auto min-h-7 border-hairline py-0.5 pl-2 pr-7 text-caption touch:min-h-7"
           />
         ))}
         {s.mode !== "desktop" && (
-          <button type="button" onClick={() => update({ landscape: !s.landscape })} className="inline-flex h-7 items-center gap-1 rounded-input border border-hairline px-2 text-caption font-semibold text-ink hover:border-strongline" title={t("Rotate")}>
-            <RotateCw className="h-3.5 w-3.5" /> {s.landscape ? t("Landscape") : t("Portrait")}
+          <button type="button" onClick={() => update({ landscape: !s.landscape })} className="inline-flex h-7 items-center gap-1 rounded-input border border-hairline px-2 text-caption font-semibold text-ink hover:border-strongline" title="Rotate">
+            <RotateCw className="h-3.5 w-3.5" /> {s.landscape ? "Landscape" : "Portrait"}
           </button>
         )}
-        <button type="button" onClick={() => setManualReload((n) => n + 1)} className="inline-flex h-7 items-center rounded-input border border-hairline px-2 text-ink hover:border-strongline" title={t("Reload")} aria-label={t("Reload")}>
+        <button type="button" onClick={() => setManualReload((n) => n + 1)} className="inline-flex h-7 items-center rounded-input border border-hairline px-2 text-ink hover:border-strongline" title="Reload" aria-label="Reload">
           <RefreshCw className="h-3.5 w-3.5" />
         </button>
-        <a href={src} target="_blank" rel="noreferrer" className="inline-flex h-7 items-center rounded-input border border-hairline px-2 text-ink hover:border-strongline" title={t("Open in a new tab")} aria-label={t("Open in a new tab")}>
+        <a href={src} target="_blank" rel="noreferrer" className="inline-flex h-7 items-center rounded-input border border-hairline px-2 text-ink hover:border-strongline" title="Open in a new tab" aria-label="Open in a new tab">
           <ExternalLink className="h-3.5 w-3.5" />
         </a>
         <div className="flex-1" />
@@ -198,9 +197,7 @@ function Device({ kind, model, size, outer, scale, landscape, src, reload, onLoa
 
   return (
     <div className="flex flex-none flex-col items-center gap-2">
-      <p className="text-micro font-semibold text-muted">
-        {landscape && kind !== "desktop" ? t("{model} · {w}×{h} landscape", { model, w, h }) : `${model} · ${w}×${h}`}
-      </p>
+      <p className="text-micro font-semibold text-muted">{model} · {w}×{h}{landscape && kind !== "desktop" ? " landscape" : ""}</p>
       <div className="relative" style={{ width: outer[0] * scale, height: outer[1] * scale }}>
         <div
           className="absolute left-0 top-0 origin-top-left shadow-[0_20px_50px_rgba(0,0,0,.25)]"
@@ -224,7 +221,7 @@ function Device({ kind, model, size, outer, scale, landscape, src, reload, onLoa
               key={`${src}:${reload}:${kind}`}
               name={previewFrameName(kind)}
               src={src}
-              title={t("{model} preview", { model })}
+              title={`${model} preview`}
               onLoad={() => {
                 sync();
                 const win = frame.current?.contentWindow;

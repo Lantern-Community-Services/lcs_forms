@@ -17,17 +17,15 @@ import {
   type EmailMode, type EmailWhen, type NotificationPrefs, type NotificationTypeRow, type TypePref,
 } from "@/lib/notifications";
 import { cn, errorMessage } from "@/lib/utils";
-import { dateFormat, t } from "@/lib/i18n";
 
-/** "9 AM", in the site's language. */
-const hourLabel = (h: number) => dateFormat({ hour: "numeric" }).format(new Date(2000, 0, 1, h));
+const hourLabel = (h: number) => `${h % 12 || 12} ${h < 12 ? "AM" : "PM"}`;
 const HOURS = Array.from({ length: 24 }, (_, h) => h);
 
 type FormPrefs = NotificationPrefs["forms"][number];
 type Change = { emailMode?: EmailMode; digestHour?: number | null; prefs?: ({ key: string } & TypePref)[]; reset?: string[] };
 type EmailValue = "default" | EmailWhen | "off";
 
-const whenWords = (w: EmailWhen | null) => (w === "instant" ? t("As it arrives") : w === "daily" ? t("Daily summary") : t("Not emailed"));
+const whenWords = (w: EmailWhen | null) => (w === "instant" ? "As it arrives" : w === "daily" ? "Daily summary" : "Not emailed");
 const same = (a: TypePref, b: TypePref) => a.inApp === b.inApp && a.email === b.email && (a.emailWhen ?? null) === (b.emailWhen ?? null);
 
 /** The email choice a row shows: theirs if they've made one, else "default". */
@@ -78,7 +76,7 @@ export function NotificationSettings({ delay }: { delay?: string }) {
     } catch (error) {
       if (before) qc.setQueryData(notificationKeys.prefs, before);
       setStatus("error");
-      toast(errorMessage(error, t("Couldn't save your notification settings.")), "error");
+      toast(errorMessage(error, "Couldn't save your notification settings."), "error");
     }
   }
 
@@ -121,16 +119,16 @@ export function NotificationSettings({ delay }: { delay?: string }) {
     try {
       const r = await api.post<{ sent: number; emailed: number }>("/notifications/test", {});
       await qc.invalidateQueries({ queryKey: notificationKeys.all });
-      const account = data?.types.find((type) => type.key === "account");
+      const account = data?.types.find((t) => t.key === "account");
       toast(
         !r.sent
-          ? t("Nothing was sent: you've turned off both the app and email for “Your account”.")
+          ? "Nothing was sent: you've turned off both the app and email for “Your account”."
           : r.emailed
-            ? account?.email === "daily" ? t("Sent. It's under the bell now, and in your next daily summary.") : t("Sent. It's under the bell now, and an email is on its way.")
-            : t("Sent. It's under the bell now.")
+            ? account?.email === "daily" ? "Sent. It's under the bell now, and in your next daily summary." : "Sent. It's under the bell now, and an email is on its way."
+            : "Sent. It's under the bell now."
       );
     } catch (error) {
-      toast(errorMessage(error, t("Couldn't send a test.")), "error");
+      toast(errorMessage(error, "Couldn't send a test."), "error");
     } finally {
       setTesting(false);
     }
@@ -144,73 +142,70 @@ export function NotificationSettings({ delay }: { delay?: string }) {
     <div id="notifications" ref={ref} className="scroll-mt-4">
       <Card className="page-list-item-enter mb-4 p-5" style={{ animationDelay: delay }}>
         <div className="mb-1 flex min-h-4 items-center justify-between gap-3">
-          <p className="kicker">{t("Notifications")}</p>
+          <p className="kicker">Notifications</p>
           <p className={`text-caption ${status === "error" ? "text-danger" : "text-muted"}`} aria-live="polite">
-            {status === "saving" ? t("Saving…") : status === "saved" ? t("Saved") : status === "error" ? t("Save failed") : t("Changes save automatically")}
+            {status === "saving" ? "Saving…" : status === "saved" ? "Saved" : status === "error" ? "Save failed" : "Changes save automatically"}
           </p>
         </div>
         <p className="text-label text-muted">
-          {t("Everything that could be sent to you, and how you get each one: under the bell, by email as it arrives, or in one summary a day.")}
+          Everything that could be sent to you, and how you get each one: under the bell, by email as it arrives, or in one summary a day.
         </p>
 
         {isLoading ? (
           <div className="flex justify-center py-8"><Spinner /></div>
         ) : isError || !data ? (
-          <p className="mt-4 text-label text-status-redText">{t("Your notification settings didn't load. Check your connection and try again.")}</p>
+          <p className="mt-4 text-label text-status-redText">Your notification settings didn't load. Check your connection and try again.</p>
         ) : (
           <>
             <div className="mt-4 grid gap-3 sm:grid-cols-2">
-              <Field label={t("Email me")}>
+              <Field label="Email me">
                 <Select
                   value={data.emailMode}
                   onChange={(e) => void setMode(e.target.value as EmailMode)}
                   options={[
-                    { value: "instant", label: t("As each one arrives") },
-                    { value: "daily", label: t("In one daily summary") },
-                    { value: "off", label: t("Never") },
+                    { value: "instant", label: "As each one arrives" },
+                    { value: "daily", label: "In one daily summary" },
+                    { value: "off", label: "Never" },
                   ]}
                 />
               </Field>
-              <Field label={t("Daily summary at")}>
+              <Field label="Daily summary at">
                 <Select
                   value={String(data.digestHour)}
                   onChange={(e) => void setHour(Number(e.target.value))}
-                  options={HOURS.map((h) => ({ value: String(h), label: h === data.siteDigestHour ? t("{time} (usual)", { time: hourLabel(h) }) : hourLabel(h) }))}
+                  options={HOURS.map((h) => ({ value: String(h), label: `${hourLabel(h)}${h === data.siteDigestHour ? " (usual)" : ""}` }))}
                 />
               </Field>
             </div>
             <p className="mt-1.5 text-caption text-muted">
               {data.emailMode === "off"
-                ? t("Nothing is emailed unless you choose email for a notification below.")
-                : t("That's your default. Change any notification below to come as it arrives or in the summary instead.")}
-              {data.emailMode !== "off" && usesSummary
-                ? ` ${t("The summary lists what you haven't read yet, at {time} New York time; none is sent on a day with nothing new.", { time: hourLabel(data.digestHour) })}`
-                : ""}{" "}
-              {t("Emails are a title and a link; the details stay in Lantern Forms, behind sign-in.")}
+                ? "Nothing is emailed unless you choose email for a notification below."
+                : `That's your default. Change any notification below to come as it arrives or in the summary instead.${usesSummary ? ` The summary lists what you haven't read yet, at ${hourLabel(data.digestHour)} New York time; none is sent on a day with nothing new.` : ""}`}{" "}
+              Emails are a title and a link; the details stay in Lantern Forms, behind sign-in.
             </p>
             {!data.mailConfigured && data.emailMode !== "off" && (
               <p className="mt-2 rounded-input bg-status-amberBg px-3 py-2 text-label text-status-amberText">
-                {t("Email isn't set up on this server yet, so for now notifications show in the app only.")}
+                Email isn't set up on this server yet, so for now notifications show in the app only.
               </p>
             )}
 
             <div className="mt-4 border-t border-hairline pt-3">
-              <p className="text-body font-semibold text-ink">{t("From the site")}</p>
-              <ul className="mt-1" aria-label={t("Notifications from the site")}>
-                {data.types.map((type) => (
-                  <TypeRow key={type.key} row={type} onApp={(v) => void setApp(type, v)} onEmail={(v) => void setEmail(type, v)} />
+              <p className="text-body font-semibold text-ink">From the site</p>
+              <ul className="mt-1" aria-label="Notifications from the site">
+                {data.types.map((t) => (
+                  <TypeRow key={t.key} row={t} onApp={(v) => void setApp(t, v)} onEmail={(v) => void setEmail(t, v)} />
                 ))}
               </ul>
             </div>
 
             {data.forms.length > 0 && (
               <div className="mt-4 border-t border-hairline pt-4">
-                <p className="text-body font-semibold text-ink">{t("From forms")}</p>
+                <p className="text-body font-semibold text-ink">From forms</p>
                 <p className="mt-0.5 text-caption text-muted">
-                  {t("Each notification a form could send you, as its Admin set it up. Change any one, or turn a whole form off.")}
+                  Each notification a form could send you, as its Admin set it up. Change any one, or turn a whole form off.
                 </p>
                 {data.forms.length > 6 && (
-                  <SearchInput value={q} onChange={(e) => setQ(e.target.value)} placeholder={t("Find a form or notification")} aria-label={t("Find a form or notification")} wrapperClassName="mt-3" />
+                  <SearchInput value={q} onChange={(e) => setQ(e.target.value)} placeholder="Find a form or notification" aria-label="Find a form or notification" wrapperClassName="mt-3" />
                 )}
                 <ul className="mt-3 space-y-2">
                   {forms.map((f) => (
@@ -223,15 +218,15 @@ export function NotificationSettings({ delay }: { delay?: string }) {
                       onDefaults={() => void formDefaults(f)}
                     />
                   ))}
-                  {forms.length === 0 && <li className="py-2 text-label text-muted">{t("No forms match. Try a shorter word.")}</li>}
+                  {forms.length === 0 && <li className="py-2 text-label text-muted">No forms match. Try a shorter word.</li>}
                 </ul>
               </div>
             )}
 
             <div className="mt-4 flex flex-wrap items-center justify-between gap-2 border-t border-hairline pt-4">
-              <Button variant="ghost" size="sm" onClick={() => void restore()}>{t("Restore defaults")}</Button>
+              <Button variant="ghost" size="sm" onClick={() => void restore()}>Restore defaults</Button>
               <Button variant="secondary" size="sm" onClick={() => void sendTest()} disabled={testing}>
-                <Bell className="h-4 w-4" /> {testing ? t("Sending…") : t("Send me a test")}
+                <Bell className="h-4 w-4" /> {testing ? "Sending…" : "Send me a test"}
               </Button>
             </div>
           </>
@@ -255,13 +250,9 @@ function FormRow({ form, onApp, onEmail, onAllOff, onDefaults }: {
   const off = form.rows.every((r) => !r.inApp && !r.email);
   const allOffAlready = changeable.every((r) => !r.email && (r.choice === "required" || !r.inApp));
   const emailed = form.rows.filter((r) => r.email).length;
-  const state = off ? t("Off") : !custom ? t("As set up") : emailed ? t("Your choices · emails you") : t("Your choices · in the app");
+  const state = off ? "Off" : !custom ? "As set up" : emailed ? "Your choices · emails you" : "Your choices · in the app";
   const n = form.rows.length;
-  const meta = [
-    form.category,
-    n === 1 ? t("1 notification") : t("{n} notifications", { n }),
-    form.sent ? (form.sent === 1 ? t("1 sent to you") : t("{n} sent to you", { n: form.sent })) : null,
-  ].filter(Boolean).join(" · ");
+  const meta = [form.category, `${n} notification${n === 1 ? "" : "s"}`, form.sent ? `${form.sent} sent to you` : null].filter(Boolean).join(" · ");
 
   return (
     <li className={cn("overflow-hidden rounded-card border transition-colors", open ? "border-strongline" : "border-hairline")}>
@@ -275,30 +266,21 @@ function FormRow({ form, onApp, onEmail, onAllOff, onDefaults }: {
       </button>
       {open && (
         <div className="border-t border-hairline px-3 pb-2">
-          <ul aria-label={t("{form} notifications", { form: form.title })}>
+          <ul aria-label={`${form.title} notifications`}>
             {form.rows.map((r) => (
               <TypeRow key={r.key} row={r} context={form.title} onApp={(v) => onApp(r, v)} onEmail={(v) => onEmail(r, v)} />
             ))}
           </ul>
           <div className="flex flex-wrap justify-end gap-1 border-t border-hairline pt-2">
-            {custom && <Button variant="ghost" size="sm" onClick={onDefaults}>{t("Back to how it's set up")}</Button>}
+            {custom && <Button variant="ghost" size="sm" onClick={onDefaults}>Back to how it's set up</Button>}
             {changeable.length > 0 && !allOffAlready && (
-              <Button variant="ghost" size="sm" className="text-status-redText" onClick={onAllOff}>{t("Turn this form off")}</Button>
+              <Button variant="ghost" size="sm" className="text-status-redText" onClick={onAllOff}>Turn this form off</Button>
             )}
           </div>
         </div>
       )}
     </li>
   );
-}
-
-/** How a type an Admin has set for everyone reaches them, as a sentence. */
-function lockedText(row: NotificationTypeRow) {
-  const daily = row.email === "daily";
-  if (row.inApp && row.email) return daily ? t("Everyone it's for gets it in the app and by email in the daily summary.") : t("Everyone it's for gets it in the app and by email as it arrives.");
-  if (row.inApp) return t("Everyone it's for gets it in the app.");
-  if (row.email) return daily ? t("Everyone it's for gets it by email in the daily summary.") : t("Everyone it's for gets it by email as it arrives.");
-  return t("Off for everyone.");
 }
 
 /** One notification type: what it is, in the app or not, and how it's emailed. */
@@ -317,42 +299,44 @@ function TypeRow({ row, context, onApp, onEmail }: {
       <span className="min-w-[200px] flex-1">
         <span className="flex flex-wrap items-center gap-1.5">
           <span className="text-body font-semibold text-ink">{row.label}</span>
-          {row.urgent && <Tag tone="red">{t("Urgent")}</Tag>}
-          {locked && <Tag tone="neutral"><Lock className="mr-1 inline h-3 w-3" />{t("Set by an Admin")}</Tag>}
-          {row.custom && !locked && <Tag tone="accent">{t("Changed")}</Tag>}
+          {row.urgent && <Tag tone="red">Urgent</Tag>}
+          {locked && <Tag tone="neutral"><Lock className="mr-1 inline h-3 w-3" />Set by an Admin</Tag>}
+          {row.custom && !locked && <Tag tone="accent">Changed</Tag>}
         </span>
         {row.description && <span className="mt-0.5 block text-caption text-muted">{row.description}</span>}
         {locked && (
-          <span className="mt-0.5 block text-caption text-muted">{lockedText(row)}</span>
+          <span className="mt-0.5 block text-caption text-muted">
+            Everyone it's for gets it {row.inApp ? "in the app" : ""}{row.inApp && row.email ? " and " : ""}{row.email ? `by email ${row.email === "daily" ? "in the daily summary" : "as it arrives"}` : ""}.
+          </span>
         )}
-        {required && <span className="mt-0.5 block text-caption text-muted">{t("Always shown in the app. You choose the email.")}</span>}
+        {required && <span className="mt-0.5 block text-caption text-muted">Always shown in the app. You choose the email.</span>}
       </span>
       <span className="flex w-full items-center gap-3 sm:w-auto sm:shrink-0">
-        <label className="flex items-center gap-2 text-label text-muted" title={required ? t("This one is always in the app") : undefined}>
+        <label className="flex items-center gap-2 text-label text-muted" title={required ? "This one is always in the app" : undefined}>
           <Switch
             checked={row.inApp}
             disabled={locked || required}
             onCheckedChange={onApp}
-            aria-label={t("{name}: in the app", { name })}
+            aria-label={`${name}: in the app`}
             className="disabled:cursor-not-allowed disabled:opacity-45"
           />
-          {t("In app")}
+          In app
         </label>
         <span className="min-w-0 flex-1 sm:w-[210px] sm:flex-none">
         <Select
           value={locked ? (row.email ?? "off") : emailValue(row)}
           disabled={locked}
           onChange={(e) => onEmail(e.target.value as EmailValue)}
-          aria-label={t("{name}: email", { name })}
+          aria-label={`${name}: email`}
           className="w-full"
           options={
             locked
               ? [{ value: row.email ?? "off", label: whenWords(row.email) }]
               : [
-                  { value: "default", label: t("Default · {when}", { when: whenWords(row.defaults.email) }) },
-                  { value: "instant", label: t("As it arrives") },
-                  { value: "daily", label: t("Daily summary") },
-                  { value: "off", label: t("Don't email") },
+                  { value: "default", label: `Default · ${whenWords(row.defaults.email)}` },
+                  { value: "instant", label: "As it arrives" },
+                  { value: "daily", label: "Daily summary" },
+                  { value: "off", label: "Don't email" },
                 ]
           }
         />

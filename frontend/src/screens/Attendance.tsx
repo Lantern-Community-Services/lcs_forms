@@ -18,7 +18,6 @@ import { useSearchParam } from "@/lib/useSearchParam";
 import { errorMessage, relativeTime, toggled } from "@/lib/utils";
 import type { AttendanceEvent } from "@/lib/types";
 import { PageHelp } from "@/components/PageHelp";
-import { t } from "@/lib/i18n";
 
 type Tab = "record" | "past";
 
@@ -64,13 +63,13 @@ export function AttendancePage() {
     setSelectedIds((prev) => (prev.size === items.length && items.length > 0 ? new Set() : new Set(items.map((e) => e.id))));
   }
 
-  const search = <SearchInput value={q} onChange={(e) => setQ(e.target.value)} placeholder={t("Search title or description")} />;
+  const search = <SearchInput value={q} onChange={(e) => setQ(e.target.value)} placeholder="Search title or description" />;
 
   const selectionBar = hasSelection && (
     <div className="flex items-center justify-between gap-3 rounded-input bg-navsel/60 px-3 py-2 text-label font-semibold text-ink md:w-auto md:justify-start">
-      <span>{t("{n} selected", { n: selectedIds.size })}</span>
+      <span>{selectedIds.size} selected</span>
       <button type="button" onClick={() => setSelectedIds(new Set())} className="text-accent dark:text-white">
-        {t("Clear")}
+        Clear
       </button>
     </div>
   );
@@ -81,17 +80,17 @@ export function AttendancePage() {
       onClick={() => setTab("record")}
       className="-ml-2 inline-flex min-h-[36px] items-center gap-1 self-start px-2 text-label font-semibold text-accent dark:text-white"
     >
-      <ChevronLeft className="h-4 w-4" /> {t("Record attendance")}
+      <ChevronLeft className="h-4 w-4" /> Record attendance
     </button>
   );
 
   return (
     <div className="flex min-h-full flex-col">
       <PhoneHeader
-        title={t("Attendance")}
-        help={{ article: "attendance", text: t("Sessions taken at your sites. People who manage the roster take new ones.") }}
+        title="Attendance"
+        help={{ article: "attendance", text: "Sessions taken at your sites. People who manage the roster take new ones." }}
         // Never a "?" on its own: a line beside it says what the tab is for.
-        subtitle={tab === "past" ? subtitle : t("Take a session's attendance at your site.")}
+        subtitle={tab === "past" ? subtitle : "Take a session's attendance at your site."}
 
         actions={
           tab === "past" ? (
@@ -118,13 +117,13 @@ export function AttendancePage() {
             <div className="min-w-0">
               {!inTabs ? (
                 <div className="flex items-center gap-1">
-                  <h1 className="text-title font-heading font-extrabold text-ink md:text-title">{t("Attendance")}</h1>
-                  <PageHelp article="attendance">{t("Sessions taken at your sites. People who manage the roster take new ones.")}</PageHelp>
+                  <h1 className="text-title font-heading font-extrabold text-ink md:text-title">Attendance</h1>
+                  <PageHelp article="attendance">Sessions taken at your sites. People who manage the roster take new ones.</PageHelp>
                 </div>
               ) : (
                 <div className="flex items-center gap-1">
-                  <PageHelp article="attendance">{t("Sessions taken at your sites. People who manage the roster take new ones.")}</PageHelp>
-                  <p className="text-label text-muted md:text-body">{tab === "past" && subtitle ? subtitle : t("Take a session's attendance, or look back at past ones.")}</p>
+                  <PageHelp article="attendance">Sessions taken at your sites. People who manage the roster take new ones.</PageHelp>
+                  <p className="text-label text-muted md:text-body">{tab === "past" && subtitle ? subtitle : "Take a session's attendance, or look back at past ones."}</p>
                 </div>
               )}
               {tab === "past" && subtitle && !inTabs && <p className="mt-1 text-label text-muted md:text-body">{subtitle}</p>}
@@ -154,21 +153,21 @@ export function AttendancePage() {
         ) : sitesLoading || isLoading ? (
           <LoadingState />
         ) : isError ? (
-          <EmptyState title={t("Could not load attendance")} hint={errorMessage(error, t("Try again in a moment."))} />
+          <EmptyState title="Could not load attendance" hint={errorMessage(error, "Try again in a moment.")} />
         ) : selected.length === 0 ? (
-          <EmptyState title={t("No sites assigned")} hint={t("You aren't assigned to any sites yet.")} icon={<ClipboardCheck className="h-8 w-8" />} />
+          <EmptyState title="No sites assigned" hint="You aren't assigned to any sites yet." icon={<ClipboardCheck className="h-8 w-8" />} />
         ) : items.length === 0 ? (
           <EmptyState
-            title={q ? t("No matching attendance") : t("No attendance taken yet")}
-            hint={q ? t("Try a different title or description.") : canTake ? t("Switch to Record attendance to take the first one.") : undefined}
+            title={q ? "No matching attendance" : "No attendance taken yet"}
+            hint={q ? "Try a different title or description." : canTake ? "Switch to Record attendance to take the first one." : undefined}
             icon={<ClipboardCheck className="h-8 w-8" />}
           />
         ) : (
           <>
             <Card className="rounded-none border-x-0 md:rounded-card md:border-x">
               <div className="flex items-center gap-3 border-b border-hairline px-4 py-2">
-                <Checkbox checked={items.length > 0 && selectedIds.size === items.length} onCheckedChange={toggleAll} aria-label={t("Select all")} />
-                <span className="text-micro font-semibold text-muted">{t("Select all")}</span>
+                <Checkbox checked={items.length > 0 && selectedIds.size === items.length} onCheckedChange={toggleAll} aria-label="Select all" />
+                <span className="text-micro font-semibold text-muted">Select all</span>
               </div>
               <ul>
                 {items.map((e) => (
@@ -208,18 +207,18 @@ function RecordAttendancePanel({
         <ClipboardCheck className="h-8 w-8" />
       </div>
       <div className="max-w-[360px]">
-        <h2 className="text-title-sm font-heading font-extrabold text-ink">{t("Take attendance")}</h2>
-        <p className="mt-1.5 text-body text-muted">{t("Start a roll call for one of your sites — mark who's here and capture signatures as you go.")}</p>
+        <h2 className="text-title-sm font-heading font-extrabold text-ink">Take attendance</h2>
+        <p className="mt-1.5 text-body text-muted">Start a roll call for one of your sites — mark who's here and capture signatures as you go.</p>
       </div>
       {noSites ? (
-        <p className="text-label text-muted">{t("You aren't assigned to any sites yet.")}</p>
+        <p className="text-label text-muted">You aren't assigned to any sites yet.</p>
       ) : (
         <Button onClick={onTake} disabled={!canTake} className="min-h-[52px] px-8 text-body-lg">
-          <Plus className="h-5 w-5" /> {t("Take attendance")}
+          <Plus className="h-5 w-5" /> Take attendance
         </Button>
       )}
       <button type="button" onClick={onViewPast} className="inline-flex min-h-[44px] items-center gap-1 px-2 text-body font-semibold text-accent dark:text-white">
-        {t("View past attendance")} <ChevronRight className="h-4 w-4" />
+        View past attendance <ChevronRight className="h-4 w-4" />
       </button>
     </div>
   );
@@ -228,7 +227,7 @@ function RecordAttendancePanel({
 function AttendanceRow({ e, multiSite, checked, onToggle }: { e: AttendanceEvent; multiSite: boolean; checked: boolean; onToggle: () => void }) {
   return (
     <li className="flex items-center gap-3 border-b border-hairline px-4 py-3 last:border-0 hover:bg-rowhover">
-      <Checkbox checked={checked} onCheckedChange={onToggle} aria-label={t("Select {name}", { name: e.title })} />
+      <Checkbox checked={checked} onCheckedChange={onToggle} aria-label={`Select ${e.title}`} />
       <Link to={`/roster/attendance/${e.id}`} className="flex min-w-0 flex-1 items-center gap-3">
         <span className="min-w-0 flex-1">
           <span className="block truncate text-body-lg font-semibold text-ink">{e.title}</span>
@@ -238,8 +237,8 @@ function AttendanceRow({ e, multiSite, checked, onToggle }: { e: AttendanceEvent
           </span>
         </span>
         <span className="shrink-0 text-right text-micro text-muted">
-          <span className="block font-semibold tabular text-ink">{t("{n} present", { n: e.presentCount })}</span>
-          <span className="block tabular">{t("{n} signed", { n: e.signedCount })}</span>
+          <span className="block font-semibold tabular text-ink">{e.presentCount} present</span>
+          <span className="block tabular">{e.signedCount} signed</span>
         </span>
         <ChevronRight className="h-4 w-4 shrink-0 text-muted" />
       </Link>

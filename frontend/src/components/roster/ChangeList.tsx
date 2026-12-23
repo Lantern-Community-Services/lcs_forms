@@ -1,6 +1,5 @@
 import type { AuditEvent } from "@/lib/types";
 import { formatDay } from "@/lib/utils";
-import { t, tKey } from "@/lib/i18n";
 
 /**
  * What a resident edit changed, as "Label: old → new" lines, from the audit
@@ -10,21 +9,21 @@ import { t, tKey } from "@/lib/i18n";
  */
 
 const LABELS: Record<string, string> = {
-  firstName: tKey("First name"),
-  lastName: tKey("Last name"),
-  preferredName: tKey("Preferred name"),
-  unit: tKey("Unit"),
-  bed: tKey("Bed"),
-  caresId: tKey("CARES #"),
-  moveInDate: tKey("Move-in date"),
-  notes: tKey("Notes"),
-  externalId: tKey("Outside ID"),
-  highAcuity: tKey("High Acuity"),
+  firstName: "First name",
+  lastName: "Last name",
+  preferredName: "Preferred name",
+  unit: "Unit",
+  bed: "Bed",
+  caresId: "CARES #",
+  moveInDate: "Move-in date",
+  notes: "Notes",
+  externalId: "Outside ID",
+  highAcuity: "High Acuity",
 };
 
 function shown(field: string, v: unknown): string {
-  if (v === null || v === undefined || v === "") return t("none");
-  if (typeof v === "boolean") return v ? t("Yes") : t("No");
+  if (v === null || v === undefined || v === "") return "none";
+  if (typeof v === "boolean") return v ? "Yes" : "No";
   if (field === "moveInDate" && typeof v === "string") return formatDay(v);
   const s = String(v);
   return s.length > 120 ? `${s.slice(0, 117)}…` : s;
@@ -40,8 +39,8 @@ const humanize = (key: string) =>
     .replace(/\bDob\b/, "DOB");
 
 function clientShown(v: unknown): string {
-  if (v === null || v === undefined || v === "") return t("none");
-  if (Array.isArray(v)) return v.map((x) => (x && typeof x === "object" ? String((x as { name?: string }).name ?? "") : String(x))).join(", ") || t("none");
+  if (v === null || v === undefined || v === "") return "none";
+  if (Array.isArray(v)) return v.map((x) => (x && typeof x === "object" ? String((x as { name?: string }).name ?? "") : String(x))).join(", ") || "none";
   const s = String(v);
   return s.length > 120 ? `${s.slice(0, 117)}…` : s;
 }
@@ -57,7 +56,7 @@ export function changeLines(e: Pick<AuditEvent, "action" | "changes">): { label:
   if (e.action !== "tenant.updated" || !e.changes) return [];
   return Object.entries(e.changes).flatMap(([field, v]) =>
     // The site move is in the summary already ("Moved … from A to B").
-    Array.isArray(v) && v.length === 2 && field in LABELS ? [{ label: t(LABELS[field]), from: shown(field, v[0]), to: shown(field, v[1]) }] : []
+    Array.isArray(v) && v.length === 2 && field in LABELS ? [{ label: LABELS[field], from: shown(field, v[0]), to: shown(field, v[1]) }] : []
   );
 }
 
@@ -69,7 +68,7 @@ export function ChangeList({ event, className }: { event: Pick<AuditEvent, "acti
       {lines.map((l) => (
         <li key={l.label}>
           <span className="font-semibold">{l.label}:</span> <span className="line-through decoration-muted/60">{l.from}</span> <span aria-hidden>→</span>
-          <span className="sr-only"> {t("changed to")} </span> <span className="text-ink">{l.to}</span>
+          <span className="sr-only"> changed to </span> <span className="text-ink">{l.to}</span>
         </li>
       ))}
     </ul>

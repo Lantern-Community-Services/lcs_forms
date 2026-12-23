@@ -7,7 +7,6 @@ import { canOpenForm, formIcon, formLinkIcon } from "@/lib/formIcons";
 import { isSample } from "@/lib/tour/sampleData";
 import type { FormCatalog, FormCategory, FormLink } from "@/lib/types";
 import { errorMessage } from "@/lib/utils";
-import { t } from "@/lib/i18n";
 
 /**
  * What the app's navigation shows, shared by the desktop sidebar and the
@@ -43,7 +42,7 @@ export function usePinToggle() {
     const key = isSample(form.id) ? sampleKey("forms") : ["forms", "visible"];
     const before = qc.getQueryData<FormCatalog>(key);
     if (!isPinned && before && before.favorites.length >= MAX_NAV_PINS) {
-      toast(t("You can pin up to {n} forms. Unpin one to make room.", { n: MAX_NAV_PINS }), "error");
+      toast(`You can pin up to ${MAX_NAV_PINS} forms. Unpin one to make room.`, "error");
       return false;
     }
     if (before) {
@@ -57,7 +56,7 @@ export function usePinToggle() {
       return true;
     } catch (e) {
       if (before) qc.setQueryData(key, before);
-      toast(errorMessage(e, t("Couldn't save that pin.")), "error");
+      toast(errorMessage(e, "Couldn't save that pin."), "error");
       return false;
     }
   };

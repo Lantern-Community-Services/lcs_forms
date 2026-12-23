@@ -1,6 +1,4 @@
-import { useCaseManagement } from "@/lib/auth";
 import { cn } from "@/lib/utils";
-import { t, tKey } from "@/lib/i18n";
 
 export function Badge({ className, children, style }: { className?: string; children: React.ReactNode; style?: React.CSSProperties }) {
   return (
@@ -38,19 +36,11 @@ export function ToneBadge({ tone, children, dot = true, className }: { tone: Ton
   );
 }
 
-/**
- * What being on the roster and having left it are called: with case management on (Dec 2026), Active and Discharged.
- * In English, since the roster also reads them as words (search suggestions): show them through t().
- */
-export const rosterWords = (caseManagement: boolean) =>
-  caseManagement ? { on: tKey("Active"), off: tKey("Discharged") } : { on: tKey("On roster"), off: tKey("Removed") };
-
 /** Roster status, including the derived "needs review" state. */
 export function TenantStatusBadge({ status, needsAttention }: { status: "active" | "archived"; needsAttention?: boolean }) {
-  const words = rosterWords(useCaseManagement());
-  if (status === "archived") return <ToneBadge tone="neutral">{t(words.off)}</ToneBadge>;
-  if (needsAttention) return <ToneBadge tone="amber">{t("Needs check-in")}</ToneBadge>;
-  return <ToneBadge tone="green">{t(words.on)}</ToneBadge>;
+  if (status === "archived") return <ToneBadge tone="neutral">Removed</ToneBadge>;
+  if (needsAttention) return <ToneBadge tone="amber">Needs check-in</ToneBadge>;
+  return <ToneBadge tone="green">On roster</ToneBadge>;
 }
 
 export function RedBadge({ children }: { children: React.ReactNode }) {
@@ -79,13 +69,7 @@ export function UnreadBubble({ count, urgent = 0, className }: { count: number; 
   if (count <= 0) return null;
   return (
     <span
-      aria-label={
-        count === 1
-          ? urgent ? t("1 unread notification, 1 urgent") : t("1 unread notification")
-          : !urgent ? t("{n} unread notifications", { n: count })
-          : urgent === 1 ? t("{n} unread notifications, 1 urgent", { n: count })
-          : t("{n} unread notifications, {urgent} urgent", { n: count, urgent })
-      }
+      aria-label={`${count} unread notification${count === 1 ? "" : "s"}${urgent ? `, ${urgent} urgent` : ""}`}
       className={cn(
         "absolute flex h-[17px] min-w-[17px] items-center justify-center rounded-pill px-1 text-micro font-extrabold leading-none ring-2 ring-surface tabular",
         // Red only while something urgent is waiting; the everyday count is navy.

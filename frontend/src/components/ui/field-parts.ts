@@ -1,5 +1,3 @@
-import { dateFormat, t } from "@/lib/i18n";
-
 /**
  * Pieces shared by the fields that pin icons or buttons over their box: the dropdown (select.tsx),
  * the date and time boxes (date-field.tsx), the search box (input.tsx), the number box
@@ -24,44 +22,24 @@ const BOX_CLASS = /^(?:[\w-]+:)*!?-?(?:w|min-w|max-w|flex|basis|grow|shrink|self
 export function splitBoxClasses(className?: string): [string, string] {
   const box: string[] = [];
   const rest: string[] = [];
-  for (const cls of (className ?? "").split(/\s+/)) {
-    if (!cls) continue;
-    if (BOX_CLASS.test(cls)) box.push(cls.replace(/(^|:)(!?)w-auto$/, "$1$2w-fit"));
-    else rest.push(cls);
+  for (const t of (className ?? "").split(/\s+/)) {
+    if (!t) continue;
+    if (BOX_CLASS.test(t)) box.push(t.replace(/(^|:)(!?)w-auto$/, "$1$2w-fit"));
+    else rest.push(t);
   }
   return [box.join(" "), rest.join(" ")];
 }
-
-// ── Calendar words, in the site's language (lib/i18n.ts dateFormat), for the date boxes ──
-
-/** "Su", "Mo"… "Sa": the week's days, Sunday first, two letters each ("do", "lu"… in Spanish). */
-export const weekLetters = () =>
-  Array.from({ length: 7 }, (_, i) => dateFormat({ weekday: "short", timeZone: "UTC" }).format(new Date(Date.UTC(2023, 0, 1 + i))).slice(0, 2));
-
-/** "Jan"… "Dec". */
-export const shortMonths = () =>
-  Array.from({ length: 12 }, (_, i) => dateFormat({ month: "short", timeZone: "UTC" }).format(new Date(Date.UTC(2000, i, 1))).replace(/\.$/, ""));
-
-const upFirst = (s: string) => s.charAt(0).toUpperCase() + s.slice(1);
-
-/** "December 2026" ("Diciembre de 2026"); `month` from 1. */
-export const monthYear = (year: number, month: number) =>
-  upFirst(dateFormat({ month: "long", year: "numeric", timeZone: "UTC" }).format(new Date(Date.UTC(year, month - 1, 1))));
-
-/** "Monday, December 21, 2026", for a screen reader; `day` is "YYYY-MM-DD". */
-export const longDay = (day: string) =>
-  dateFormat({ weekday: "long", month: "long", day: "numeric", year: "numeric", timeZone: "UTC" }).format(new Date(`${day}T12:00:00Z`));
 
 /** A choice made outside React's own handlers, so its change event is a fresh one. */
 export const later = (fn: () => void) => (typeof queueMicrotask === "function" ? queueMicrotask(fn) : setTimeout(fn, 0));
 
 /** The field's name in words, for the phone sheet's title: its aria-label, aria-labelledby, or <label>. */
-export function nameOf(el: HTMLButtonElement | HTMLInputElement | null, ariaLabel?: string, labelledBy?: string, fallback?: string): string {
+export function nameOf(el: HTMLButtonElement | HTMLInputElement | null, ariaLabel?: string, labelledBy?: string, fallback = "Choose one"): string {
   if (ariaLabel) return ariaLabel;
   if (labelledBy && typeof document !== "undefined") {
-    const named = labelledBy.split(/\s+/).map((id) => document.getElementById(id)?.textContent ?? "").join(" ").trim();
-    if (named) return named;
+    const t = labelledBy.split(/\s+/).map((id) => document.getElementById(id)?.textContent ?? "").join(" ").trim();
+    if (t) return t;
   }
   const label = el?.labels?.[0]?.textContent?.replace(/\s*\*\s*$/, "").trim();
-  return label || fallback || t("Choose one");
+  return label || fallback;
 }

@@ -3,7 +3,6 @@ import { Dialog, DialogBody, DialogContent, DialogFooter, DialogHeader } from "@
 import { Button } from "@/components/ui/button";
 import { MicrosoftLogo } from "@/components/MicrosoftLogo";
 import { reconnectOutlook } from "@/lib/auth";
-import { t } from "@/lib/i18n";
 
 /**
  * Why their Microsoft account is being confirmed:
@@ -14,19 +13,13 @@ import { t } from "@/lib/i18n";
  */
 export type ConfirmReason = "saved" | "removing" | "missing" | "failed" | "other-account";
 
-/** Called while rendering, so the words are in the person's language. */
 const SAID: Record<ConfirmReason, (email: string) => string> = {
-  saved: () => t("Your choices are saved. Confirm your Microsoft account so Lantern Forms can update your Outlook calendar."),
-  removing: () => t("Your choice is saved. Confirm your Microsoft account so Lantern Forms can take out what it added to your Outlook calendar."),
+  saved: () => "Your choices are saved. Confirm your Microsoft account so Lantern Forms can update your Outlook calendar.",
+  removing: () => "Your choice is saved. Confirm your Microsoft account so Lantern Forms can take out what it added to your Outlook calendar.",
   missing: () =>
-    t(
-      "Lantern Forms can't reach your Outlook calendar right now (you signed out on a device, or Microsoft wants you to sign in again). Confirm your Microsoft account so it can update it again."
-    ),
-  failed: () => t("Your Microsoft account wasn't confirmed, so your Outlook calendar can't be updated yet. Confirm it to finish."),
-  "other-account": (email) =>
-    email
-      ? t("That was a different Microsoft account. Confirm with your own ({email}) so your Outlook calendar can be updated.", { email })
-      : t("That was a different Microsoft account. Confirm with your own so your Outlook calendar can be updated."),
+    "Lantern Forms can't reach your Outlook calendar right now (you signed out on a device, or Microsoft wants you to sign in again). Confirm your Microsoft account so it can update it again.",
+  failed: () => "Your Microsoft account wasn't confirmed, so your Outlook calendar can't be updated yet. Confirm it to finish.",
+  "other-account": (email) => `That was a different Microsoft account. Confirm with your own${email ? ` (${email})` : ""} so your Outlook calendar can be updated.`,
 };
 
 /**
@@ -51,10 +44,10 @@ export function ConfirmMicrosoftDialog({ reason, email }: { reason: ConfirmReaso
         onPointerDownOutside={keepOpen}
         onInteractOutside={keepOpen}
       >
-        <DialogHeader title={t("Confirm your Microsoft account")} />
+        <DialogHeader title="Confirm your Microsoft account" />
         <DialogBody className="space-y-3">
           {reason && <p className="text-body text-ink">{SAID[reason](email)}</p>}
-          <p className="text-label text-muted">{t("If you're already signed in to Microsoft on this device, it only takes a moment. You stay signed in to Lantern Forms.")}</p>
+          <p className="text-label text-muted">If you're already signed in to Microsoft on this device, it only takes a moment. You stay signed in to Lantern Forms.</p>
         </DialogBody>
         <DialogFooter>
           <Button
@@ -65,7 +58,7 @@ export function ConfirmMicrosoftDialog({ reason, email }: { reason: ConfirmReaso
             disabled={going}
             className="min-h-[48px] flex-1 md:min-h-0 md:flex-none"
           >
-            <MicrosoftLogo /> {going ? t("Going to Microsoft…") : t("Continue with Microsoft")}
+            <MicrosoftLogo /> {going ? "Going to Microsoft…" : "Continue with Microsoft"}
           </Button>
         </DialogFooter>
       </DialogContent>

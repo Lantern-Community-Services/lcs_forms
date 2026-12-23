@@ -7,7 +7,6 @@ import {
 } from "lucide-react";
 import type { PermissionKey } from "./types";
 import { ICON_GROUPS, iconGroupOf } from "./formIconGroups";
-import { tKey } from "./i18n";
 
 /**
  * Icons a form category or a form can wear: all of Lucide (lucide.dev, free,
@@ -148,7 +147,7 @@ export function isInternalForm(url: string) {
  * Forms screen shows such a card locked, and the sidebar leaves it out, rather
  * than offering a link that just bounces the person back to Forms.
  */
-const ROSTER_HINT = tKey("You need roster access for this. Ask an administrator to give you a roster role.");
+const ROSTER_HINT = "You need roster access for this. Ask an administrator to give you a roster role.";
 const INTERNAL_NEEDS: { prefix: string; anyOf: PermissionKey[]; hint: string }[] = [
   { prefix: "/roster", anyOf: ["roster.view"], hint: ROSTER_HINT },
   { prefix: "/tenants", anyOf: ["roster.view"], hint: ROSTER_HINT },

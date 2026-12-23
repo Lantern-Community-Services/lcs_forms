@@ -2,7 +2,6 @@
 
 import { Component, type ErrorInfo, type ReactNode } from "react";
 import { reportClientError } from "@/lib/telemetry";
-import { t } from "@/lib/i18n";
 
 /**
  * Catches a render error so one broken screen doesn't take the app with it.
@@ -50,9 +49,9 @@ export class ErrorBoundary extends Component<Props, State> {
     return (
       <div className="grid min-h-[60vh] place-items-center px-6 py-12">
         <div className="max-w-md text-center">
-          <h1 className="font-heading text-title-sm font-extrabold text-ink">{t("This screen didn't load")}</h1>
+          <h1 className="font-heading text-title-sm font-extrabold text-ink">This screen didn&apos;t load</h1>
           <p className="mt-2 text-body text-muted">
-            {t("Something went wrong displaying this page. Nothing you were looking at has been changed.")}
+            Something went wrong displaying this page. Nothing you were looking at has been changed.
           </p>
           {/* The message is shown rather than hidden: it is the only thing the
               person can pass on when reporting it. */}
@@ -64,13 +63,13 @@ export class ErrorBoundary extends Component<Props, State> {
               onClick={() => this.setState({ error: null })}
               className="h-9 rounded-input bg-navy px-4 text-body font-semibold text-navy-fg hover:bg-navy-600"
             >
-              {t("Try again")}
+              Try again
             </button>
             <button
               onClick={() => window.location.assign("/")}
               className="h-9 rounded-input border border-hairline bg-surface px-4 text-body font-semibold text-ink hover:bg-rowhover"
             >
-              {t("Back to start")}
+              Back to start
             </button>
           </div>
         </div>

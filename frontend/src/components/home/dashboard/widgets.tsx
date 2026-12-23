@@ -36,8 +36,7 @@ import type { CalendarOccurrence, FormCategory, FormLink, HomeAppForm, HomeAppTi
 import { cn } from "@/lib/utils";
 import { reloadHint } from "@/lib/device";
 import { colorMap, colorOf } from "@/screens/calendar/colors";
-import { dateFormat, t, tKey } from "@/lib/i18n";
-import { formCountsId, isFormCounts, type WidgetId, type WidgetSize } from "./layout";
+import { formCountsId, type WidgetId, type WidgetSize } from "./layout";
 
 const SIZES: WidgetSize[] = ["small", "medium", "large", "full"];
 
@@ -107,8 +106,8 @@ const calendar = (can: Can) => can("calendar.view");
 export const WIDGETS: WidgetDef[] = [
   {
     id: "stat_attention",
-    title: tKey("Attention count"),
-    description: tKey("How many things need you, and how many are urgent."),
+    title: "Attention count",
+    description: "How many things need you, and how many are urgent.",
     icon: AlertTriangle,
     sizes: STAT,
     compact: true,
@@ -117,9 +116,9 @@ export const WIDGETS: WidgetDef[] = [
       return (
         <StatTile
           icon={AlertTriangle}
-          label={t("Needs your attention")}
+          label="Needs your attention"
           value={s ? String(s.attention) : "–"}
-          note={s && s.urgent > 0 ? <Tag className="text-caption">{s.urgent === 1 ? t("1 urgent") : t("{n} urgent", { n: s.urgent })}</Tag> : s?.attention ? t("items") : checking ? t("checking…") : unchecked ? t("forms not checked") : t("all clear")}
+          note={s && s.urgent > 0 ? <Tag className="text-caption">{s.urgent} urgent</Tag> : s?.attention ? "items" : checking ? "checking…" : unchecked ? "forms not checked" : "all clear"}
           href="#attention"
         />
       );
@@ -127,17 +126,17 @@ export const WIDGETS: WidgetDef[] = [
   },
   {
     id: "stat_submissions",
-    title: tKey("Your submissions"),
-    description: tKey("Forms you've sent in the last 7 days."),
+    title: "Your submissions",
+    description: "Forms you've sent in the last 7 days.",
     icon: Send,
     sizes: STAT,
     compact: true,
-    render: ({ home }) => <StatTile icon={Send} label={t("Your submissions")} value={home ? String(home.stats.submissionsWeek) : "–"} note={t("last 7 days")} />,
+    render: ({ home }) => <StatTile icon={Send} label="Your submissions" value={home ? String(home.stats.submissionsWeek) : "–"} note="last 7 days" />,
   },
   {
     id: "stat_residents",
-    title: tKey("Residents"),
-    description: tKey("Active residents across your sites."),
+    title: "Residents",
+    description: "Active residents across your sites.",
     icon: UsersRound,
     sizes: STAT,
     compact: true,
@@ -147,9 +146,9 @@ export const WIDGETS: WidgetDef[] = [
       return (
         <StatTile
           icon={UsersRound}
-          label={t("Residents at your sites")}
+          label="Residents at your sites"
           value={s?.residents != null ? String(s.residents) : "–"}
-          note={s?.sites?.length === 1 ? t("across 1 site") : t("across {n} sites", { n: s?.sites?.length ?? 0 })}
+          note={`across ${s?.sites?.length ?? 0} ${s?.sites?.length === 1 ? "site" : "sites"}`}
           href="/roster"
         />
       );
@@ -157,17 +156,17 @@ export const WIDGETS: WidgetDef[] = [
   },
   {
     id: "stat_forms",
-    title: tKey("Forms count"),
-    description: tKey("How many forms you can open from the catalog."),
+    title: "Forms count",
+    description: "How many forms you can open from the catalog.",
     icon: LayoutGrid,
     sizes: STAT,
     compact: true,
-    render: ({ totalForms }) => <StatTile icon={LayoutGrid} label={t("Forms you can open")} value={String(totalForms)} note={t("in the catalog")} href="/forms" />,
+    render: ({ totalForms }) => <StatTile icon={LayoutGrid} label="Forms you can open" value={String(totalForms)} note="in the catalog" href="/forms" />,
   },
   {
     id: "stat_unread",
-    title: tKey("Unread notifications"),
-    description: tKey("Notifications you haven't opened yet."),
+    title: "Unread notifications",
+    description: "Notifications you haven't opened yet.",
     icon: Bell,
     sizes: STAT,
     compact: true,
@@ -175,8 +174,8 @@ export const WIDGETS: WidgetDef[] = [
   },
   {
     id: "stat_today",
-    title: tKey("Events today"),
-    description: tKey("How many calendar events are on today."),
+    title: "Events today",
+    description: "How many calendar events are on today.",
     icon: CalendarDays,
     sizes: STAT,
     compact: true,
@@ -185,8 +184,8 @@ export const WIDGETS: WidgetDef[] = [
   },
   {
     id: "stat_checkins",
-    title: tKey("Check-ins due"),
-    description: tKey("Residents at your sites due a check-in, to keep on the roster or remove."),
+    title: "Check-ins due",
+    description: "Residents at your sites due a check-in, to keep on the roster or remove.",
     icon: UserCheck,
     sizes: STAT,
     compact: true,
@@ -197,9 +196,9 @@ export const WIDGETS: WidgetDef[] = [
       return (
         <StatTile
           icon={UserCheck}
-          label={t("Check-ins due")}
+          label="Check-ins due"
           value={c ? String(c.people) : "–"}
-          note={!c ? "" : c.people ? (c.sites === 1 ? t("across 1 site") : t("across {n} sites", { n: c.sites })) : t("everyone seen lately")}
+          note={!c ? "" : c.people ? `across ${c.sites} ${c.sites === 1 ? "site" : "sites"}` : "everyone seen lately"}
           href="/roster/review"
         />
       );
@@ -209,23 +208,23 @@ export const WIDGETS: WidgetDef[] = [
     // Retired: each form's counts are a widget of their own now (formCountsWidget). A saved
     // layout that still has it gets them in its place once the forms are known.
     id: "form_stats",
-    title: tKey("Form counts"),
-    description: tKey("Counts from your forms."),
+    title: "Form counts",
+    description: "Counts from your forms.",
     icon: Sparkles,
     sizes: STAT,
     compact: true,
     hidden: true,
     isEmpty: () => true,
     render: () => (
-      <WidgetCard title={t("Form counts")} icon={Sparkles}>
-        <PanelNote>{t("Loading your forms' counts…")}</PanelNote>
+      <WidgetCard title="Form counts" icon={Sparkles}>
+        <PanelNote>Loading your forms' counts…</PanelNote>
       </WidgetCard>
     ),
   },
   {
     id: "attention",
-    title: tKey("Needs your attention"),
-    description: tKey("Residents due a check-in, drafts to finish, anything a form flags for you."),
+    title: "Needs your attention",
+    description: "Residents due a check-in, drafts to finish, anything a form flags for you.",
     icon: ListChecks,
     sizes: SIZES,
     render: ({ home, homeLoading, homeFailed, checking, unchecked, attentionToCome }, size) => (
@@ -234,8 +233,8 @@ export const WIDGETS: WidgetDef[] = [
   },
   {
     id: "activity",
-    title: tKey("Recent activity"),
-    description: tKey("What happened lately: your own, or your sites' if you manage them."),
+    title: "Recent activity",
+    description: "What happened lately: your own, or your sites' if you manage them.",
     icon: History,
     sizes: SIZES,
     render: ({ home, homeLoading, homeFailed }, size) => (
@@ -245,16 +244,16 @@ export const WIDGETS: WidgetDef[] = [
   {
     // Pinned forms and Recently used were widgets of their own; they're this one now (layout.ts RETIRED).
     id: "start_forms",
-    title: tKey("Start a form"),
-    description: tKey("Big buttons for your pinned forms, then the ones you've used lately and the ones your role uses most."),
+    title: "Start a form",
+    description: "Big buttons for your pinned forms, then the ones you've used lately and the ones your role uses most.",
     icon: FilePlus2,
     sizes: SIZES,
     render: (ctx, size) => <StartFormsWidget ctx={ctx} size={size} />,
   },
   {
     id: "calendar",
-    title: tKey("Upcoming events"),
-    description: tKey("The next two weeks on the calendar, for your sites."),
+    title: "Upcoming events",
+    description: "The next two weeks on the calendar, for your sites.",
     icon: CalendarDays,
     sizes: SIZES,
     allowed: calendar,
@@ -262,8 +261,8 @@ export const WIDGETS: WidgetDef[] = [
   },
   {
     id: "notifications",
-    title: tKey("Notifications"),
-    description: tKey("Your unread notifications."),
+    title: "Notifications",
+    description: "Your unread notifications.",
     icon: Inbox,
     sizes: SIZES,
     // Nothing unread: no "You're all caught up" card taking a place on the page.
@@ -272,8 +271,8 @@ export const WIDGETS: WidgetDef[] = [
   },
   {
     id: "roster_sites",
-    title: tKey("Roster by site"),
-    description: tKey("Residents and check-ins due at each of your sites."),
+    title: "Roster by site",
+    description: "Residents and check-ins due at each of your sites.",
     icon: Users,
     sizes: SIZES,
     allowed: roster,
@@ -282,8 +281,8 @@ export const WIDGETS: WidgetDef[] = [
   },
   {
     id: "quick_actions",
-    title: tKey("Shortcuts"),
-    description: tKey("Filled in for you: your sites' rosters and the screens your role works in (your forms are in Start a form)."),
+    title: "Shortcuts",
+    description: "Filled in for you: your sites' rosters and the screens your role works in (your forms are in Start a form).",
     icon: ClipboardCheck,
     sizes: SIZES,
     render: (ctx, size) => <QuickActionsWidget ctx={ctx} size={size} />,
@@ -292,13 +291,8 @@ export const WIDGETS: WidgetDef[] = [
 
 export const WIDGET_BY_ID = new Map<WidgetId, WidgetDef>(WIDGETS.map((w) => [w.id, w]));
 
-/** A widget's name in the person's language. A form's counts widget is named after the form, which stays as written. */
-export const widgetTitle = (w: WidgetDef) => (isFormCounts(w.id) ? w.title : t(w.title));
-/** A widget's line in the palette, in the person's language (a form's counts widget has its own, already translated). */
-export const widgetDescription = (w: WidgetDef) => (isFormCounts(w.id) ? w.description : t(w.description));
-
 /** One code form's counts that it posts for this person (none when there's nothing to count right now). */
-export const tilesOf = (ctx: WidgetCtx, slug: string) => ctx.appTiles.filter((tile) => tile.form === slug);
+export const tilesOf = (ctx: WidgetCtx, slug: string) => ctx.appTiles.filter((t) => t.form === slug);
 
 /**
  * A code form's counts as a widget of its own ("Shelter Incident Reports":
@@ -314,8 +308,7 @@ export function formCountsWidget(form: HomeAppForm): WidgetDef {
   return {
     id: formCountsId(form.slug),
     title: form.title,
-    // Built while rendering (HomeDashboard's useHomeLayout), so in the person's language.
-    description: t("What {form} counts for you. Shows when there's something to count.", { form: form.title }),
+    description: `What ${form.title} counts for you. Shows when there's something to count.`,
     icon: formIcon(form.icon ?? "clipboard"),
     sizes: STAT,
     compact: true,
@@ -338,7 +331,7 @@ function countLabel(label: string) {
  */
 export function FormCountsCard({ form, tiles, loading, toCome = 0 }: { form: HomeAppForm; tiles: HomeAppTile[]; loading: boolean; toCome?: number }) {
   const Icon = formIcon(form.icon ?? "clipboard");
-  const action = tiles.find((tile) => tile.action)?.action ?? t("Open");
+  const action = tiles.find((t) => t.action)?.action ?? "Open";
   return (
     <section className="enter-up flex h-full min-w-0 flex-col rounded-card border border-hairline bg-surface shadow-card">
       <div className="flex min-w-0 items-center gap-2 px-5 pt-3.5">
@@ -349,7 +342,7 @@ export function FormCountsCard({ form, tiles, loading, toCome = 0 }: { form: Hom
         <PanelLink to={`/apps/${form.slug}`}>{action}</PanelLink>
       </div>
       {tiles.length === 0 && toCome > 0 ? (
-        <div className="flex min-w-0 flex-1 divide-x divide-hairline pb-1" role="status" aria-label={t("Loading {form}", { form: form.title })}>
+        <div className="flex min-w-0 flex-1 divide-x divide-hairline pb-1" role="status" aria-label={`Loading ${form.title}`}>
           {Array.from({ length: toCome }, (_, i) => (
             <div key={i} className="flex min-w-0 flex-1 flex-col justify-end px-5 pb-3 pt-1.5" aria-hidden>
               {/* The same lines of text as a count (an invisible character keeps their height), so nothing moves when it's in. */}
@@ -359,16 +352,16 @@ export function FormCountsCard({ form, tiles, loading, toCome = 0 }: { form: Hom
           ))}
         </div>
       ) : tiles.length === 0 ? (
-        <p className="px-5 pb-4 pt-1.5 text-label text-muted">{loading ? t("Loading…") : t("Nothing to count right now. This shows when there is.")}</p>
+        <p className="px-5 pb-4 pt-1.5 text-label text-muted">{loading ? "Loading…" : "Nothing to count right now. This shows when there is."}</p>
       ) : (
         <div className="flex min-w-0 flex-1 divide-x divide-hairline pb-1">
-          {tiles.map((tile) => (
-            <Link key={tile.id} to={tile.href} className="group flex min-w-0 flex-1 flex-col justify-end px-5 pb-3 pt-1.5 hover:bg-rowhover/60">
+          {tiles.map((t) => (
+            <Link key={t.id} to={t.href} className="group flex min-w-0 flex-1 flex-col justify-end px-5 pb-3 pt-1.5 hover:bg-rowhover/60">
               <span className="flex min-w-0 items-baseline gap-2">
-                <span className="text-display font-heading font-extrabold leading-tight text-ink">{tile.value}</span>
-                {tile.hint && <span className="truncate text-label text-muted">{tile.hint}</span>}
+                <span className="text-display font-heading font-extrabold leading-tight text-ink">{t.value}</span>
+                {t.hint && <span className="truncate text-label text-muted">{t.hint}</span>}
               </span>
-              <span className="line-clamp-2 text-label leading-snug text-muted group-hover:text-ink">{countLabel(tile.label)}</span>
+              <span className="line-clamp-2 text-label leading-snug text-muted group-hover:text-ink">{countLabel(t.label)}</span>
             </Link>
           ))}
         </div>
@@ -429,15 +422,15 @@ function StatTile({ icon: Icon, label, value, note, href }: { icon: LucideIcon; 
 
 function when(iso: string) {
   const d = new Date(iso);
-  return `${dayLabel(d)}, ${dateFormat({ hour: "numeric", minute: "2-digit" }).format(d)}`;
+  return `${dayLabel(d)}, ${d.toLocaleTimeString("en-US", { hour: "numeric", minute: "2-digit" })}`;
 }
 
 // ── Stats with data of their own ─────────────────────────────────────────
 
 function UnreadStat() {
   const { data } = useUnreadNotifications();
-  const note = !data?.unread ? t("all read") : data.urgent ? (data.urgent === 1 ? t("1 urgent") : t("{n} urgent", { n: data.urgent })) : t("to read");
-  return <StatTile icon={Bell} label={t("Unread notifications")} value={data ? String(data.unread) : "–"} note={note} href={data?.urgent ? "/notifications?show=urgent" : "/notifications"} />;
+  const note = !data?.unread ? "all read" : data.urgent ? `${data.urgent} urgent` : "to read";
+  return <StatTile icon={Bell} label="Unread notifications" value={data ? String(data.unread) : "–"} note={note} href={data?.urgent ? "/notifications?show=urgent" : "/notifications"} />;
 }
 
 function useUpcoming(days: number) {
@@ -452,7 +445,7 @@ function useUpcoming(days: number) {
   return { ...q, items, today };
 }
 
-const toMinutes = (time: string) => +time.slice(0, 2) * 60 + +time.slice(3, 5);
+const toMinutes = (t: string) => +t.slice(0, 2) * 60 + +t.slice(3, 5);
 
 function TodayStat() {
   const { items, isLoading, today } = useUpcoming(1);
@@ -461,9 +454,9 @@ function TodayStat() {
   return (
     <StatTile
       icon={CalendarDays}
-      label={t("Events today")}
+      label="Events today"
       value={isLoading ? "–" : String(n)}
-      note={next?.startTime ? t("next at {time}", { time: formatTime(next.startTime) }) : t("on the calendar")}
+      note={next?.startTime ? `next at ${formatTime(next.startTime)}` : "on the calendar"}
       href="/calendar?view=day"
     />
   );
@@ -488,7 +481,7 @@ const START_COLS: Record<WidgetSize, string> = {
 function StartFormsWidget({ ctx, size }: { ctx: WidgetCtx; size: WidgetSize }) {
   const items = useStartForms(ctx.favoriteForms, ctx.home?.recentForms, ctx.categories, START_COUNT[size], ctx.home?.shortcutForms);
   return (
-    <WidgetCard title={t("Start a form")} link={{ to: "/forms", label: t("All forms") }}>
+    <WidgetCard title="Start a form" link={{ to: "/forms", label: "All forms" }}>
       <StartFormTiles items={items} allFormsCount={ctx.totalForms} columns={START_COLS[size]} className="p-3 xl:p-4" />
     </WidgetCard>
   );
@@ -513,7 +506,7 @@ function groupRepeats(items: CalendarOccurrence[]) {
       o.sites.forEach((s) => out[i].sites.add(s.code));
     }
   }
-  return out.map(({ o, n, sites }) => ({ o, more: n < 2 ? null : sites.size > 1 ? t("{n} sites", { n: sites.size }) : t("{n} events", { n }) }));
+  return out.map(({ o, n, sites }) => ({ o, more: n < 2 ? null : sites.size > 1 ? `${sites.size} sites` : `${n} events` }));
 }
 
 function CalendarWidget({ size }: { size: WidgetSize }) {
@@ -522,13 +515,13 @@ function CalendarWidget({ size }: { size: WidgetSize }) {
   const colors = colorMap(categories);
   const shown = groupRepeats(items).slice(0, ROWS[size] + 1);
   return (
-    <WidgetCard title={t("Upcoming events")} link={{ to: "/calendar", label: t("Calendar") }}>
+    <WidgetCard title="Upcoming events" link={{ to: "/calendar", label: "Calendar" }}>
       {isLoading ? (
-        <PanelNote>{t("Loading…")}</PanelNote>
+        <PanelNote>Loading…</PanelNote>
       ) : isError ? (
-        <PanelNote>{t("The calendar didn't load.")} {reloadHint()}</PanelNote>
+        <PanelNote>The calendar didn't load. {reloadHint()}</PanelNote>
       ) : shown.length === 0 ? (
-        <PanelNote>{t("Nothing on the calendar for the next two weeks.")}</PanelNote>
+        <PanelNote>Nothing on the calendar for the next two weeks.</PanelNote>
       ) : (
         <ul className="py-1">
           {shown.map(({ o, more }) => (
@@ -542,16 +535,16 @@ function CalendarWidget({ size }: { size: WidgetSize }) {
   );
 }
 
-/** "Mon" from "2026-11-23", in the person's language (the date as written, no time zone to shift it; shown in capitals). */
+/** "MON" from "2026-11-23" (the date as written, no time zone to shift it). */
 function weekdayShort(iso: string) {
-  return dateFormat({ weekday: "short", timeZone: "UTC" }).format(new Date(`${iso}T12:00:00Z`)).replace(/\.$/, "");
+  return ["SUN", "MON", "TUE", "WED", "THU", "FRI", "SAT"][new Date(`${iso}T12:00:00Z`).getUTCDay()];
 }
 
 /** `more`: how many sites (or times) it's on, when several have the same event; said in place of its place. */
 function EventRow({ o, more, today, color }: { o: CalendarOccurrence; more?: string | null; today: string; color: string }) {
   const day = o.startDate < today ? today : o.startDate;
   const dayName = relativeDayName(day, today) ?? shortDay(day);
-  const time = o.allDay ? t("All day") : o.startTime ? formatTime(o.startTime) : "";
+  const time = o.allDay ? "All day" : o.startTime ? formatTime(o.startTime) : "";
   return (
     <Link to={`/calendar?view=day&date=${day}`} className="flex items-center gap-3 px-4 py-2.5 hover:bg-rowhover xl:px-5">
       {/* A date block, the event's category colour as a dot under the day (no stripe down the side). */}
@@ -563,7 +556,7 @@ function EventRow({ o, more, today, color }: { o: CalendarOccurrence; more?: str
         <span className="flex items-center gap-1.5 truncate text-body font-bold text-ink">
           <span className="h-2 w-2 shrink-0 rounded-full" style={{ background: color }} aria-hidden />
           <span className="truncate">{o.title}</span>
-          {o.pending && <Tag className="shrink-0">{t("Pending")}</Tag>}
+          {o.pending && <Tag className="shrink-0">Pending</Tag>}
         </span>
         <span className="block truncate text-caption text-muted">{[`${dayName}${time ? ` · ${time}` : ""}`, more ?? o.location].filter(Boolean).join(" · ")}</span>
       </span>
@@ -578,13 +571,13 @@ function NotificationsWidget({ size }: { size: WidgetSize }) {
   const items = [...all.filter((n) => n.urgent), ...all.filter((n) => !n.urgent)].slice(0, ROWS[size]);
   const unread = data?.pages[0]?.unread ?? 0;
   return (
-    <WidgetCard title={t("Notifications")} count={unread} link={{ to: "/notifications", label: t("See all") }}>
+    <WidgetCard title="Notifications" count={unread} link={{ to: "/notifications", label: "See all" }}>
       {isLoading ? (
-        <PanelNote>{t("Loading…")}</PanelNote>
+        <PanelNote>Loading…</PanelNote>
       ) : isError ? (
-        <PanelNote>{t("This didn't load.")} {reloadHint()}</PanelNote>
+        <PanelNote>This didn't load. {reloadHint()}</PanelNote>
       ) : items.length === 0 ? (
-        <PanelNote>{t("You're all caught up.")}</PanelNote>
+        <PanelNote>You're all caught up.</PanelNote>
       ) : (
         <ul className="py-1">
           {items.map((n) => (
@@ -593,7 +586,7 @@ function NotificationsWidget({ size }: { size: WidgetSize }) {
                 <span className={cn("mt-1.5 h-2 w-2 shrink-0 rounded-full", n.urgent ? "bg-status-redDot" : "bg-accent")} aria-hidden />
                 <span className="min-w-0 flex-1">
                   <span className="block truncate text-body font-bold text-ink">
-                    {n.urgent && <span className="mr-1 text-status-redText">{t("Urgent:")}</span>}
+                    {n.urgent && <span className="mr-1 text-status-redText">Urgent:</span>}
                     {n.title}
                   </span>
                   <span className="block truncate text-caption text-muted">{[n.sourceLabel, when(n.createdAt)].filter(Boolean).join(" · ")}</span>
@@ -614,13 +607,13 @@ function RosterSitesWidget({ size }: { size: WidgetSize }) {
   const sites = [...(data?.sites ?? [])].sort((a, b) => b.attentionCount - a.attentionCount || b.activeCount - a.activeCount);
   const shown = sites.slice(0, ROWS[size] + 2);
   return (
-    <WidgetCard title={t("Roster by site")} link={{ to: "/roster/overview", label: t("Overview") }}>
+    <WidgetCard title="Roster by site" link={{ to: "/roster/overview", label: "Overview" }}>
       {isLoading ? (
-        <PanelNote>{t("Loading…")}</PanelNote>
+        <PanelNote>Loading…</PanelNote>
       ) : isError ? (
-        <PanelNote>{t("The roster didn't load.")} {reloadHint()}</PanelNote>
+        <PanelNote>The roster didn't load. {reloadHint()}</PanelNote>
       ) : shown.length === 0 ? (
-        <PanelNote>{t("No sites to show.")}</PanelNote>
+        <PanelNote>No sites to show.</PanelNote>
       ) : (
         <>
           <ul className="py-1">
@@ -636,15 +629,15 @@ function RosterSitesWidget({ size }: { size: WidgetSize }) {
                     <span className="min-w-0 flex-1">
                       <span className="block truncate text-body font-bold text-ink">{s.name}</span>
                       <span className="block text-caption text-muted">
-                        {s.activeCount === 1 ? t("1 resident") : t("{n} residents", { n: s.activeCount })}
-                        {reviews && s.attentionCount > 0 && share < 1 ? ` · ${t("{n}% seen lately", { n: Math.round((1 - share) * 100) })}` : ""}
+                        {s.activeCount} {s.activeCount === 1 ? "resident" : "residents"}
+                        {reviews && s.attentionCount > 0 && share < 1 ? ` · ${Math.round((1 - share) * 100)}% seen lately` : ""}
                       </span>
                     </span>
                     {reviews && (
                       s.attentionCount ? (
-                        <Tag className="shrink-0">{t("{n} to check", { n: s.attentionCount })}</Tag>
+                        <Tag className="shrink-0">{s.attentionCount} to check</Tag>
                       ) : (
-                        <span className="flex shrink-0 items-center gap-1 text-caption font-semibold text-status-greenText"><CheckCircle2 className="h-3.5 w-3.5" aria-hidden /> {t("All seen")}</span>
+                        <span className="flex shrink-0 items-center gap-1 text-caption font-semibold text-status-greenText"><CheckCircle2 className="h-3.5 w-3.5" aria-hidden /> All seen</span>
                       )
                     )}
                   </Link>
@@ -652,7 +645,7 @@ function RosterSitesWidget({ size }: { size: WidgetSize }) {
               );
             })}
           </ul>
-          {sites.length > shown.length && <p className="px-4 pb-3 text-caption text-muted xl:px-5">{sites.length - shown.length === 1 ? t("and 1 more site") : t("and {n} more sites", { n: sites.length - shown.length })}</p>}
+          {sites.length > shown.length && <p className="px-4 pb-3 text-caption text-muted xl:px-5">and {sites.length - shown.length} more sites</p>}
         </>
       )}
     </WidgetCard>
@@ -681,21 +674,21 @@ function QuickActionsWidget({ ctx, size }: { ctx: WidgetCtx; size: WidgetSize })
   const { can } = useAuth();
   const sites = ctx.home?.rosterSites ?? [];
   // A site's roster is worth a shortcut when there are only a few; an Admin's twenty aren't.
-  const siteLinks: Shortcut[] = sites.length > 1 && sites.length <= 3 ? sites.map((s) => ({ to: `/roster?site=${encodeURIComponent(s.code)}`, label: t("{site} roster", { site: s.name }), icon: Users })) : [];
+  const siteLinks: Shortcut[] = sites.length > 1 && sites.length <= 3 ? sites.map((s) => ({ to: `/roster?site=${encodeURIComponent(s.code)}`, label: `${s.name} roster`, icon: Users })) : [];
   const screens: (Shortcut & { show: boolean })[] = [
-    { to: "/roster/review", label: t("Review residents"), icon: ListChecks, show: can("roster.archive") },
-    { to: "/roster/attendance", label: t("Attendance"), icon: ClipboardCheck, show: can("roster.edit") },
-    { to: "/roster", label: t("Roster"), icon: Users, show: can("roster.view") && siteLinks.length === 0 },
-    { to: "/admin/people", label: can("users.manage") ? t("People") : t("Site settings"), icon: UserRound, show: can("users.manage") || can("users.manageSite") },
-    { to: "/admin/builder", label: t("Build a form"), icon: FilePlus2, show: can("forms.manage") },
-    { to: "/admin/apps", label: t("Code forms"), icon: Code2, show: can("apps.develop") },
-    { to: "/calendar", label: t("Calendar"), icon: CalendarDays, show: can("calendar.view") },
-    { to: "/notifications", label: t("Notifications"), icon: Bell, show: true },
+    { to: "/roster/review", label: "Review residents", icon: ListChecks, show: can("roster.archive") },
+    { to: "/roster/attendance", label: "Attendance", icon: ClipboardCheck, show: can("roster.edit") },
+    { to: "/roster", label: "Roster", icon: Users, show: can("roster.view") && siteLinks.length === 0 },
+    { to: "/admin/people", label: can("users.manage") ? "People" : "Site settings", icon: UserRound, show: can("users.manage") || can("users.manageSite") },
+    { to: "/admin/builder", label: "Build a form", icon: FilePlus2, show: can("forms.manage") },
+    { to: "/admin/apps", label: "Code forms", icon: Code2, show: can("apps.develop") },
+    { to: "/calendar", label: "Calendar", icon: CalendarDays, show: can("calendar.view") },
+    { to: "/notifications", label: "Notifications", icon: Bell, show: true },
   ];
   const shown = [...siteLinks, ...screens.filter((s) => s.show)].slice(0, SHORTCUT_COUNT[size]);
   const className = "flex min-h-[44px] items-center gap-2.5 rounded-input bg-subtle px-3 py-2 text-label font-bold leading-snug text-ink hover:bg-subtle2";
   return (
-    <WidgetCard title={t("Shortcuts")} icon={Zap}>
+    <WidgetCard title="Shortcuts" icon={Zap}>
       <ul className={cn("grid gap-2 p-3 xl:p-4", SHORTCUT_COLS[size])}>
         {shown.map((a) => {
           const body = (
@@ -709,7 +702,7 @@ function QuickActionsWidget({ ctx, size }: { ctx: WidgetCtx; size: WidgetSize })
           return (
             <li key={a.to}>
               {a.external ? (
-                <a href={a.to} target="_blank" rel="noopener noreferrer" title={t("{title} (opens in a new tab)", { title: a.label })} className={className}>{body}</a>
+                <a href={a.to} target="_blank" rel="noopener noreferrer" title={`${a.label} (opens in a new tab)`} className={className}>{body}</a>
               ) : (
                 <Link to={a.to} title={a.label} className={className}>{body}</Link>
               )}

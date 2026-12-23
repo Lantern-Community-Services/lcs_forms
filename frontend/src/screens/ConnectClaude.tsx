@@ -6,7 +6,6 @@ import { Button } from "@/components/ui/button";
 import { LoadingState } from "@/components/ui/misc";
 import { api } from "@/lib/api";
 import { errorMessage } from "@/lib/utils";
-import { t, tKey, tx } from "@/lib/i18n";
 
 /**
  * /connect/claude — "Allow Claude to read Lantern Forms as you?"
@@ -26,9 +25,9 @@ interface ConnectRequest {
 }
 
 const CAN = [
-  tKey("See the forms on your Forms screen and the entries you're allowed to read"),
-  tKey("See residents and attendance at your sites"),
-  tKey("See the calendar"),
+  "See the forms on your Forms screen and the entries you're allowed to read",
+  "See residents and attendance at your sites",
+  "See the calendar",
 ];
 
 export function ConnectClaudePage() {
@@ -51,11 +50,11 @@ export function ConnectClaudePage() {
       window.location.assign(redirect);
     } catch (e) {
       setBusy(null);
-      setFailed(errorMessage(e, t("Couldn't finish connecting. Start again from Claude.")));
+      setFailed(errorMessage(e, "Couldn't finish connecting. Start again from Claude."));
     }
   }
 
-  const problem = !req ? t("This link is missing its connection details. Start again from Claude.") : error ? errorMessage(error, t("This connection link didn't work. Start again from Claude.")) : failed;
+  const problem = !req ? "This link is missing its connection details. Start again from Claude." : error ? errorMessage(error, "This connection link didn't work. Start again from Claude.") : failed;
 
   return (
     <div className="flex min-h-screen flex-col items-center justify-center px-6 md:py-12">
@@ -68,22 +67,22 @@ export function ConnectClaudePage() {
         ) : data ? (
           <>
             <h1 className="mt-6 text-center font-heading text-title font-extrabold text-ink">
-              {t("Allow {client} to read Lantern Forms as you?", { client: data.client })}
+              Allow {data.client} to read Lantern Forms as you?
             </h1>
             <p className="mt-2 text-center text-label text-muted">
-              {tx("Signed in as {name} ({role}) · {email}", { name: <strong className="text-ink">{data.user.name}</strong>, role: data.user.role, email: data.user.email })}
+              Signed in as <strong className="text-ink">{data.user.name}</strong> ({data.user.role}) · {data.user.email}
             </p>
 
             <div className="mt-6 rounded-card border border-hairline p-4">
-              <p className="kicker mb-2">{t("{client} will be able to", { client: data.client })}</p>
+              <p className="kicker mb-2">{data.client} will be able to</p>
               <ul className="grid gap-2 text-body text-ink">
                 {CAN.map((c) => (
-                  <li key={c} className="flex gap-2"><Check className="mt-0.5 h-4 w-4 shrink-0 text-status-greenDot" /> {t(c)}</li>
+                  <li key={c} className="flex gap-2"><Check className="mt-0.5 h-4 w-4 shrink-0 text-status-greenDot" /> {c}</li>
                 ))}
-                <li className="flex gap-2"><X className="mt-0.5 h-4 w-4 shrink-0 text-status-redText" /> {t("Change anything: it can only read")}</li>
+                <li className="flex gap-2"><X className="mt-0.5 h-4 w-4 shrink-0 text-status-redText" /> Change anything: it can only read</li>
               </ul>
               <p className="mt-3 text-micro text-muted">
-                {t("Only what you can see on the site yourself. You can disconnect it any time on your Profile.")}
+                Only what you can see on the site yourself. You can disconnect it any time on your Profile.
               </p>
             </div>
 
@@ -91,20 +90,18 @@ export function ConnectClaudePage() {
 
             <div className="mt-6 grid gap-2">
               <Button size="lg" onClick={() => void answer(true)} disabled={busy !== null}>
-                {busy === "allow" ? t("Connecting…") : t("Allow")}
+                {busy === "allow" ? "Connecting…" : "Allow"}
               </Button>
               <Button size="lg" variant="secondary" onClick={() => void answer(false)} disabled={busy !== null}>
-                {t("Cancel")}
+                Cancel
               </Button>
             </div>
-            <p className="mt-4 text-center text-micro text-muted">
-              {data.returnsTo === "this computer" ? t("You'll go back to Claude on this computer.") : t("You'll go back to {where}.", { where: data.returnsTo })}
-            </p>
+            <p className="mt-4 text-center text-micro text-muted">You'll go back to {data.returnsTo === "this computer" ? "Claude on this computer" : data.returnsTo}.</p>
           </>
         ) : (
           <>
-            <h1 className="mt-6 text-center font-heading text-title font-extrabold text-ink">{t("Connect Claude")}</h1>
-            <Problem text={problem ?? t("This connection link didn't work. Start again from Claude.")} />
+            <h1 className="mt-6 text-center font-heading text-title font-extrabold text-ink">Connect Claude</h1>
+            <Problem text={problem ?? "This connection link didn't work. Start again from Claude."} />
           </>
         )}
       </div>

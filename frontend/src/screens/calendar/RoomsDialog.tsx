@@ -8,7 +8,6 @@ import { useToast } from "@/components/ui/toast";
 import { calendarApi, useCalendarMutation, useCalendarRooms, useSites } from "@/lib/queries";
 import type { CalendarRoom } from "@/lib/types";
 import { errorMessage } from "@/lib/utils";
-import { t } from "@/lib/i18n";
 
 /**
  * The rooms events book: the Main Office's conference rooms. An event at a site
@@ -23,7 +22,7 @@ export function RoomsDialog({ open, onClose }: { open: boolean; onClose: () => v
   const list = rooms ?? [];
   const [siteId, setSiteId] = useState("");
   const [name, setName] = useState("");
-  const onError = (e: unknown) => toast(errorMessage(e, t("Couldn't save. Try again.")), "error");
+  const onError = (e: unknown) => toast(errorMessage(e, "Couldn't save. Try again."), "error");
 
   const create = useCalendarMutation((body: { siteId: string; name: string }) => calendarApi.createRoom(body));
   const update = useCalendarMutation(({ id, ...body }: { id: string; name?: string; mailbox?: string | null }) => calendarApi.updateRoom(id, body));
@@ -41,7 +40,7 @@ export function RoomsDialog({ open, onClose }: { open: boolean; onClose: () => v
   };
 
   const del = (r: CalendarRoom) => {
-    if (!window.confirm(t("Remove the {room} at {site}? Events booked in it stay on the calendar, with no room, and it can be booked twice over again.", { room: r.name, site: r.site.name }))) return;
+    if (!window.confirm(`Remove the ${r.name} at ${r.site.name}? Events booked in it stay on the calendar, with no room, and it can be booked twice over again.`)) return;
     remove.mutate(r.id, { onError });
   };
 
@@ -51,16 +50,15 @@ export function RoomsDialog({ open, onClose }: { open: boolean; onClose: () => v
     <ResponsiveDialog
       open={open}
       onOpenChange={(o) => !o && onClose()}
-      title={t("Rooms")}
+      title="Rooms"
       dialogClassName="w-[min(560px,calc(100vw-2rem))]"
       dialogBodyClassName="max-h-[min(70vh,640px)] overflow-y-auto scroll-thin"
-      footer={<Button onClick={onClose} className="min-h-[48px] flex-1 md:min-h-0 md:flex-none">{t("Done")}</Button>}
+      footer={<Button onClick={onClose} className="min-h-[48px] flex-1 md:min-h-0 md:flex-none">Done</Button>}
     >
       <div className="space-y-4">
         <p className="text-label text-muted">
-          {t(
-            "An event at a site with rooms has to say which room it's in, or Other. Once one has a room, nobody else can book it for the same time, event requests waiting on approval included. A room with its Outlook mailbox gets every booking in its Outlook calendar, and anything booked there in Outlook counts as taken here."
-          )}
+          An event at a site with rooms has to say which room it's in, or Other. Once one has a room, nobody else can book it for the same time, event requests waiting on approval included.
+          A room with its Outlook mailbox gets every booking in its Outlook calendar, and anything booked there in Outlook counts as taken here.
         </p>
         {bySite.map(({ site, rooms: here }) => (
           <section key={site.id} className="space-y-1.5">
@@ -73,8 +71,8 @@ export function RoomsDialog({ open, onClose }: { open: boolean; onClose: () => v
                     <NameInput room={r} onSave={(n) => update.mutate({ id: r.id, name: n }, { onError })} />
                     <button
                       type="button"
-                      title={t("Remove {room}", { room: r.name })}
-                      aria-label={t("Remove {room}", { room: r.name })}
+                      title={`Remove ${r.name}`}
+                      aria-label={`Remove ${r.name}`}
                       onClick={() => del(r)}
                       className="flex h-9 w-9 shrink-0 items-center justify-center rounded-input text-muted hover:bg-rowhover hover:text-status-redText"
                     >
@@ -86,15 +84,7 @@ export function RoomsDialog({ open, onClose }: { open: boolean; onClose: () => v
                     onSave={(mailbox) =>
                       update.mutate(
                         { id: r.id, mailbox },
-                        {
-                          onError,
-                          onSuccess: () =>
-                            toast(
-                              mailbox
-                                ? t("The {room}'s bookings go to {mailbox}", { room: r.name, mailbox })
-                                : t("The {room} no longer has an Outlook calendar", { room: r.name })
-                            ),
-                        }
+                        { onError, onSuccess: () => toast(mailbox ? `The ${r.name}'s bookings go to ${mailbox}` : `The ${r.name} no longer has an Outlook calendar`) }
                       )
                     }
                   />
@@ -103,22 +93,20 @@ export function RoomsDialog({ open, onClose }: { open: boolean; onClose: () => v
             </ul>
           </section>
         ))}
-        {list.length === 0 && (
-          <p className="rounded-card border border-hairline px-3 py-4 text-center text-label text-muted">{t("No rooms yet. Events don't book rooms until one is added.")}</p>
-        )}
+        {list.length === 0 && <p className="rounded-card border border-hairline px-3 py-4 text-center text-label text-muted">No rooms yet. Events don't book rooms until one is added.</p>}
 
         <div className="space-y-2 rounded-card border border-dashed border-hairline p-3">
-          <p className="text-caption font-semibold text-muted">{t("Add a room")}</p>
-          <Select value={siteId} onChange={(e) => setSiteId(e.target.value)} aria-label={t("Site")} className="min-h-[44px] md:min-h-9">
-            <option value="">{t("Choose the site…")}</option>
+          <p className="text-caption font-semibold text-muted">Add a room</p>
+          <Select value={siteId} onChange={(e) => setSiteId(e.target.value)} aria-label="Site" className="min-h-[44px] md:min-h-9">
+            <option value="">Choose the site…</option>
             {(sites ?? []).map((s) => (
               <option key={s.id} value={s.id}>{s.name}</option>
             ))}
           </Select>
           <div className="flex gap-2">
-            <Input value={name} onChange={(e) => setName(e.target.value)} onKeyDown={(e) => e.key === "Enter" && add()} placeholder={t("e.g. Training room")} maxLength={80} className="min-h-[44px] md:min-h-9" />
+            <Input value={name} onChange={(e) => setName(e.target.value)} onKeyDown={(e) => e.key === "Enter" && add()} placeholder="e.g. Training room" maxLength={80} className="min-h-[44px] md:min-h-9" />
             <Button onClick={add} disabled={!name.trim() || !siteId || create.isPending} className="min-h-[44px] shrink-0 md:min-h-9">
-              <Plus className="h-4 w-4" /> {t("Add")}
+              <Plus className="h-4 w-4" /> Add
             </Button>
           </div>
         </div>
@@ -144,8 +132,8 @@ function MailboxInput({ room, onSave }: { room: CalendarRoom; onSave: (mailbox: 
         onChange={(e) => setValue(e.target.value)}
         onBlur={commit}
         onKeyDown={(e) => e.key === "Enter" && (e.currentTarget as HTMLInputElement).blur()}
-        placeholder={t("Its Outlook room mailbox (optional)")}
-        aria-label={t("{room}'s Outlook room mailbox", { room: room.name })}
+        placeholder="Its Outlook room mailbox (optional)"
+        aria-label={`${room.name}'s Outlook room mailbox`}
         maxLength={320}
         className="min-h-[36px] min-w-0 flex-1 text-label md:min-h-8"
       />
@@ -167,7 +155,7 @@ function NameInput({ room, onSave }: { room: CalendarRoom; onSave: (name: string
       onChange={(e) => setValue(e.target.value)}
       onBlur={commit}
       onKeyDown={(e) => e.key === "Enter" && (e.currentTarget as HTMLInputElement).blur()}
-      aria-label={t("Room name")}
+      aria-label="Room name"
       maxLength={80}
       className="min-h-[40px] min-w-0 flex-1 font-semibold md:min-h-9"
     />

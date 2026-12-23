@@ -3,7 +3,6 @@ import { useInfiniteQuery, useMutation, useQuery, useQueryClient } from "@tansta
 import { useLocation, useNavigate } from "react-router-dom";
 import { api } from "./api";
 import { useAuth } from "./auth";
-import { t } from "./i18n";
 import { useToast } from "@/components/ui/toast";
 
 /**
@@ -163,8 +162,8 @@ export function useNewNotificationToast(enabled = true) {
     if (first || !fresh || !enabled || pathname.startsWith("/notifications")) return;
     // Only one that arrived since the last look, not an older one surfacing after the newest was read.
     if (Date.now() - new Date(latest.createdAt).getTime() > POLL_MS * 3) return;
-    const action = { label: t("Open"), onClick: () => navigate(`/notifications/${latest.id}`) };
-    if (latest.urgent) toast(t("Urgent: {title}", { title: latest.title }), "error", { action, duration: 30_000 });
+    const action = { label: "Open", onClick: () => navigate(`/notifications/${latest.id}`) };
+    if (latest.urgent) toast(`Urgent: ${latest.title}`, "error", { action, duration: 30_000 });
     else toast(latest.title, "info", { action });
   }, [data, latest, pathname, toast, navigate, enabled]);
 }

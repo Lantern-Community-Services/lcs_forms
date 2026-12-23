@@ -14,10 +14,10 @@ import {
 import * as Popover from "@radix-ui/react-popover";
 import { CalendarDays, ChevronLeft, ChevronRight, Clock } from "lucide-react";
 import { cn } from "@/lib/utils";
-import { t } from "@/lib/i18n";
+import { MONTH_NAMES } from "@/lib/formats";
 import { Sheet, SheetBody, SheetContent, SheetHeader } from "./sheet";
 import { typeUsDate, usDateToIso } from "./birth-date-input";
-import { later, longDay, monthYear, nameOf, shortMonths, splitBoxClasses, weekLetters } from "./field-parts";
+import { later, nameOf, splitBoxClasses } from "./field-parts";
 
 /**
  * The site's own date and time boxes, in place of the browser's. `<Input type="date">`, `"time"` and
@@ -38,6 +38,9 @@ type NativeProps = InputHTMLAttributes<HTMLInputElement>;
 const pad = (n: number) => String(n).padStart(2, "0");
 const DAY = /^\d{4}-\d{2}-\d{2}$/;
 const TIME = /^([01]\d|2[0-3]):([0-5]\d)/;
+const WEEK = ["Su", "Mo", "Tu", "We", "Th", "Fr", "Sa"];
+const WEEKDAYS = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"];
+const SHORT_MONTHS = MONTH_NAMES.map((m) => m.slice(0, 3));
 
 const asDay = (v: unknown) => (typeof v === "string" && DAY.test(v.slice(0, 10)) ? v.slice(0, 10) : "");
 const asTime = (v: unknown) => (typeof v === "string" && TIME.test(v) ? v.slice(0, 5) : "");
@@ -54,8 +57,8 @@ const weekdayOf = (day: string) => new Date(`${day}T12:00:00Z`).getUTCDay();
 const monthOf = (day: string) => day.slice(0, 7);
 const shiftMonth = (month: string, n: number) => {
   const [y, m] = month.split("-").map(Number);
-  const total = y * 12 + (m - 1) + n;
-  return `${Math.floor(total / 12)}-${pad((total % 12) + 1)}`;
+  const t = y * 12 + (m - 1) + n;
+  return `${Math.floor(t / 12)}-${pad((t % 12) + 1)}`;
 };
 const daysIn = (month: string) => {
   const [y, m] = month.split("-").map(Number);
@@ -65,6 +68,8 @@ const daysIn = (month: string) => {
 const sameDayIn = (day: string, month: string) => `${month}-${pad(Math.min(Number(day.slice(8)), daysIn(month)))}`;
 /** "12/21/2026" */
 const usText = (day: string) => (day ? `${day.slice(5, 7)}/${day.slice(8, 10)}/${day.slice(0, 4)}` : "");
+/** "Monday, December 21, 2026", for a screen reader. */
+const longText = (day: string) => `${WEEKDAYS[weekdayOf(day)]}, ${MONTH_NAMES[Number(day.slice(5, 7)) - 1]} ${Number(day.slice(8))}, ${day.slice(0, 4)}`;
 
 /** What's typed, as a day: MM/DD/YYYY, or a two-digit year read as the nearest one ("1/5/26" → 2026). */
 function readTypedDay(text: string): string | null {
@@ -77,13 +82,13 @@ function readTypedDay(text: string): string | null {
   return usDateToIso(`${m[1]}/${m[2]}/${y}`);
 }
 
-const toMin = (time: string) => Number(time.slice(0, 2)) * 60 + Number(time.slice(3, 5));
+const toMin = (t: string) => Number(t.slice(0, 2)) * 60 + Number(t.slice(3, 5));
 const fromMin = (n: number) => `${pad(Math.floor(n / 60))}:${pad(n % 60)}`;
 /** "9:30 AM" */
-const timeText = (time: string) => {
-  if (!time) return "";
-  const h = Number(time.slice(0, 2));
-  return `${h % 12 === 0 ? 12 : h % 12}:${time.slice(3, 5)} ${h < 12 ? "AM" : "PM"}`;
+const timeText = (t: string) => {
+  if (!t) return "";
+  const h = Number(t.slice(0, 2));
+  return `${h % 12 === 0 ? 12 : h % 12}:${t.slice(3, 5)} ${h < 12 ? "AM" : "PM"}`;
 };
 
 /** "930", "9:30", "9.30pm", "21:30", "9p", "9:30 AM" → "HH:MM", or null. A bare hour from 1 to 7 is the afternoon. */
@@ -222,14 +227,14 @@ function useOpener(field: React.RefObject<HTMLInputElement | null>, blocked: boo
         setTitle(nameOf(field.current, ariaLabel, labelledBy, fallback));
         setOpen(true);
       }
-      if (focus) setFocusTick((n) => n + 1);
+      if (focus) setFocusTick((t) => t + 1);
     },
     hide: (refocus) => {
       back.current = refocus;
       setOpen(false);
       setFocusTick(0);
     },
-    focusInside: () => setFocusTick((n) => n + 1),
+    focusInside: () => setFocusTick((t) => t + 1),
   };
 }
 
@@ -315,7 +320,7 @@ function DateBox({ value, onValue, min, max, disabled, readOnly, className, plac
     if (v !== day) onValue(v);
   };
 
-  const o = useOpener(field, Boolean(disabled || readOnly), ariaLabel, labelledBy, t("Choose a date"));
+  const o = useOpener(field, Boolean(disabled || readOnly), ariaLabel, labelledBy, "Choose a date");
   const pick = (v: string) => {
     setText(usText(v));
     commit(v);
@@ -338,18 +343,18 @@ function DateBox({ value, onValue, min, max, disabled, readOnly, className, plac
             disabled={disabled}
             inputMode={touch ? "none" : "numeric"}
             autoComplete="off"
-            placeholder={placeholder ?? t("MM/DD/YYYY")}
+            placeholder={placeholder ?? "MM/DD/YYYY"}
             aria-label={ariaLabel}
             aria-labelledby={labelledBy}
             aria-haspopup="dialog"
             aria-expanded={o.open}
             aria-controls={o.open && !o.sheet ? panelId : undefined}
             onChange={(e) => {
-              const typedText = typeUsDate(e.target.value);
-              setText(typedText);
-              const iso = usDateToIso(typedText);
+              const t = typeUsDate(e.target.value);
+              setText(t);
+              const iso = usDateToIso(t);
               if (iso) commit(iso);
-              else if (!typedText) commit("");
+              else if (!t) commit("");
             }}
             onBlur={(e) => {
               if (typed) {
@@ -492,23 +497,23 @@ function Calendar({ value, chosen, min, max, big, focusTick, onPick }: { value: 
           canBack={!min || y - 1 >= Number(min.slice(0, 4))}
           canNext={!max || y + 1 <= Number(max.slice(0, 4))}
           onTitle={() => setView("year")}
-          titleLabel={t("Choose another year")}
-          backLabel={t("Previous year")}
-          nextLabel={t("Next year")}
+          titleLabel="Choose another year"
+          backLabel="Previous year"
+          nextLabel="Next year"
         >
           {y}
         </Heading>
         <div ref={months} className="grid grid-cols-3 gap-1.5">
-          {shortMonths().map((name, i) => {
+          {SHORT_MONTHS.map((name, i) => {
             const mm = `${y}-${pad(i + 1)}`;
             const off = Boolean((min && mm < monthOf(min)) || (max && mm > monthOf(max)));
             const on = monthOf(chosen) === mm;
             return (
               <button
-                key={i}
+                key={name}
                 type="button"
                 disabled={off}
-                aria-label={monthYear(y, i + 1)}
+                aria-label={`${MONTH_NAMES[i]} ${y}`}
                 aria-pressed={on}
                 data-here={mm === month ? "" : undefined}
                 onClick={() => {
@@ -541,15 +546,15 @@ function Calendar({ value, chosen, min, max, big, focusTick, onPick }: { value: 
         canBack={canBack}
         canNext={canNext}
         onTitle={() => setView("month")}
-        titleLabel={t("Choose another month or year")}
-        backLabel={t("Previous month")}
-        nextLabel={t("Next month")}
+        titleLabel="Choose another month or year"
+        backLabel="Previous month"
+        nextLabel="Next month"
       >
-        {monthYear(y, m)}
+        {MONTH_NAMES[m - 1]} {y}
       </Heading>
       <div className="grid grid-cols-7 text-center text-caption font-bold uppercase tracking-wide text-muted" aria-hidden>
-        {weekLetters().map((d, i) => (
-          <span key={i} className="py-1">
+        {WEEK.map((d) => (
+          <span key={d} className="py-1">
             {d}
           </span>
         ))}
@@ -565,7 +570,7 @@ function Calendar({ value, chosen, min, max, big, focusTick, onPick }: { value: 
               type="button"
               tabIndex={isActive ? 0 : -1}
               data-active={isActive ? "" : undefined}
-              aria-label={longDay(d)}
+              aria-label={longText(d)}
               aria-pressed={on}
               aria-disabled={off || undefined}
               aria-current={d === today ? "date" : undefined}
@@ -586,12 +591,12 @@ function Calendar({ value, chosen, min, max, big, focusTick, onPick }: { value: 
       <div className="mt-2.5 flex items-center gap-1.5 border-t border-hairline pt-2.5">
         {allowed(today) && (
           <button type="button" onClick={() => onPick(today)} className={quickClass}>
-            {t("Today")}
+            Today
           </button>
         )}
         {chosen && (
           <button type="button" onClick={() => onPick("")} className={cn(quickClass, "ml-auto text-muted")}>
-            {t("Clear")}
+            Clear
           </button>
         )}
       </div>
@@ -656,7 +661,7 @@ function YearGrid({ year, chosen, min, max, big, onPick }: { year: number; chose
   const years = Array.from({ length: Math.max(hi - lo + 1, 1) }, (_, i) => lo + i);
   return (
     <div>
-      <p className="mb-2 px-1 text-label font-semibold text-muted">{t("Choose a year")}</p>
+      <p className="mb-2 px-1 text-label font-semibold text-muted">Choose a year</p>
       <div ref={box} className={cn("relative grid grid-cols-4 gap-1 overflow-y-auto overscroll-contain pr-0.5 scroll-thin", big ? "max-h-[18rem]" : "max-h-[15rem] touch:max-h-[16.5rem]")}>
         {years.map((yy) => (
           <button key={yy} type="button" data-year={yy} aria-pressed={yy === chosen} onClick={() => onPick(yy)} className={cn(dayCell(yy === chosen, false, false, big ? "h-11" : "h-10 touch:h-11"), "focus-visible:outline focus-visible:outline-2 focus-visible:outline-navy", yy === year && yy !== chosen && "bg-rowhover")}>
@@ -694,12 +699,12 @@ function TimeBox({ value, onValue, min, max, step, disabled, readOnly, className
   /** Typing is read when it's done: on Enter, on leaving the box, or on a pick. */
   const settle = () => {
     if (!text.trim()) return commit("");
-    const parsed = parseTime(text);
-    if (parsed) commit(parsed);
+    const t = parseTime(text);
+    if (t) commit(t);
     else setText(timeText(time));
   };
 
-  const o = useOpener(field, Boolean(disabled || readOnly), ariaLabel, labelledBy, t("Choose a time"));
+  const o = useOpener(field, Boolean(disabled || readOnly), ariaLabel, labelledBy, "Choose a time");
   const pick = (v: string) => {
     commit(v);
     o.hide(true);
@@ -781,7 +786,7 @@ interface TimeProps {
   max: string;
   big: boolean;
   focusTick: number;
-  onPick: (time: string) => void;
+  onPick: (t: string) => void;
 }
 
 /**
@@ -804,7 +809,7 @@ function TimePanel({ every, ...p }: TimeProps & { every: number }) {
       <div className="mt-2 border-t border-hairline pt-2">
         <button type="button" onClick={() => go(true)} className={cn(quickClass, "flex w-full items-center justify-center gap-1.5")}>
           <Clock className="h-4 w-4 text-muted" aria-hidden />
-          {t("Set an exact time")}
+          Set an exact time
         </button>
       </div>
     </div>
@@ -821,7 +826,7 @@ const nowTime = () => {
 /** Hour, minute and AM/PM columns, then "Set 9:37 AM". Starts on the time chosen, or now. */
 function ExactTime({ value, chosen, min, max, big, focusTick, autoFocus, onPick, onBack }: TimeProps & { autoFocus: boolean; onBack: () => void }) {
   const start = value || chosen || nowTime();
-  const read = (time: string) => ({ h: Number(time.slice(0, 2)) % 12 || 12, m: Number(time.slice(3, 5)), pm: Number(time.slice(0, 2)) >= 12 });
+  const read = (t: string) => ({ h: Number(t.slice(0, 2)) % 12 || 12, m: Number(t.slice(3, 5)), pm: Number(t.slice(0, 2)) >= 12 });
   const [d, setD] = useState(() => read(start));
   // Follow a time typed into the box on a computer.
   const seen = useRef(start);
@@ -842,14 +847,14 @@ function ExactTime({ value, chosen, min, max, big, focusTick, autoFocus, onPick,
   return (
     <div>
       <div ref={cols} className="flex gap-1">
-        <Column label={t("Hour")} items={HOURS} chosen={d.h} show={String} onPick={(h) => setD({ ...d, h })} big={big} />
-        <Column label={t("Minute")} items={MINUTES} chosen={d.m} show={pad} onPick={(m) => setD({ ...d, m })} big={big} />
+        <Column label="Hour" items={HOURS} chosen={d.h} show={String} onPick={(h) => setD({ ...d, h })} big={big} />
+        <Column label="Minute" items={MINUTES} chosen={d.m} show={pad} onPick={(m) => setD({ ...d, m })} big={big} />
         <Column label="AM / PM" items={[false, true]} chosen={d.pm} show={(pm) => (pm ? "PM" : "AM")} onPick={(pm) => setD({ ...d, pm })} big={big} />
       </div>
-      {!ok && <p className="mt-2 text-caption text-status-redText">{t("That time isn't allowed here.")}</p>}
+      {!ok && <p className="mt-2 text-caption text-status-redText">That time isn't allowed here.</p>}
       <div className="mt-2.5 flex items-center gap-1.5 border-t border-hairline pt-2.5">
         <button type="button" onClick={onBack} className={cn(quickClass, "font-semibold text-muted")}>
-          {t("Quick times")}
+          Quick times
         </button>
         <button
           type="button"
@@ -857,7 +862,7 @@ function ExactTime({ value, chosen, min, max, big, focusTick, autoFocus, onPick,
           onClick={() => onPick(draft)}
           className="ml-auto min-h-[34px] rounded-pill bg-navy px-3.5 text-label font-bold text-navy-fg hover:bg-navy-600 disabled:opacity-50 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-navy touch:min-h-11"
         >
-          {t("Set {time}", { time: timeText(draft) })}
+          Set {timeText(draft)}
         </button>
       </div>
     </div>
@@ -915,15 +920,15 @@ function Column<T extends number | boolean>({ label, items, chosen, show, onPick
 function TimeList({ value, chosen, min, max, every, big, focusTick, autoFocus, onPick }: TimeProps & { every: number; autoFocus: boolean }) {
   const list = useRef<HTMLDivElement>(null);
   const times: string[] = [];
-  for (let at = 0; at < 24 * 60; at += every) {
-    const s = fromMin(at);
+  for (let t = 0; t < 24 * 60; t += every) {
+    const s = fromMin(t);
     if ((!min || s >= min) && (!max || s <= max)) times.push(s);
   }
   // The listed time nearest the one to show.
   const near = (v: string) => {
     if (!times.length) return "";
     const target = v ? toMin(v) : 9 * 60;
-    return times.reduce((best, x) => (Math.abs(toMin(x) - target) < Math.abs(toMin(best) - target) ? x : best), times[0]);
+    return times.reduce((best, t) => (Math.abs(toMin(t) - target) < Math.abs(toMin(best) - target) ? t : best), times[0]);
   };
   const [active, setActive] = useState(() => near(value));
 
@@ -937,8 +942,8 @@ function TimeList({ value, chosen, min, max, every, big, focusTick, autoFocus, o
     if (focusTick || autoFocus) list.current?.querySelector<HTMLElement>(`[data-time="${active}"]`)?.focus({ preventScroll: true });
   }, [focusTick]); // eslint-disable-line react-hooks/exhaustive-deps
 
-  const move = (e: ReactKeyboardEvent, time: string) => {
-    const i = times.indexOf(time);
+  const move = (e: ReactKeyboardEvent, t: string) => {
+    const i = times.indexOf(t);
     const j = { ArrowDown: i + 1, ArrowUp: i - 1, PageDown: i + 4, PageUp: i - 4, Home: 0, End: times.length - 1 }[e.key];
     if (j == null) return;
     e.preventDefault();
@@ -947,28 +952,28 @@ function TimeList({ value, chosen, min, max, every, big, focusTick, autoFocus, o
     list.current?.querySelector<HTMLElement>(`[data-time="${next}"]`)?.focus();
   };
 
-  if (!times.length) return <p className="px-1 py-2 text-body text-muted">{t("No times to choose from.")}</p>;
+  if (!times.length) return <p className="px-1 py-2 text-body text-muted">No times to choose from.</p>;
   return (
-    <div ref={list} role="listbox" aria-label={t("Times")} className={cn("relative -mr-1 overflow-y-auto overscroll-contain pr-1 scroll-thin", big ? "max-h-[min(22rem,60dvh)]" : "max-h-[16.5rem]")}>
-      {times.map((time) => {
-        const on = time === chosen;
+    <div ref={list} role="listbox" aria-label="Times" className={cn("relative -mr-1 overflow-y-auto overscroll-contain pr-1 scroll-thin", big ? "max-h-[min(22rem,60dvh)]" : "max-h-[16.5rem]")}>
+      {times.map((t) => {
+        const on = t === chosen;
         return (
           <button
-            key={time}
+            key={t}
             type="button"
             role="option"
             aria-selected={on}
-            data-time={time}
-            tabIndex={time === active ? 0 : -1}
-            onClick={() => onPick(time)}
-            onKeyDown={(e) => move(e, time)}
+            data-time={t}
+            tabIndex={t === active ? 0 : -1}
+            onClick={() => onPick(t)}
+            onKeyDown={(e) => move(e, t)}
             className={cn(
               "flex w-full items-center rounded-input px-3 text-left text-body tabular-nums focus-visible:outline focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-navy",
               big ? "min-h-[48px] text-[16px]" : "min-h-9 touch:min-h-11",
               on ? "bg-navy font-extrabold text-white dark:bg-white dark:text-navy" : "font-semibold text-ink hover:bg-rowhover"
             )}
           >
-            {timeText(time)}
+            {timeText(t)}
           </button>
         );
       })}
@@ -1020,7 +1025,7 @@ export const DateTimeField = forwardRef<HTMLInputElement, NativeProps>(function 
       <DateBox
         {...others}
         id={id}
-        aria-label={ariaLabel ? t("{label}, day", { label: ariaLabel }) : undefined}
+        aria-label={ariaLabel ? `${ariaLabel}, day` : undefined}
         value={parts.d}
         min={asDay(lo) || undefined}
         max={asDay(hi) || undefined}
@@ -1029,9 +1034,9 @@ export const DateTimeField = forwardRef<HTMLInputElement, NativeProps>(function 
       />
       <TimeBox
         {...others}
-        aria-label={ariaLabel ? t("{label}, time", { label: ariaLabel }) : t("Time")}
+        aria-label={ariaLabel ? `${ariaLabel}, time` : "Time"}
         value={parts.t}
-        onValue={(time) => update({ ...parts, t: time })}
+        onValue={(t) => update({ ...parts, t })}
         className={cn("w-[8.5rem] shrink-0", look)}
         extra={hidden}
       />

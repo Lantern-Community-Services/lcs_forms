@@ -19,7 +19,6 @@ import { useToast } from "@/components/ui/toast";
 import { ApiError } from "@/lib/api";
 import { rosterApi, useIntakeFields, useRosterMutation } from "@/lib/queries";
 import { cn, errorMessage, formatDateInput } from "@/lib/utils";
-import { t, tx } from "@/lib/i18n";
 import type { SiteRef } from "@/lib/types";
 
 const blank = (): IntakeDraft => ({ moveInDate: formatDateInput(new Date()) });
@@ -67,7 +66,7 @@ export function ShelterAddResident({ open, onOpenChange, sites, siteCode, onSite
   function showErrors(found: Record<string, string>) {
     setErrors(found);
     const n = Object.keys(found).length;
-    setFormError(n === 1 ? t("One question needs an answer or a fix.") : t("{n} questions need an answer or a fix.", { n }));
+    setFormError(n === 1 ? "One question needs an answer or a fix." : `${n} questions need an answer or a fix.`);
     // The first one, in the order the form asks them.
     window.setTimeout(() => {
       const first = [...document.querySelectorAll<HTMLElement>("[data-intake-key]")].find((el) => found[el.dataset.intakeKey!]);
@@ -98,17 +97,8 @@ export function ShelterAddResident({ open, onOpenChange, sites, siteCode, onSite
     body.intake = intake;
     setFormError(null);
     try {
-      const created = await create.mutateAsync(body);
-      const words = { name: created.displayName, unit: created.unit, bed: created.bed };
-      toast(
-        created.unit && created.bed
-          ? t("Added {name} to {unit}, bed {bed}, with their intake.", words)
-          : created.unit
-            ? t("Added {name} to {unit}, with their intake.", words)
-            : created.bed
-              ? t("Added {name}, bed {bed}, with their intake.", words)
-              : t("Added {name}, with their intake.", words)
-      );
+      const t = await create.mutateAsync(body);
+      toast(`Added ${t.displayName}${t.unit ? ` to ${t.unit}` : ""}${t.bed ? `, bed ${t.bed}` : ""}, with their intake.`);
       onOpenChange(false);
     } catch (e) {
       const fromServer = e instanceof ApiError ? (e.details as { errors?: Record<string, string> } | undefined)?.errors : undefined;
@@ -119,13 +109,13 @@ export function ShelterAddResident({ open, onOpenChange, sites, siteCode, onSite
         setFormError(e.message);
         return;
       }
-      setFormError(errorMessage(e, t("Could not add them.")));
+      setFormError(errorMessage(e, "Could not add them."));
     }
   }
 
   const siteChoice =
     sites.length > 1 ? (
-      <Field label={<>{t("Shelter")}<span className="text-status-redText" aria-hidden> *</span></>}>
+      <Field label={<>Shelter<span className="text-status-redText" aria-hidden> *</span></>}>
         <Select
           value={siteCode}
           onChange={(e) => onSiteCode(e.target.value)}
@@ -136,7 +126,7 @@ export function ShelterAddResident({ open, onOpenChange, sites, siteCode, onSite
     ) : undefined;
 
   const body = !meta ? (
-    <p className="flex items-center gap-2 text-label text-muted"><Spinner className="h-4 w-4" /> {t("Loading the intake…")}</p>
+    <p className="flex items-center gap-2 text-label text-muted"><Spinner className="h-4 w-4" /> Loading the intake…</p>
   ) : (
     <form
       onSubmit={(e) => {
@@ -145,7 +135,7 @@ export function ShelterAddResident({ open, onOpenChange, sites, siteCode, onSite
       }}
       className="md:grid md:grid-cols-[11rem_minmax(0,1fr)] md:gap-6"
     >
-      <nav aria-label={t("Intake sections")} className="hidden md:block">
+      <nav aria-label="Intake sections" className="hidden md:block">
         <ol className="sticky top-0 space-y-0.5">
           {progress.map(({ section: s, left }) => (
             <li key={s.key}>
@@ -155,12 +145,12 @@ export function ShelterAddResident({ open, onOpenChange, sites, siteCode, onSite
                 className="flex w-full items-center gap-2 rounded-input px-2 py-1.5 text-left text-label text-ink hover:bg-navsel/60"
               >
                 {left === 0 ? (
-                  <CheckCircle2 className="h-4 w-4 shrink-0 text-status-greenText" aria-label={t("Done")} />
+                  <CheckCircle2 className="h-4 w-4 shrink-0 text-status-greenText" aria-label="Done" />
                 ) : (
                   <Circle className="h-4 w-4 shrink-0 text-muted" aria-hidden />
                 )}
                 <span className={cn("min-w-0 flex-1 truncate", left === 0 ? "font-semibold" : "font-medium")}>{s.title}</span>
-                {left > 0 && <span className="text-micro tabular text-muted" title={t("{n} still to answer or fix", { n: left })}>{left}</span>}
+                {left > 0 && <span className="text-micro tabular text-muted" title={`${left} still to answer or fix`}>{left}</span>}
               </button>
             </li>
           ))}
@@ -168,8 +158,8 @@ export function ShelterAddResident({ open, onOpenChange, sites, siteCode, onSite
       </nav>
       <div className="min-w-0 space-y-4">
         <p className="text-label text-muted">
-          {tx("Every question marked {star} needs an answer; where they have none or decline, tick that instead.", { star: <span className="text-status-redText">*</span> })}{" "}
-          {tx("Sections marked {tag} are seen later only by Admins, Site Managers and people an Admin allows.", { tag: <SensitiveTag /> })}
+          Every question marked <span className="text-status-redText">*</span> needs an answer; where they have none or decline, tick that instead.
+          Sections marked <SensitiveTag /> are seen later only by Admins, Site Managers and people an Admin allows.
         </p>
         <IntakeQuestions
           sections={sections}
@@ -192,10 +182,10 @@ export function ShelterAddResident({ open, onOpenChange, sites, siteCode, onSite
   const footer = (
     <>
       <Button variant="secondary" onClick={() => onOpenChange(false)} disabled={create.isPending} className="min-h-[48px] flex-1 md:h-9 md:min-h-0 md:flex-none">
-        {t("Cancel")}
+        Cancel
       </Button>
       <Button onClick={() => void save()} disabled={create.isPending || !meta} className="min-h-[48px] flex-1 md:h-9 md:min-h-0 md:flex-none">
-        {create.isPending ? t("Adding…") : t("Add to roster")}
+        {create.isPending ? "Adding…" : "Add to roster"}
       </Button>
     </>
   );
@@ -204,7 +194,7 @@ export function ShelterAddResident({ open, onOpenChange, sites, siteCode, onSite
     <ResponsiveDialog
       open={open}
       onOpenChange={onOpenChange}
-      title={t("Intake · {site}", { site: site?.name ?? t("Shelter") })}
+      title={`Intake · ${site?.name ?? "Shelter"}`}
       footer={footer}
       dialogClassName="w-[min(1040px,calc(100vw-2rem))]"
     >

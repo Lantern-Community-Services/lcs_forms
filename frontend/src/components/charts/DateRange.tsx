@@ -1,7 +1,6 @@
 import { useSearchParams } from "react-router-dom";
 import { cn } from "@/lib/utils";
 import { Input } from "@/components/ui/input";
-import { dateFormat, t, tKey } from "@/lib/i18n";
 
 /**
  * The date range an entries list or report is looking at (code forms get it as
@@ -25,12 +24,12 @@ const isKey = (s: string | null): s is string => Boolean(s && /^\d{4}-\d{2}-\d{2
 export type Preset = "today" | "7d" | "30d" | "month" | "lastMonth" | "90d";
 
 export const PRESETS: { key: Preset; label: string }[] = [
-  { key: "today", label: tKey("Today") },
-  { key: "7d", label: tKey("7 days") },
-  { key: "30d", label: tKey("30 days") },
-  { key: "month", label: tKey("This month") },
-  { key: "lastMonth", label: tKey("Last month") },
-  { key: "90d", label: tKey("90 days") },
+  { key: "today", label: "Today" },
+  { key: "7d", label: "7 days" },
+  { key: "30d", label: "30 days" },
+  { key: "month", label: "This month" },
+  { key: "lastMonth", label: "Last month" },
+  { key: "90d", label: "90 days" },
 ];
 
 export function presetRange(p: Preset, today = todayKey()): { from: string; to: string } {
@@ -74,7 +73,7 @@ export function useDateRange(defaultPreset: Preset = "30d") {
 
 export function rangeLabel(from: string, to: string) {
   const fmt = (k: string, withYear: boolean) =>
-    dateFormat({ timeZone: "UTC", month: "short", day: "numeric", ...(withYear ? { year: "numeric" } : {}) }).format(new Date(`${k}T12:00:00Z`));
+    new Date(`${k}T12:00:00Z`).toLocaleDateString("en-US", { timeZone: "UTC", month: "short", day: "numeric", ...(withYear ? { year: "numeric" } : {}) });
   if (from === to) return fmt(from, true);
   return `${fmt(from, from.slice(0, 4) !== to.slice(0, 4))} – ${fmt(to, true)}`;
 }
@@ -92,7 +91,7 @@ export function DateRangeBar({ from, to, preset, onChange, className }: {
     <div className={cn("flex min-w-0 flex-col gap-2", className)}>
       {/* The six presets wrap onto a second line on a phone: as a sideways scroller that ran to the
           screen's edge, a code form's card cut it off at "Last mon…" with nothing to say there was more. */}
-      <div className="flex flex-wrap gap-1.5" role="group" aria-label={t("Date range")}>
+      <div className="flex flex-wrap gap-1.5" role="group" aria-label="Date range">
         {PRESETS.map((p) => (
           <button
             key={p.key}
@@ -105,23 +104,23 @@ export function DateRangeBar({ from, to, preset, onChange, className }: {
               preset === p.key ? "border-navy bg-navsel font-bold text-accent dark:text-white" : "border-hairline bg-surface font-medium text-ink hover:bg-navsel/60"
             )}
           >
-            {t(p.label)}
+            {p.label}
           </button>
         ))}
       </div>
       <div className="flex items-center gap-2">
         <Input
           type="date"
-          aria-label={t("From")}
+          aria-label="From"
           value={from}
           max={today}
           onChange={(e) => e.target.value && onChange({ from: e.target.value, to: e.target.value > to ? e.target.value : to })}
           className="min-h-[40px] min-w-0 flex-1 md:min-h-9 md:max-w-[160px] touch:min-h-11"
         />
-        <span className="text-label text-muted">{t("to")}</span>
+        <span className="text-label text-muted">to</span>
         <Input
           type="date"
-          aria-label={t("To")}
+          aria-label="To"
           value={to}
           max={today}
           onChange={(e) => e.target.value && onChange({ from: e.target.value < from ? e.target.value : from, to: e.target.value })}

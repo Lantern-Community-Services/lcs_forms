@@ -1,7 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useSearchParams } from "react-router-dom";
 import { Check, ChevronDown, MapPin } from "lucide-react";
-import { t } from "./i18n";
 import { useSites } from "./queries";
 import { readStoredJson, writeStorage } from "./storage";
 import { useIsPhone } from "./useMediaQuery";
@@ -90,9 +89,9 @@ export function rememberedSiteParam(sites: Site[]): string | undefined {
 }
 
 export function selectionLabel(codes: string[], sites: Site[]) {
-  if (codes.length === 0) return sites.length === 1 ? sites[0].name : t("All my sites");
-  if (codes.length === 1) return sites.find((s) => s.code === codes[0])?.name ?? t("1 site");
-  return t("{n} sites", { n: codes.length });
+  if (codes.length === 0) return sites.length === 1 ? sites[0].name : "All my sites";
+  if (codes.length === 1) return sites.find((s) => s.code === codes[0])?.name ?? "1 site";
+  return `${codes.length} sites`;
 }
 
 /**
@@ -188,17 +187,17 @@ export function SitePicker({
     <SearchInput
       value={q}
       onChange={(e) => setQ(e.target.value)}
-      placeholder={t("Find a site")}
-      aria-label={t("Find a site")}
+      placeholder="Find a site"
+      aria-label="Find a site"
       autoFocus={!phone}
       wrapperClassName="mb-2"
       className="min-h-[40px] md:min-h-9 touch:min-h-11"
     />
   );
   const options = (
-    <div role="listbox" aria-multiselectable="true" aria-label={t("Sites")}>
+    <div role="listbox" aria-multiselectable="true" aria-label="Sites">
       {!q && (
-        <Row checked={all} label={t("All my sites")} meta={t("{n} sites", { n: list.length })} onClick={() => onChange([])} strong />
+        <Row checked={all} label="All my sites" meta={`${list.length} sites`} onClick={() => onChange([])} strong />
       )}
       {shown.map((s) => (
         <Row
@@ -210,7 +209,7 @@ export function SitePicker({
           onClick={() => toggle(s.code)}
         />
       ))}
-      {shown.length === 0 && <p className="px-2 py-3 text-label text-muted">{t("No site matches “{q}”.", { q })}</p>}
+      {shown.length === 0 && <p className="px-2 py-3 text-label text-muted">No site matches “{q}”.</p>}
     </div>
   );
 
@@ -220,14 +219,14 @@ export function SitePicker({
         {trigger}
         <Sheet open={open} onOpenChange={setOpen}>
           <SheetContent aria-describedby={undefined}>
-            <SheetHeader title={t("Sites")} />
+            <SheetHeader title="Sites" />
             <SheetBody className="px-2">
               {search}
               {options}
             </SheetBody>
             <SheetFooter>
-              <Button variant="secondary" onClick={() => onChange([])} className="min-h-[48px] flex-1">{t("All my sites")}</Button>
-              <Button onClick={() => setOpen(false)} className="min-h-[48px] flex-1">{t("Done")}</Button>
+              <Button variant="secondary" onClick={() => onChange([])} className="min-h-[48px] flex-1">All my sites</Button>
+              <Button onClick={() => setOpen(false)} className="min-h-[48px] flex-1">Done</Button>
             </SheetFooter>
           </SheetContent>
         </Sheet>

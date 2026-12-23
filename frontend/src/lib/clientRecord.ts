@@ -1,7 +1,6 @@
 import { useInfiniteQuery, useQuery, useQueryClient } from "@tanstack/react-query";
 import { api, API_BASE, ApiError, NetworkError } from "./api";
 import { shrinkPhotoFile } from "./upload";
-import { t } from "@/lib/i18n";
 import { isSample } from "./tour/sampleData";
 
 /**
@@ -109,7 +108,7 @@ export async function uploadDocument(tenantId: string, file: File, kind: string,
     } catch {
       // not JSON (a proxy's page)
     }
-    throw new ApiError(res.status, payload?.error ?? (res.status === 413 ? t("That file is too big.") : res.statusText), payload?.details, payload?.requestId);
+    throw new ApiError(res.status, payload?.error ?? (res.status === 413 ? "That file is too big." : res.statusText), payload?.details, payload?.requestId);
   }
   return (await res.json()) as ClientDocument;
 }

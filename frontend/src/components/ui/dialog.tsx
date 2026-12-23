@@ -2,7 +2,6 @@ import * as DialogPrimitive from "@radix-ui/react-dialog";
 import { X } from "lucide-react";
 import { forwardRef } from "react";
 import { cn } from "@/lib/utils";
-import { t } from "@/lib/i18n";
 
 export const Dialog = DialogPrimitive.Root;
 export const DialogTrigger = DialogPrimitive.Trigger;
@@ -27,7 +26,7 @@ export const DialogContent = forwardRef<
     >
       {children}
       {!hideClose && (
-        <DialogPrimitive.Close aria-label={t("Close")} className="absolute right-3 top-3 grid h-9 w-9 place-items-center rounded-input bg-ink/[0.05] text-muted hover:bg-ink/10 hover:text-ink focus-visible:outline focus-visible:outline-2 focus-visible:outline-navy touch:h-11 touch:w-11">
+        <DialogPrimitive.Close aria-label="Close" className="absolute right-3 top-3 grid h-9 w-9 place-items-center rounded-input bg-ink/[0.05] text-muted hover:bg-ink/10 hover:text-ink focus-visible:outline focus-visible:outline-2 focus-visible:outline-navy touch:h-11 touch:w-11">
           <X className="h-4 w-4" />
         </DialogPrimitive.Close>
       )}

@@ -6,11 +6,12 @@ import { Field } from "@/components/ui/label";
 import { Select } from "@/components/ui/select";
 import { HighAcuityToggle } from "@/components/roster/HighAcuity";
 import { ShelterAddResident } from "@/components/roster/ShelterAddResident";
+import { SupportiveAddResident } from "@/components/roster/SupportiveAddResident";
 import { useToast } from "@/components/ui/toast";
 import { useIsPhone } from "@/lib/useMediaQuery";
 import { rosterApi, useRosterMutation } from "@/lib/queries";
+import { useResidencyFor } from "@/lib/residency";
 import { errorMessage, formatDateInput } from "@/lib/utils";
-import { t } from "@/lib/i18n";
 import type { Site, SiteRef } from "@/lib/types";
 
 const blank = () => ({ unit: "", firstName: "", lastName: "", preferredName: "", moveInDate: formatDateInput(new Date()), highAcuity: false });
@@ -20,10 +21,6 @@ const blank = () => ({ unit: "", firstName: "", lastName: "", preferredName: "",
  * the sheet open with the cursor back in Unit — at a shelter intake desk the
  * common case is several people in a row, and re-opening a form per person is
  * exactly what made the old Tenant Updater slow.
- *
- * Not for supportive sites while case management is on: everyone there comes as
- * an applicant (screens/residency/Applicants.tsx), so the Roster leaves them out
- * of `sites`.
  */
 export function AddResident({ open, onOpenChange, sites }: {
   open: boolean;
@@ -39,6 +36,10 @@ export function AddResident({ open, onOpenChange, sites }: {
   const [siteCode, setSiteCode] = useState(sites[0]?.code ?? "");
   const site = sites.find((s) => s.code === siteCode);
   const siteName = site?.name;
+  // Case management at a supportive site: units, move-ins and client information,
+  // so adding someone asks their client profile (SupportiveAddResident).
+  const residencyFor = useResidencyFor();
+  const unitsMode = residencyFor(site as Site | undefined);
   const unitRef = useRef<HTMLInputElement>(null);
   const create = useRosterMutation((body: Record<string, unknown>) => rosterApi.create(body));
 
@@ -57,16 +58,16 @@ export function AddResident({ open, onOpenChange, sites }: {
 
   async function save(another: boolean) {
     if (!siteCode) {
-      setError(t("Choose a site."));
+      setError("Choose a site.");
       return;
     }
     if (!form.firstName.trim()) {
-      setError(t("First name is required."));
+      setError("First name is required.");
       return;
     }
     setError(null);
     try {
-      const created = await create.mutateAsync({
+      const t = await create.mutateAsync({
         site: siteCode,
         unit: form.unit.trim() || null,
         firstName: form.firstName.trim(),
@@ -75,7 +76,7 @@ export function AddResident({ open, onOpenChange, sites }: {
         moveInDate: form.moveInDate || null,
         highAcuity: form.highAcuity,
       });
-      toast(created.unit ? t("Added {name} to {unit}.", { name: created.displayName, unit: created.unit }) : t("Added {name}.", { name: created.displayName }));
+      toast(`Added ${t.displayName}${t.unit ? ` to ${t.unit}` : ""}.`);
       if (another) {
         setAdded((n) => n + 1);
         setForm((f) => ({ ...blank(), moveInDate: f.moveInDate }));
@@ -84,7 +85,7 @@ export function AddResident({ open, onOpenChange, sites }: {
         setTimeout(() => unitRef.current?.focus(), 0);
       } else onOpenChange(false);
     } catch (e) {
-      setError(errorMessage(e, t("Could not add.")));
+      setError(errorMessage(e, "Could not add."));
     }
   }
 
@@ -92,8 +93,12 @@ export function AddResident({ open, onOpenChange, sites }: {
   if (site?.siteType === "shelter") {
     return <ShelterAddResident open={open} onOpenChange={onOpenChange} sites={sites} siteCode={siteCode} onSiteCode={setSiteCode} />;
   }
+  // A supportive site with case management on asks their client profile too (SupportiveAddResident).
+  if (unitsMode) {
+    return <SupportiveAddResident open={open} onOpenChange={onOpenChange} sites={sites} siteCode={siteCode} onSiteCode={setSiteCode} />;
+  }
 
-  const title = siteName ? t("Add to {site}", { site: siteName }) : t("Add to roster");
+  const title = `Add to ${siteName ?? "roster"}`;
   const body = (
     <form
       onSubmit={(e) => {
@@ -103,7 +108,7 @@ export function AddResident({ open, onOpenChange, sites }: {
       className="grid grid-cols-2 gap-3"
     >
       {sites.length > 1 && (
-        <Field label={t("Site *")} className="col-span-2">
+        <Field label="Site *" className="col-span-2">
           <Select
             value={siteCode}
             onChange={(e) => setSiteCode(e.target.value)}
@@ -112,24 +117,24 @@ export function AddResident({ open, onOpenChange, sites }: {
           />
         </Field>
       )}
-      <Field label={t("Unit / bed")} className="col-span-1">
-        <Input ref={unitRef} value={form.unit} onChange={set("unit")} placeholder={t("e.g. 3B")} className="min-h-[44px]" autoFocus={!phone} />
+      <Field label="Unit / bed" className="col-span-1">
+        <Input ref={unitRef} value={form.unit} onChange={set("unit")} placeholder="e.g. 3B" className="min-h-[44px]" autoFocus={!phone} />
       </Field>
-      <Field label={t("Move-in date")} className="col-span-1">
+      <Field label="Move-in date" className="col-span-1">
         <Input type="date" value={form.moveInDate} onChange={set("moveInDate")} className="min-h-[44px]" />
       </Field>
-      <Field label={t("First name *")} className="col-span-2 sm:col-span-1">
+      <Field label="First name *" className="col-span-2 sm:col-span-1">
         <Input value={form.firstName} onChange={set("firstName")} autoComplete="off" className="min-h-[44px]" autoCapitalize="words" />
       </Field>
-      <Field label={t("Last name")} className="col-span-2 sm:col-span-1">
+      <Field label="Last name" className="col-span-2 sm:col-span-1">
         <Input value={form.lastName} onChange={set("lastName")} autoComplete="off" className="min-h-[44px]" autoCapitalize="words" />
       </Field>
-      <Field label={t("Goes by (optional)")} className="col-span-2" hint={t("Shown first everywhere, including form dropdowns.")}>
+      <Field label="Goes by (optional)" className="col-span-2" hint="Shown first everywhere, including form dropdowns.">
         <Input value={form.preferredName} onChange={set("preferredName")} autoComplete="off" className="min-h-[44px]" />
       </Field>
       <HighAcuityToggle className="col-span-2" checked={form.highAcuity} onChange={(v) => setForm((f) => ({ ...f, highAcuity: v }))} />
       {error && <p className="col-span-2 rounded-input bg-status-redBg px-3 py-2 text-label text-status-redText">{error}</p>}
-      {added > 0 && <p className="col-span-2 text-micro text-muted">{t("{n} added this session.", { n: added })}</p>}
+      {added > 0 && <p className="col-span-2 text-micro text-muted">{added} added this session.</p>}
       {/* Enter = save & add another */}
       <button type="submit" hidden />
     </form>
@@ -137,10 +142,10 @@ export function AddResident({ open, onOpenChange, sites }: {
   const actions = (
     <>
       <Button variant="secondary" onClick={() => void save(false)} disabled={create.isPending} className="min-h-[48px] flex-1 md:h-9 md:min-h-0 md:flex-none">
-        {t("Save & close")}
+        Save & close
       </Button>
       <Button onClick={() => void save(true)} disabled={create.isPending} className="min-h-[48px] flex-1 md:h-9 md:min-h-0 md:flex-none">
-        {create.isPending ? t("Saving…") : t("Save & add another")}
+        {create.isPending ? "Saving…" : "Save & add another"}
       </Button>
     </>
   );

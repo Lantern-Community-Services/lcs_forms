@@ -1,6 +1,5 @@
 import { cachedAtOf, noteNetworkFailure, noteResponse, requestStarted } from "./offline";
 import { noteApiTiming } from "./telemetry";
-import { t } from "./i18n";
 
 const BASE = process.env.NEXT_PUBLIC_API_BASE_URL || "/api";
 
@@ -48,8 +47,7 @@ export class ApiError extends Error {
  */
 export class NetworkError extends Error {
   constructor() {
-    // Shown to the person, so in their language (built when thrown, not when this loads).
-    super(t("No connection. Check the internet and try again."));
+    super("No connection. Check the internet and try again.");
     this.name = "NetworkError";
   }
 }

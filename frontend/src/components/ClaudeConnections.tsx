@@ -6,7 +6,6 @@ import { LoadingState } from "@/components/ui/misc";
 import { useToast } from "@/components/ui/toast";
 import { api } from "@/lib/api";
 import { errorMessage, formatDate, relativeTime } from "@/lib/utils";
-import { t, tKey, tx } from "@/lib/i18n";
 
 /**
  * Claude connections: people who connected their Claude to the site, which
@@ -30,9 +29,9 @@ function useClaudeConnections(all: boolean) {
 }
 
 const EXAMPLES = [
-  tKey("How many Hot Foods entries did my site log last week?"),
-  tKey("Make a table of incident reports by site for this month."),
-  tKey("Which residents at my site are due for a check?"),
+  "How many Hot Foods entries did my site log last week?",
+  "Make a table of incident reports by site for this month.",
+  "Which residents at my site are due for a check?",
 ];
 
 function ConnectionList({ all }: { all: boolean }) {
@@ -41,22 +40,20 @@ function ConnectionList({ all }: { all: boolean }) {
   const toast = useToast();
 
   async function disconnect(c: ClaudeConnection) {
-    const question = all
-      ? t("Disconnect {name}'s {client}? It stops reading Lantern Forms right away, and has to be connected again to come back.", { name: c.user.name, client: c.client })
-      : t("Disconnect {client}? It stops reading Lantern Forms right away, and has to be connected again to come back.", { client: c.client });
-    if (!confirm(question)) return;
+    const whose = all ? `${c.user.name}'s ${c.client}` : c.client;
+    if (!confirm(`Disconnect ${whose}? It stops reading Lantern Forms right away, and has to be connected again to come back.`)) return;
     try {
       await api.delete(`/oauth/grants/${c.id}`);
-      toast(t("Disconnected."));
+      toast("Disconnected.");
       await qc.invalidateQueries({ queryKey: ["oauth", "grants"] });
     } catch (e) {
-      toast(errorMessage(e, t("Couldn't disconnect.")), "error");
+      toast(errorMessage(e, "Couldn't disconnect."), "error");
     }
   }
 
   if (isLoading) return <LoadingState />;
   if (!data?.length) {
-    return <p className="mt-3 text-label text-muted">{all ? t("Nobody has connected Claude yet.") : t("Not connected yet.")}</p>;
+    return <p className="mt-3 text-label text-muted">{all ? "Nobody has connected Claude yet." : "Not connected yet."}</p>;
   }
   return (
     <ul className="mt-3">
@@ -65,15 +62,10 @@ function ConnectionList({ all }: { all: boolean }) {
           <div className="min-w-0 flex-1">
             <p className="text-body font-semibold text-ink">{all ? `${c.user.name} · ${c.client}` : c.client}</p>
             <p className="text-micro text-muted">
-              {[
-                all ? c.user.email : null,
-                t("read only"),
-                t("connected {date}", { date: formatDate(c.createdAt) }),
-                c.lastUsedAt ? t("used {when}", { when: relativeTime(c.lastUsedAt) }) : t("not used yet"),
-              ].filter(Boolean).join(" · ")}
+              {all ? `${c.user.email} · ` : ""}read only · connected {formatDate(c.createdAt)} · {c.lastUsedAt ? `used ${relativeTime(c.lastUsedAt)}` : "not used yet"}
             </p>
           </div>
-          <Button size="sm" variant="outlineDanger" onClick={() => void disconnect(c)}>{t("Disconnect")}</Button>
+          <Button size="sm" variant="outlineDanger" onClick={() => void disconnect(c)}>Disconnect</Button>
         </li>
       ))}
     </ul>
@@ -86,19 +78,16 @@ export function ClaudeProfileCard({ delay }: { delay?: string }) {
     <Card className="page-list-item-enter mb-4 p-5" style={{ animationDelay: delay }}>
       <p className="kicker flex items-center gap-1.5"><Sparkles className="h-3.5 w-3.5" /> Claude</p>
       <p className="mt-1 text-label text-muted">
-        {t("Connect your Claude account and ask it about the site: counts, summaries and reports from the forms, entries, residents and calendar you can see here. Claude can only read, and only what you can see.")}
+        Connect your Claude account and ask it about the site: counts, summaries and reports from the forms, entries,
+        residents and calendar you can see here. Claude can only read, and only what you can see.
       </p>
       <p className="mt-3 text-label text-ink">
-        {/* Settings → Connectors and Connect are Claude's own words, left as Claude shows them. */}
-        {tx("In Claude (the website, desktop app or phone app), open {settings}, find {lantern} and choose {connect}. You'll come back here to sign in and allow it.", {
-          settings: <strong>Settings → Connectors</strong>,
-          lantern: <strong>Lantern Forms</strong>,
-          connect: <strong>Connect</strong>,
-        })}
+        In Claude (the website, desktop app or phone app), open <strong>Settings → Connectors</strong>, find{" "}
+        <strong>Lantern Forms</strong> and choose <strong>Connect</strong>. You'll come back here to sign in and allow it.
       </p>
-      <p className="mt-3 text-micro text-muted">{t("Try asking:")}</p>
+      <p className="mt-3 text-micro text-muted">Try asking:</p>
       <ul className="mt-1 list-disc pl-5 text-label text-ink">
-        {EXAMPLES.map((e) => <li key={e}>{t(e)}</li>)}
+        {EXAMPLES.map((e) => <li key={e}>{e}</li>)}
       </ul>
       <ConnectionList all={false} />
     </Card>

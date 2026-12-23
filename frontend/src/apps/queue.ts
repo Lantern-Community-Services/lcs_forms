@@ -2,7 +2,6 @@ import { ApiError } from "@/lib/api";
 import { runtimeApi, submitAppEntry } from "./api";
 import { openDatabase } from "@/lib/idb";
 import { isOnline } from "@/lib/offline";
-import { t } from "@/lib/i18n";
 
 /**
  * The device's offline queue for code forms. A page calls
@@ -50,19 +49,19 @@ function open(): Promise<IDBDatabase> {
   });
 }
 
-async function idb<T>(mode: IDBTransactionMode, fn: (s: IDBObjectStore) => IDBRequest<T>, store = STORE): Promise<T> {
+async function tx<T>(mode: IDBTransactionMode, fn: (s: IDBObjectStore) => IDBRequest<T>, store = STORE): Promise<T> {
   const db = await open();
   return new Promise<T>((resolve, reject) => {
-    const trans = db.transaction(store, mode);
-    const req = fn(trans.objectStore(store));
-    trans.oncomplete = () => resolve(req.result);
-    trans.onerror = () => reject(trans.error);
+    const t = db.transaction(store, mode);
+    const req = fn(t.objectStore(store));
+    t.oncomplete = () => resolve(req.result);
+    t.onerror = () => reject(t.error);
   });
 }
 
-const all = () => idb<QueuedEntry[]>("readonly", (s) => s.getAll() as IDBRequest<QueuedEntry[]>);
-const put = (e: QueuedEntry) => idb("readwrite", (s) => s.put(e));
-const del = (id: string) => idb("readwrite", (s) => s.delete(id));
+const all = () => tx<QueuedEntry[]>("readonly", (s) => s.getAll() as IDBRequest<QueuedEntry[]>);
+const put = (e: QueuedEntry) => tx("readwrite", (s) => s.put(e));
+const del = (id: string) => tx("readwrite", (s) => s.delete(id));
 
 // ── Files kept on the device ─────────────────────────────────────────────
 
@@ -89,11 +88,11 @@ export interface FileRef {
 /** Keep a file on the device; the ref works in an entry and with files.url until it uploads. */
 export async function saveLocalFile(f: Omit<LocalFile, "id" | "savedAt">): Promise<FileRef> {
   const id = `local:${crypto.randomUUID()}`;
-  await idb("readwrite", (s) => s.put({ ...f, id, savedAt: Date.now() }), FILES);
+  await tx("readwrite", (s) => s.put({ ...f, id, savedAt: Date.now() }), FILES);
   return { fileId: id, name: f.name, mime: f.mime, size: f.data.size };
 }
 
-export const localFile = (id: string) => idb<LocalFile | undefined>("readonly", (s) => s.get(id) as IDBRequest<LocalFile | undefined>, FILES);
+export const localFile = (id: string) => tx<LocalFile | undefined>("readonly", (s) => s.get(id) as IDBRequest<LocalFile | undefined>, FILES);
 
 /**
  * Upload the device-kept files an entry refers to and swap in the server's
@@ -118,7 +117,7 @@ async function uploadLocalFiles(r: QueuedEntry): Promise<QueuedEntry> {
   const swap = new Map<string, FileRef>();
   for (const id of ids) {
     const f = await localFile(id);
-    if (!f) throw new ApiError(400, t("A photo for this entry is missing from the device."));
+    if (!f) throw new ApiError(400, "A photo for this entry is missing from the device.");
     swap.set(id, await runtimeApi.upload(r.slug, r.draft, { name: f.name, mime: f.mime, label: f.label, data: f.data }));
   }
   const replace = (v: unknown, depth = 0): unknown => {
@@ -131,7 +130,7 @@ async function uploadLocalFiles(r: QueuedEntry): Promise<QueuedEntry> {
   const next = { ...r, entry: { ...r.entry, data: replace(r.entry.data) } };
   // Saved before the entry goes, so a retry doesn't upload the photos twice.
   await put(next);
-  for (const id of ids) await idb("readwrite", (s) => s.delete(id), FILES);
+  for (const id of ids) await tx("readwrite", (s) => s.delete(id), FILES);
   return next;
 }
 
@@ -173,7 +172,7 @@ export async function discard(clientId: string) {
   const row = (await all().catch(() => [] as QueuedEntry[])).find((r) => r.clientId === clientId);
   await del(clientId);
   // Its photos taken offline go with it.
-  for (const id of row ? localIdsIn(row.entry.data) : []) await idb("readwrite", (s) => s.delete(id), FILES).catch(() => undefined);
+  for (const id of row ? localIdsIn(row.entry.data) : []) await tx("readwrite", (s) => s.delete(id), FILES).catch(() => undefined);
   notify();
 }
 
@@ -198,7 +197,7 @@ export async function syncNow() {
           res = await submitAppEntry(r.slug, r.draft, { ...r.entry, override: r.offlineOverride || "Recorded offline — the limit wasn't checked in time. Please review." });
         }
         if (res.status === "saved") await del(r.clientId);
-        else await put({ ...r, attempts: r.attempts + 1, error: res.status === "invalid" ? res.message : t("The server asked for a reason again.") });
+        else await put({ ...r, attempts: r.attempts + 1, error: res.status === "invalid" ? res.message : "The server asked for a reason again." });
       } catch (err) {
         // No connection (or the server is down): leave it for the next pass.
         if (err instanceof ApiError && err.status >= 400 && err.status < 500 && err.status !== 408 && err.status !== 429) {

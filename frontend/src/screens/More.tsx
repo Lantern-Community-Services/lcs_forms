@@ -6,7 +6,6 @@ import { ADMIN_AREA, isSiteSettingsOnly, useAuth } from "@/lib/auth";
 import { currentDeviceKind, useDeviceKind } from "@/lib/device";
 import { useSites, useUsers } from "@/lib/queries";
 import { useUnreadCount, useUrgentCount } from "@/lib/notifications";
-import { t } from "@/lib/i18n";
 
 /**
  * The phone's last tab: Admin and Profile, which the bottom bar has no room
@@ -35,13 +34,13 @@ export function MorePage() {
       </NavLink>
 
       {isAdmin ? <AdminSection /> : (can("users.manage") || can("users.manageSite")) && <PeopleSection />}
-      <Section title={t("You")}>
-        <Row to="/notifications" icon={Bell} label={t("Notifications")} badge={unread ? [urgent === 1 ? t("1 urgent") : urgent ? t("{n} urgent", { n: urgent }) : "", t("{n} unread", { n: unread })].filter(Boolean).join(" · ") : undefined} />
-        <Row to="/profile" icon={UserRound} label={t("Profile & settings")} />
-        <Row to="/help" icon={CircleHelp} label={t("Help")} />
+      <Section title="You">
+        <Row to="/notifications" icon={Bell} label="Notifications" badge={unread ? (urgent ? `${urgent} urgent · ${unread} unread` : `${unread} unread`) : undefined} />
+        <Row to="/profile" icon={UserRound} label="Profile & settings" />
+        <Row to="/help" icon={CircleHelp} label="Help" />
         <button onClick={() => void logout()} className="flex min-h-[50px] w-full items-center gap-3 px-4 text-left active:bg-rowhover">
           <LogIn className="h-[18px] w-[18px] shrink-0 rotate-180 text-muted" />
-          <span className="flex-1 text-body font-semibold text-status-redText">{t("Sign out")}</span>
+          <span className="flex-1 text-body font-semibold text-status-redText">Sign out</span>
         </button>
       </Section>
     </div>
@@ -55,17 +54,17 @@ function AdminSection() {
   const { data: users } = useUsers(people);
   const waiting = waitingCount(users);
   return (
-    <Section title={isSiteSettingsOnly(can) ? t("Site settings") : t("Admin")}>
-      {can("forms.manage") && <Row to="/admin/forms" icon={FileText} label={t("Forms catalog")} />}
-      {can("sites.manage") && <Row to="/admin/sites" icon={Layers} label={t("Sites")} meta={sites?.length} />}
-      {can("sites.manage") && <Row to="/admin/import" icon={Upload} label={t("Import tenant list")} />}
+    <Section title={isSiteSettingsOnly(can) ? "Site settings" : "Admin"}>
+      {can("forms.manage") && <Row to="/admin/forms" icon={FileText} label="Forms catalog" />}
+      {can("sites.manage") && <Row to="/admin/sites" icon={Layers} label="Sites" meta={sites?.length} />}
+      {can("sites.manage") && <Row to="/admin/import" icon={Upload} label="Import tenant list" />}
       {people && (
-        <Row to="/admin/people" icon={Users} label={t("People & roles")} badge={waiting ? t("{n} waiting", { n: waiting }) : undefined} />
+        <Row to="/admin/people" icon={Users} label="People & roles" badge={waiting ? `${waiting} waiting` : undefined} />
       )}
-      {can("settings.manage") && <Row to="/admin/sign-in" icon={KeyRound} label={t("Sign-in access")} />}
-      {can("integrations.manage") && <Row to="/admin/api-keys" icon={Plug} label={t("API keys")} />}
+      {can("settings.manage") && <Row to="/admin/sign-in" icon={KeyRound} label="Sign-in access" />}
+      {can("integrations.manage") && <Row to="/admin/api-keys" icon={Plug} label="API keys" />}
       {can("integrations.manage") && <Row to="/admin/webhooks" icon={Webhook} label="Webhooks" />}
-      {(can("settings.manage") || can("sites.manageRules")) && <Row to="/admin/settings" icon={Settings2} label={t("Roster rules")} />}
+      {(can("settings.manage") || can("sites.manageRules")) && <Row to="/admin/settings" icon={Settings2} label="Roster rules" />}
     </Section>
   );
 }
@@ -81,8 +80,8 @@ function PeopleSection() {
   const { data: users } = useUsers(true);
   const waiting = waitingCount(users);
   return (
-    <Section title={isSiteSettingsOnly(can) ? t("Site settings") : t("Admin")}>
-      <Row to="/admin/people" icon={Users} label={t("People & roles")} badge={waiting ? t("{n} waiting", { n: waiting }) : undefined} />
+    <Section title={isSiteSettingsOnly(can) ? "Site settings" : "Admin"}>
+      <Row to="/admin/people" icon={Users} label="People & roles" badge={waiting ? `${waiting} waiting` : undefined} />
     </Section>
   );
 }

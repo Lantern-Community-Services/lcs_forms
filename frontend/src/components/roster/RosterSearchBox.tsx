@@ -5,7 +5,6 @@ import { Avatar } from "@/components/ui/avatar";
 import { useFitPopup } from "@/components/ui/use-fit-popup";
 import { cn, tintFor } from "@/lib/utils";
 import type { Suggestion } from "@/lib/rosterSuggest";
-import { numberFormat, t } from "@/lib/i18n";
 
 /**
  * The roster's search box, with suggestions in a list under it while it has the
@@ -108,7 +107,7 @@ export function RosterSearchBox({
           ref={list}
           id={listId}
           role="listbox"
-          aria-label={t("Filters")}
+          aria-label="Filters"
           // Keeps the box focused while a row is tapped.
           onMouseDown={(e) => e.preventDefault()}
           className={cn(
@@ -142,7 +141,7 @@ export function RosterSearchBox({
                 <>
                   <ListFilter className="h-4 w-4 shrink-0 text-muted" aria-hidden />
                   <span className="min-w-0 flex-1 truncate py-1">{s.label}</span>
-                  <span className="shrink-0 text-micro tabular text-muted">{s.count === undefined ? null : numberFormat().format(s.count)}</span>
+                  <span className="shrink-0 text-micro tabular text-muted">{s.count?.toLocaleString()}</span>
                 </>
               )}
             </li>

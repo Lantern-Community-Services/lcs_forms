@@ -7,7 +7,6 @@ import { useSnapshotStatus } from "@/lib/snapshot";
 import { discardFill, retryFills, syncFills, useFillQueue } from "@/lib/fillQueue";
 import { allQueued, discard as discardAppEntry, onQueueChange, retryFailed, syncNow, type QueuedEntry as AppQueued } from "@/apps/queue";
 import { cn } from "@/lib/utils";
-import { dateFormat, t } from "@/lib/i18n";
 
 /**
  * The shell's word on the connection, shown on the status pill (StatusPill.tsx).
@@ -46,8 +45,8 @@ function useOutbox() {
   const fill = useFillQueue();
   const apps = useAppQueue();
   const rows: Row[] = [
-    ...fill.pending.concat(fill.failed).map((r) => ({ key: `f-${r.clientId}`, form: r.title, label: t("Entry"), at: r.queuedAt, error: r.error, discard: () => void discardFill(r.clientId) })),
-    ...apps.map((r) => ({ key: `a-${r.clientId}`, form: r.title ?? r.slug, label: t("Entry"), at: r.queuedAt, error: r.error, discard: () => void discardAppEntry(r.clientId) })),
+    ...fill.pending.concat(fill.failed).map((r) => ({ key: `f-${r.clientId}`, form: r.title, label: "Entry", at: r.queuedAt, error: r.error, discard: () => void discardFill(r.clientId) })),
+    ...apps.map((r) => ({ key: `a-${r.clientId}`, form: r.title ?? r.slug, label: "Entry", at: r.queuedAt, error: r.error, discard: () => void discardAppEntry(r.clientId) })),
   ].sort((a, b) => a.at - b.at);
   return {
     pending: rows.filter((r) => !r.error),
@@ -67,9 +66,11 @@ function useOutbox() {
 
 const clock = (ms: number) => {
   const d = new Date(ms);
-  const time = dateFormat({ hour: "numeric", minute: "2-digit" }).format(d);
-  return d.toDateString() === new Date().toDateString() ? time : `${dateFormat({ month: "short", day: "numeric" }).format(d)}, ${time}`;
+  const time = d.toLocaleTimeString([], { hour: "numeric", minute: "2-digit" });
+  return d.toDateString() === new Date().toDateString() ? time : `${d.toLocaleDateString([], { month: "short", day: "numeric" })}, ${time}`;
 };
+
+const plural = (n: number, one: string, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
 
 export function useOfflineBarVisible() {
   const conn = useConnectivity();
@@ -87,8 +88,8 @@ export function useOfflineBarVisible() {
     if (waiting || !backlog.current || !conn.online || box.failed.length) return;
     backlog.current = false;
     setCelebrate(true);
-    const timer = setTimeout(() => setCelebrate(false), 4000);
-    return () => clearTimeout(timer);
+    const t = setTimeout(() => setCelebrate(false), 4000);
+    return () => clearTimeout(t);
   }, [waiting, conn.online, box.failed.length]);
 
   // Saving the site for offline use (lib/snapshot.ts). Shown while the first
@@ -103,8 +104,8 @@ export function useOfflineBarVisible() {
   useEffect(() => {
     if (!snap.completeAt || (missingAtStart.current ?? 0) < 10) return;
     setReady(true);
-    const timer = setTimeout(() => setReady(false), 4000);
-    return () => clearTimeout(timer);
+    const t = setTimeout(() => setReady(false), 4000);
+    return () => clearTimeout(t);
   }, [snap.completeAt]);
 
   return {
@@ -134,37 +135,30 @@ export interface OfflineStatus {
 export function offlineStatus({ conn, box, snap, celebrate, downloading, ready }: ReturnType<typeof useOfflineBarVisible>): OfflineStatus {
   const waiting = box.pending.length;
   const failed = box.failed.length;
-  if (failed) return { kind: "failed", tone: "red", short: t("{n} not uploaded", { n: failed }), title: failed === 1 ? t("1 entry couldn't upload") : t("{n} entries couldn't upload", { n: failed }), detail: t("Open the list to see why, then retry or discard each one."), progress: null };
+  if (failed) return { kind: "failed", tone: "red", short: `${failed} not uploaded`, title: `${plural(failed, "entry", "entries")} couldn't upload`, detail: "Open the list to see why, then retry or discard each one.", progress: null };
   if (!conn.online) {
     let detail = !conn.ready
-      ? t("Keep the app open until the connection is back.")
+      ? "Keep the app open until the connection is back."
       : conn.showingSavedFrom
-        ? t("Forms still work. Screens show data from {when}.", { when: clock(conn.showingSavedFrom) })
-        : t("Forms still work and are saved on this device.");
+        ? `Forms still work. Screens show data from ${clock(conn.showingSavedFrom)}.`
+        : "Forms still work and are saved on this device.";
     // The download didn't finish before the connection went: say how far it got.
-    if (conn.ready && snap.total && snap.fresh < snap.total && !snap.completeAt) detail += ` ${t("{n} of {total} saved for offline.", { n: snap.fresh, total: snap.total })}`;
-    return {
-      kind: "offline",
-      tone: "amber",
-      short: waiting ? t("Offline · {n} saved", { n: waiting }) : t("Offline"),
-      title: !waiting ? t("Offline") : waiting === 1 ? t("Offline · 1 entry saved on this device") : t("Offline · {n} entries saved on this device", { n: waiting }),
-      detail,
-      progress: null,
-    };
+    if (conn.ready && snap.total && snap.fresh < snap.total && !snap.completeAt) detail += ` ${snap.fresh} of ${snap.total} saved for offline.`;
+    return { kind: "offline", tone: "amber", short: waiting ? `Offline · ${waiting} saved` : "Offline", title: waiting ? `Offline · ${plural(waiting, "entry", "entries")} saved on this device` : "Offline", detail, progress: null };
   }
-  if (waiting) return { kind: "uploading", tone: "blue", short: t("Uploading {n}", { n: waiting }), title: waiting === 1 ? t("Uploading 1 saved entry…") : t("Uploading {n} saved entries…", { n: waiting }), detail: null, progress: null };
-  if (celebrate) return { kind: "done", tone: "green", short: t("All uploaded"), title: t("Back online · everything uploaded"), detail: null, progress: null };
+  if (waiting) return { kind: "uploading", tone: "blue", short: `Uploading ${waiting}`, title: `Uploading ${plural(waiting, "saved entry", "saved entries")}…`, detail: null, progress: null };
+  if (celebrate) return { kind: "done", tone: "green", short: "All uploaded", title: "Back online · everything uploaded", detail: null, progress: null };
   if (downloading)
     return {
       kind: "downloading",
       tone: "blue",
-      short: t("Saving {n}/{total}", { n: snap.fresh, total: snap.total }),
+      short: `Saving ${snap.fresh}/${snap.total}`,
       tiny: `${snap.fresh}/${snap.total}`,
-      title: t("Saving for offline use · {n} of {total}", { n: snap.fresh, total: snap.total }),
-      detail: snap.current ? t("Now: {current}. Forms work without a connection once this is done.", { current: t(snap.current) }) : t("Forms work without a connection once this is done."),
+      title: `Saving for offline use · ${snap.fresh} of ${snap.total}`,
+      detail: snap.current ? `Now: ${snap.current}. Forms work without a connection once this is done.` : "Forms work without a connection once this is done.",
       progress: snap.total ? Math.round((snap.fresh / snap.total) * 100) : null,
     };
-  return { kind: "done", tone: "green", short: ready ? t("Ready offline") : t("All uploaded"), title: ready ? t("Ready to work offline") : t("Everything uploaded"), detail: ready ? t("The whole site is saved on this device.") : null, progress: null };
+  return { kind: "done", tone: "green", short: ready ? "Ready offline" : "All uploaded", title: ready ? "Ready to work offline" : "Everything uploaded", detail: ready ? "The whole site is saved on this device." : null, progress: null };
 }
 
 /** "Saved on this device": every entry waiting on the device, with retry and discard. Opened from the status pill. */
@@ -177,9 +171,9 @@ export function OfflineSheet({ state, open, onOpenChange }: { state: ReturnType<
       <Sheet open={open} onOpenChange={onOpenChange}>
         <SheetContent aria-describedby={undefined}>
           <SheetHeader
-            title={t("Saved on this device")}
+            title="Saved on this device"
             action={
-              <SheetClose className="flex h-10 w-10 items-center justify-center rounded-full text-muted hover:bg-subtle2" aria-label={t("Close")}>
+              <SheetClose className="flex h-10 w-10 items-center justify-center rounded-full text-muted hover:bg-subtle2" aria-label="Close">
                 <X className="h-5 w-5" />
               </SheetClose>
             }
@@ -187,44 +181,42 @@ export function OfflineSheet({ state, open, onOpenChange }: { state: ReturnType<
           <SheetBody>
             <p className="text-body text-muted">
               {conn.online
-                ? t("Entries filled in without a connection upload on their own.")
-                : t("There's no connection. Keep filling in forms: each entry is kept on this device and uploads on its own when the internet is back.")}
-              {!conn.online && conn.showingSavedFrom && <> {t("Screens show what this device last loaded, as of {when}.", { when: clock(conn.showingSavedFrom) })}</>}
+                ? "Entries filled in without a connection upload on their own."
+                : "There's no connection. Keep filling in forms: each entry is kept on this device and uploads on its own when the internet is back."}
+              {!conn.online && conn.showingSavedFrom && <> Screens show what this device last loaded, as of {clock(conn.showingSavedFrom)}.</>}
             </p>
             <SnapshotSummary className="mt-3" />
             {!conn.online && !conn.ready && (
               <p className="mt-2 text-body font-semibold text-status-redText">
-                {t("This device can't open the app without a connection. Don't close or reload it until the connection is back.")}
+                This device can't open the app without a connection. Don't close or reload it until the connection is back.
               </p>
             )}
 
             {failed > 0 && (
-              <Group title={t("The server refused these")} hint={t("Usually something changed while the entry waited, like a resident moved off the roster or a form was closed. Fix it and retry, or discard it.")}>
+              <Group title="The server refused these" hint="Usually something changed while the entry waited, like a resident moved off the roster or a form was closed. Fix it and retry, or discard it.">
                 {box.failed.map((r) => <OutboxRow key={r.key} row={r} />)}
               </Group>
             )}
             {waiting > 0 && (
-              <Group title={conn.online ? t("Uploading") : t("Waiting for the internet")}>
+              <Group title={conn.online ? "Uploading" : "Waiting for the internet"}>
                 {box.pending.map((r) => <OutboxRow key={r.key} row={r} />)}
               </Group>
             )}
             {box.others > 0 && (
               <p className="mt-4 text-label text-muted">
-                {box.others === 1
-                  ? t("1 entry by someone else is also on this device. It uploads when that person signs in here.")
-                  : t("{n} entries by someone else are also on this device. They upload when that person signs in here.", { n: box.others })}
+                {plural(box.others, "entry", "entries")} by someone else {box.others === 1 ? "is" : "are"} also on this device. They upload when that person signs in here.
               </p>
             )}
             {!failed && !waiting && (
               <p className="mt-6 flex items-center justify-center gap-2 text-body font-semibold text-status-greenText">
-                <CheckCircle2 className="h-5 w-5" /> {t("Nothing waiting. Everything is uploaded.")}
+                <CheckCircle2 className="h-5 w-5" /> Nothing waiting. Everything is uploaded.
               </p>
             )}
           </SheetBody>
           {(failed > 0 || waiting > 0) && (
             <SheetFooter className="pb-3">
               <Button className="min-h-[52px] flex-1 text-body-lg" onClick={() => (failed ? box.retry() : box.upload())} disabled={box.syncing || (!failed && !conn.online)}>
-                <RefreshCw className={cn("h-4 w-4", box.syncing && "animate-spin")} /> {failed ? t("Retry all") : t("Upload now")}
+                <RefreshCw className={cn("h-4 w-4", box.syncing && "animate-spin")} /> {failed ? "Retry all" : "Upload now"}
               </Button>
             </SheetFooter>
           )}
@@ -241,11 +233,11 @@ export function SnapshotSummary({ className }: { className?: string }) {
   const conn = useConnectivity();
   const snap = useSnapshotStatus();
   let text: string;
-  if (!offlineEnabled()) text = t("Offline mode is for iPads and phones. On a computer, the app needs a connection (entries that lose theirs mid-save still upload once it's back).");
-  else if (!conn.ready) text = t("This device can't keep the app for offline use (it needs a secure https connection). Forms still queue entries while it stays open.");
-  else if (!snap.total) text = t("Getting ready to save the site on this device…");
-  else if (snap.fresh >= snap.total && snap.completeAt) text = t("The whole site is saved on this device for offline use, up to date as of {when}.", { when: clock(snap.completeAt) });
-  else text = t("Saving the site on this device for offline use, a little at a time while you work: {n} of {total} screens ready.", { n: snap.fresh, total: snap.total });
+  if (!offlineEnabled()) text = "Offline mode is for iPads and phones. On a computer, the app needs a connection (entries that lose theirs mid-save still upload once it's back).";
+  else if (!conn.ready) text = "This device can't keep the app for offline use (it needs a secure https connection). Forms still queue entries while it stays open.";
+  else if (!snap.total) text = "Getting ready to save the site on this device…";
+  else if (snap.fresh >= snap.total && snap.completeAt) text = `The whole site is saved on this device for offline use, up to date as of ${clock(snap.completeAt)}.`;
+  else text = `Saving the site on this device for offline use, a little at a time while you work: ${snap.fresh} of ${snap.total} screens ready.`;
   return (
     <p className={cn("flex items-start gap-2 text-label text-muted", className)}>
       {conn.ready && snap.total > 0 && snap.fresh >= snap.total ? <CheckCircle2 className="mt-0.5 h-4 w-4 shrink-0 text-status-greenText" /> : <CloudOff className="mt-0.5 h-4 w-4 shrink-0" />}
@@ -278,10 +270,10 @@ function OutboxRow({ row }: { row: Row }) {
         <button
           type="button"
           onClick={() => {
-            if (confirm(t("Discard this {form} entry? It won't be recorded anywhere.", { form: row.form }))) row.discard!();
+            if (confirm(`Discard this ${row.form} entry? It won't be recorded anywhere.`)) row.discard!();
           }}
           className="flex h-11 w-11 shrink-0 items-center justify-center rounded-full text-status-redText hover:bg-status-redBg"
-          aria-label={t("Discard this {form} entry", { form: row.form })}
+          aria-label={`Discard this ${row.form} entry`}
         >
           <Trash2 className="h-[18px] w-[18px]" />
         </button>

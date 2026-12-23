@@ -13,6 +13,7 @@ import { callRouteOk } from "../ops/callRoute.js";
 import { tenantsRouter } from "./tenants.js";
 import { MAX_DOCUMENT_BYTES, opensInBrowser } from "../services/clientDocuments.js";
 import {
+  acceptApplicant,
   addApplicantDocument,
   applicantDocument,
   applicantDocumentBytes,
@@ -20,17 +21,18 @@ import {
   applicantLeadChoices,
   applicantMeta,
   applicantReport,
-  applicantUnits,
   clientFor,
   createApplicant,
   isStage,
   listApplicants,
   logContact,
+  markApplicantDocument,
   moveApplicant,
-  moveInApplicant,
+  planMoveIn,
   removeApplicantDocument,
   removeContact,
   setCaseLead,
+  setWaiting,
   setHousehold,
   updateApplicant,
   vacancyMatches,
@@ -40,8 +42,8 @@ import {
 
 /**
  * Applicants (services/applicants.ts): people referred for a unit at a
- * supportive site, up to the day they move in. Case management only: with it
- * off every route answers 404.
+ * supportive site, up to the day they're accepted onto the roster. Case
+ * management only: with it off every route answers 404.
  *
  * Who: people who manage a site's roster (roster.edit: Site Managers, anyone
  * with the "Can manage the roster" switch) add and move applicants at their
@@ -64,18 +66,18 @@ const SITE_SELECT = { id: true, code: true, name: true, siteType: true, househol
 const canSeeClient = (req: Request) => Boolean(req.user?.permissions.includes("clients.view"));
 const ctxOf = (req: Request) => ({ actor: actorOf(req), userId: req.user?.userId ?? null, byName: req.user?.name ?? "Someone", canSeeClient: canSeeClient(req) });
 /**
- * An applicant as this person may see them: client information and the packets'
- * files (names and all) only with clients.view; whether they're in for everyone.
+ * An applicant as this person may see them: client information and the document
+ * files (names and all) only with clients.view; the checklist's statuses for everyone.
  */
 const outFor = (req: Request, a: ApplicantView): ApplicantView => {
   const see = canSeeClient(req);
-  return { ...a, client: clientFor(a.client, see), ssn: see ? a.ssn : null, documents: see ? a.documents : { ...a.documents, items: a.documents.items.map((i) => ({ ...i, files: [] })), earlier: [] } };
+  return { ...a, client: clientFor(a.client, see), ssn: see ? a.ssn : null, documents: see ? a.documents : { ...a.documents, items: a.documents.items.map((i) => ({ ...i, files: [] })) } };
 };
 
-/** What's in a packet is client information: opening one needs clients.view, removing one clients.edit. Anyone who manages applicants uploads them. */
+/** Documents are client information: seeing and opening them needs clients.view, adding and removing clients.edit. */
 function needClient(req: Request, need: "clients.view" | "clients.edit") {
   if (!req.user?.permissions.includes(need)) {
-    throw forbidden(need === "clients.edit" ? "Only people who can change client information remove documents." : "Only people with client information see documents.");
+    throw forbidden(need === "clients.edit" ? "Only people who can change client information add or remove documents." : "Only people with client information see documents.");
   }
 }
 
@@ -104,8 +106,6 @@ const details = {
   dateOfBirth: optional(10),
   phone: optional(40),
   email: optional(200),
-  /** The unit they're referred for (GET /units): fills in program, referralSource and the program fit. */
-  unitId: optional(64),
   program: optional(255),
   referralSource: optional(80),
   referralAgency: optional(255),
@@ -155,14 +155,10 @@ applicantsRouter.get(
   })
 );
 
-/** The units someone can be referred for at a site (?site=), each with what it fills in on the application. */
-applicantsRouter.get(
-  "/units",
-  SEE,
-  asyncHandler(async (req, res) => res.json({ units: await applicantUnits(await siteFor(req, req.query.site)) }))
-);
-
-/** Each vacant unit's applicants, and who on the roster could move in now (services/applicants.ts vacancyMatches). */
+/**
+ * Who fits each vacant unit (services/applicants.ts vacancyMatches): people on the
+ * roster waiting to move in, then open applicants, by the unit type they need.
+ */
 applicantsRouter.get(
   "/matches",
   SEE,
@@ -222,7 +218,7 @@ applicantsRouter.post(
   })
 );
 
-/** Set the referral status: { stage, date, viewingDate (viewing scheduled), moveInDate (move-in scheduled), reason (returned), note }. */
+/** Move to a stage: { stage, date, viewingDate (viewing scheduled), reason (closed), note }. */
 applicantsRouter.post(
   "/:id/stage",
   MANAGE,
@@ -233,7 +229,6 @@ applicantsRouter.post(
         stage: z.string().max(30),
         date: optional(10),
         viewingDate: optional(10),
-        moveInDate: optional(10),
         reason: optional(120),
         note: optional(2000),
       })
@@ -244,6 +239,28 @@ applicantsRouter.post(
 );
 
 // ── Tracking ─────────────────────────────────────────────────────────────
+
+/** What they're waiting on: { version, waitingOn: contact | documents | funder | null, note }. */
+applicantsRouter.post(
+  "/:id/waiting",
+  MANAGE,
+  asyncHandler(async (req, res) => {
+    const body = z.object({ version: z.number().int(), waitingOn: z.string().max(20).nullable(), note: optional(2000) }).parse(req.body);
+    const a = await applicantFor(req, req.params.id);
+    res.json(outFor(req, await setWaiting(ctxOf(req), a, body)));
+  })
+);
+
+/** Accepted, not moved in: the day they're due to move in, or null. */
+applicantsRouter.post(
+  "/:id/move-in-plan",
+  MANAGE,
+  asyncHandler(async (req, res) => {
+    const body = z.object({ version: z.number().int(), date: z.string().max(10).nullable() }).parse(req.body);
+    const a = await applicantFor(req, req.params.id);
+    res.json(outFor(req, await planMoveIn(ctxOf(req), a, body)));
+  })
+);
 
 /** Who can be their case lead: active staff approved for the applicant's site. */
 applicantsRouter.get(
@@ -266,13 +283,13 @@ applicantsRouter.post(
   })
 );
 
-/** Log a try at reaching them: { date, method, result, note }. */
+/** Log a try at reaching them: { date, method, result, note, stopWaiting }. */
 applicantsRouter.post(
   "/:id/contacts",
   MANAGE,
   asyncHandler(async (req, res) => {
     const body = z
-      .object({ date: optional(10), method: z.string().max(40), result: z.string().max(40), note: optional(2000) })
+      .object({ date: optional(10), method: z.string().max(40), result: z.string().max(40), note: optional(2000), stopWaiting: z.boolean().optional() })
       .parse(req.body);
     const a = await applicantFor(req, req.params.id);
     res.status(201).json(outFor(req, await logContact(ctxOf(req), a, body)));
@@ -291,13 +308,21 @@ applicantsRouter.delete(
 // ── Documents ────────────────────────────────────────────────────────────
 
 /**
- * Upload a packet (:item is intake or lease), in place of the one before: the
- * file as the raw body, its name in X-File-Name (URI-encoded), as a resident's
- * documents are sent. Permission is checked before the body is read.
+ * Add a file for one checklist item: the file as the raw body, its name in
+ * X-File-Name (URI-encoded), as a resident's documents are sent. Permission is
+ * checked before the body is read.
  */
 applicantsRouter.post(
   "/:id/documents/:item",
   MANAGE,
+  (req, _res, next) => {
+    try {
+      needClient(req, "clients.edit");
+      next();
+    } catch (err) {
+      next(err);
+    }
+  },
   express.raw({ type: () => true, limit: MAX_DOCUMENT_BYTES + 1024 * 1024 }),
   asyncHandler(async (req, res) => {
     const a = await applicantFor(req, req.params.id);
@@ -347,6 +372,17 @@ applicantsRouter.delete(
   })
 );
 
+/** Mark a checklist item: have (seen, no copy kept), not_needed, or null to clear. */
+applicantsRouter.post(
+  "/:id/document-status",
+  MANAGE,
+  asyncHandler(async (req, res) => {
+    const body = z.object({ version: z.number().int(), item: z.string().max(40), mark: z.enum(["have", "not_needed"]).nullable() }).parse(req.body);
+    const a = await applicantFor(req, req.params.id);
+    res.json(outFor(req, await markApplicantDocument(ctxOf(req), a, body)));
+  })
+);
+
 /** Who's applying with them, at a household site: the whole list. */
 applicantsRouter.put(
   "/:id/household",
@@ -360,22 +396,21 @@ applicantsRouter.put(
 );
 
 /**
- * Move in: onto the roster and into their unit, { version, date, relation (joining
- * a household), unitId (only for someone on the roster already) }. The resident is
- * added through the roster's own Add resident route, as this person, so it checks
- * and records exactly what adding them by hand would.
+ * Accept: onto the roster, not moved in yet. The resident is added through the
+ * roster's own Add resident route, as this person, so it checks and records
+ * exactly what adding them by hand would.
  */
 applicantsRouter.post(
-  "/:id/move-in",
+  "/:id/accept",
   MANAGE,
   asyncHandler(async (req, res) => {
-    const body = z.object({ version: z.number().int(), date: optional(10), relation: optional(80), unitId: optional(64) }).parse(req.body);
+    const body = z.object({ version: z.number().int(), date: optional(10), note: optional(2000), moveInPlanned: optional(10) }).parse(req.body);
     const a = await applicantFor(req, req.params.id);
-    // Only a supportive site's roster has units.
+    // Only a supportive site's roster has "not moved in": anywhere else they'd count as living there.
     if (a.site.siteType !== "supportive") throw badRequest(`${a.site.name} isn't a supportive site any more. Move the applicant to one first.`);
     const addResident: AddResident = async (resident) =>
       (await callRouteOk(tenantsRouter, { method: "POST", path: "/", body: resident }, { user: req.user!, apiKey: req.apiKey, from: fromRequest(req) })) as TenantDTO;
-    const done = await moveInApplicant(ctxOf(req), a, body, addResident, (siteId) => canAccessSite(req, siteId));
+    const done = await acceptApplicant(ctxOf(req), a, body, addResident);
     res.json({ ...done, applicant: outFor(req, done.applicant) });
   })
 );

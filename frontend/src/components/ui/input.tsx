@@ -1,7 +1,6 @@
 import { forwardRef, useRef, useState, type InputHTMLAttributes, type TextareaHTMLAttributes } from "react";
 import { Search, X } from "lucide-react";
 import { cn } from "@/lib/utils";
-import { t } from "@/lib/i18n";
 import { DateField, DateTimeField, TimeField } from "./date-field";
 import { FIELD_CLASS as FIELD, later, splitBoxClasses } from "./field-parts";
 import { NumberField } from "./number-field";
@@ -111,7 +110,7 @@ export const SearchInput = forwardRef<HTMLInputElement, InputHTMLAttributes<HTML
           <button
             type="button"
             tabIndex={-1}
-            aria-label={t("Clear search")}
+            aria-label="Clear search"
             aria-controls={props.id}
             // Keeps the focus (and a phone's keyboard) where it is.
             onMouseDown={(e) => e.preventDefault()}

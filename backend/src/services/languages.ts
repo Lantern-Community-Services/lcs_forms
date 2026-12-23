@@ -3,20 +3,16 @@ import { HttpError, badRequest } from "../http.js";
 import { BASE_LANGUAGE, FORM_UI_TEXT, LANGUAGE_CODE_RE, type UiText } from "../forms/engine.js";
 import { audit, type Actor } from "./audit.js";
 import { getSetting, setSetting } from "./settings.js";
-import { SITE_TEXT } from "./siteText.js";
-import { SPANISH_SITE } from "./siteSpanish/index.js";
 
 /**
- * The languages of this site: the site's own words in each (`site`: menus, pages, buttons — every
- * t("…") in the frontend, listed in siteText.ts) and the words forms show around their questions
- * (`ui`, FORM_UI_TEXT: Next, Submit, "This is required."…). Kept in the database (the "languages"
+ * The languages forms can be filled in on this site, and the words the forms themselves show in
+ * each (FORM_UI_TEXT: Next, Submit, "This is required."…). Kept in the database (the "languages"
  * setting), so a language is added or its words changed from the MCP (save_language) without a
  * release. English is the site's own language and always there; Spanish comes with its words.
  *
- * People pick their language on their Profile (User.language): the whole site is shown in it, and
- * forms open in it when they have it. A form is offered in a language when the language is here,
- * switched on, and the form has words for it (a basic form's "translations", a code form's form.json
- * "languages"); the switch in a form's header changes that one form.
+ * A form is offered in a language when the language is here, switched on, and the form has words
+ * for it (a basic form's "translations", a code form's form.json "languages"). People pick the
+ * language their forms open in on their Profile (User.language), and can switch on any form.
  */
 
 export interface Language {
@@ -32,8 +28,6 @@ export interface Language {
   enabled: boolean;
   /** The form's words around the questions, English → this language. Missing ones show in English. */
   ui: Record<string, string>;
-  /** The site's own words (menus, pages, buttons), English → this language. Missing ones show in English. */
-  site: Record<string, string>;
   /** Comes with the site (English, Spanish): can be switched off, not removed. */
   builtIn: boolean;
 }
@@ -41,7 +35,7 @@ export interface Language {
 /** What a page needs to show a language: no staff-only details. */
 export type LanguageInfo = Pick<Language, "code" | "name" | "native" | "dir" | "ui">;
 
-const ENGLISH: Language = { code: BASE_LANGUAGE, name: "English", native: "English", dir: "ltr", enabled: true, ui: {}, site: {}, builtIn: true };
+const ENGLISH: Language = { code: BASE_LANGUAGE, name: "English", native: "English", dir: "ltr", enabled: true, ui: {}, builtIn: true };
 
 /**
  * Spanish for every FORM_UI_TEXT line ("usted", as staff speak to residents). Written for the first
@@ -149,7 +143,7 @@ export const SPANISH_UI: Record<UiText, string> = {
 };
 
 const BUILT_IN: Record<string, Omit<Language, "code">> = {
-  es: { name: "Spanish", native: "Español", dir: "ltr", enabled: true, ui: SPANISH_UI, site: SPANISH_SITE, builtIn: true },
+  es: { name: "Spanish", native: "Español", dir: "ltr", enabled: true, ui: SPANISH_UI, builtIn: true },
 };
 
 /** One language as kept in the setting: only what differs from the built-in one (or all of a new one). */
@@ -159,7 +153,6 @@ const storedLanguage = z.object({
   dir: z.enum(["ltr", "rtl"]).optional(),
   enabled: z.boolean().optional(),
   ui: z.record(z.string().max(500)).optional(),
-  site: z.record(z.string().max(1000)).optional(),
 });
 type Stored = z.infer<typeof storedLanguage>;
 
@@ -184,7 +177,6 @@ function combine(code: string, stored: Stored | undefined): Language | null {
     dir: stored?.dir ?? base?.dir ?? "ltr",
     enabled: stored?.enabled ?? base?.enabled ?? true,
     ui: { ...(base?.ui ?? {}), ...(stored?.ui ?? {}) },
-    site: { ...(base?.site ?? {}), ...(stored?.site ?? {}) },
     builtIn: Boolean(base),
   };
 }
@@ -210,13 +202,12 @@ export async function languageInfo(codes: string[]): Promise<LanguageInfo[]> {
   return out;
 }
 
-/** A language someone may choose on their Profile: on, or English. */
+/** A language someone may choose for their forms (Profile): on, or English. */
 export async function isChoosable(code: string): Promise<boolean> {
   return (await siteLanguages()).some((l) => l.code === code && l.enabled);
 }
 
 const UI_KEYS = new Set<string>(FORM_UI_TEXT);
-const SITE_KEYS = new Set<string>(SITE_TEXT);
 
 export const saveLanguageInput = z.object({
   code: z.string().trim().toLowerCase().regex(LANGUAGE_CODE_RE, "A language code is 2 or 3 letters, like \"es\" (Spanish) or \"ht\" (Haitian Creole)."),
@@ -226,37 +217,24 @@ export const saveLanguageInput = z.object({
   enabled: z.boolean().optional(),
   /** English → this language, merged over what's there; null takes one back to the built-in (or English). */
   ui: z.record(z.string().max(500).nullable()).optional(),
-  /** The site's own words, the same way: English → this language; null takes one back. */
-  site: z.record(z.string().max(1000).nullable()).optional(),
 });
-
-/** English → words merged over `before`: null or blank takes one out (back to the built-in, or English). */
-function mergeWords(before: Record<string, string> | undefined, changes: Record<string, string | null> | undefined) {
-  const out: Record<string, string> = { ...(before ?? {}) };
-  for (const [k, v] of Object.entries(changes ?? {})) {
-    if (v === null || !v.trim()) delete out[k];
-    else out[k] = v.trim();
-  }
-  return out;
-}
 
 /** Add a language or change one (its names, on/off, any of its words). */
 export async function saveLanguage(input: z.infer<typeof saveLanguageInput>, actor: Actor): Promise<Language> {
   const { code } = input;
-  if (code === BASE_LANGUAGE) throw badRequest("English is the site's own language: its words are the site's and forms' own, so there's nothing to change.");
+  if (code === BASE_LANGUAGE) throw badRequest("English is the site's own language: its words are the forms' own, so there's nothing to change.");
   const unknown = Object.keys(input.ui ?? {}).filter((k) => !UI_KEYS.has(k));
   if (unknown.length) {
     throw badRequest(`These aren't words the forms show: ${unknown.slice(0, 10).map((k) => JSON.stringify(k)).join(", ")}. get_language lists every one (its English is the key).`);
   }
-  const unknownSite = Object.keys(input.site ?? {}).filter((k) => !SITE_KEYS.has(k));
-  if (unknownSite.length) {
-    throw badRequest(`These aren't words the site shows: ${unknownSite.slice(0, 10).map((k) => JSON.stringify(k)).join(", ")}. get_language with part "site" lists every one (its English is the key).`);
-  }
   const all = await readStored();
   const before = all[code];
   if (!before && !BUILT_IN[code] && !input.name) throw badRequest("A new language needs its name in English (name), like \"Haitian Creole\", and in itself (native), like \"Kreyòl ayisyen\".");
-  const ui = mergeWords(before?.ui, input.ui);
-  const site = mergeWords(before?.site, input.site);
+  const ui: Record<string, string> = { ...(before?.ui ?? {}) };
+  for (const [k, v] of Object.entries(input.ui ?? {})) {
+    if (v === null || !v.trim()) delete ui[k];
+    else ui[k] = v.trim();
+  }
   const next: Stored = {
     ...before,
     ...(input.name !== undefined ? { name: input.name } : {}),
@@ -264,7 +242,6 @@ export async function saveLanguage(input: z.infer<typeof saveLanguageInput>, act
     ...(input.dir !== undefined ? { dir: input.dir } : {}),
     ...(input.enabled !== undefined ? { enabled: input.enabled } : {}),
     ui,
-    ...(Object.keys(site).length ? { site } : {}),
   };
   all[code] = next;
   await setSetting("languages", JSON.stringify(all));
@@ -273,7 +250,7 @@ export async function saveLanguage(input: z.infer<typeof saveLanguageInput>, act
     actor,
     action: before || BUILT_IN[code] ? "languages.updated" : "languages.created",
     summary: `${before || BUILT_IN[code] ? "Changed" : "Added"} the language ${lang.name} (${code})`,
-    changes: { name: input.name, native: input.native, dir: input.dir, enabled: input.enabled, words: Object.keys(input.ui ?? {}).length || undefined, siteWords: Object.keys(input.site ?? {}).length || undefined },
+    changes: { name: input.name, native: input.native, dir: input.dir, enabled: input.enabled, words: Object.keys(input.ui ?? {}).length || undefined },
   });
   return lang;
 }
@@ -294,17 +271,4 @@ export async function removeLanguage(code: string, actor: Actor) {
 export function uiCoverage(lang: Language) {
   const missing = FORM_UI_TEXT.filter((k) => !lang.ui[k]?.trim());
   return { total: FORM_UI_TEXT.length, translated: FORM_UI_TEXT.length - missing.length, missing };
-}
-
-/** Which of the site's own words a language has yet, and which still show in English. */
-export function siteCoverage(lang: Language) {
-  const missing = SITE_TEXT.filter((k) => !lang.site[k]?.trim());
-  return { total: SITE_TEXT.length, translated: SITE_TEXT.length - missing.length, missing };
-}
-
-/** The site's words a page shows in a language: only those the site still uses (siteText.ts). */
-export function siteWords(lang: Language): Record<string, string> {
-  const out: Record<string, string> = {};
-  for (const k of SITE_TEXT) if (lang.site[k]) out[k] = lang.site[k];
-  return out;
 }

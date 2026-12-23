@@ -10,7 +10,6 @@ import { readStorage, writeStorage } from "@/lib/storage";
 import { reachable } from "@/lib/offline";
 import { useAuthConfig } from "@/lib/queries";
 import { MicrosoftLogo } from "@/components/MicrosoftLogo";
-import { t, tx } from "@/lib/i18n";
 
 /**
  * Sign-in is Microsoft Entra ID only — one button, no form. The backend owns
@@ -103,7 +102,7 @@ export function SignInPage() {
     // Leaving for Microsoft with no connection strands a home-screen app on a
     // browser error page with no way back, so check first.
     if (!(await reachable())) {
-      setMessage({ text: t("You're offline, and signing in needs the internet. Try again once the connection is back."), tone: "error" });
+      setMessage({ text: "You're offline, and signing in needs the internet. Try again once the connection is back.", tone: "error" });
       return;
     }
     setRedirecting(true);
@@ -141,7 +140,7 @@ export function SignInPage() {
           />
 
           <h1 className="mt-[26px] text-center text-title font-heading font-extrabold text-ink md:mt-6">
-            {t("Sign in to Lantern Forms")}
+            Sign in to Lantern Forms
           </h1>
 
           {message ? (
@@ -158,7 +157,7 @@ export function SignInPage() {
 
           {config?.testSite && (
             <div role="note" className="mt-6 rounded-card border border-status-amberDot/40 bg-status-amberBg px-3.5 py-3 text-label text-status-amberText">
-              <strong className="font-semibold">{t("This is a test site.")}</strong> {t("The residents on it are made up. Use the live site for real work.")}
+              <strong className="font-semibold">This is a test site.</strong> The residents on it are made up. Use the live site for real work.
             </div>
           )}
 
@@ -166,17 +165,17 @@ export function SignInPage() {
             type="button"
             onClick={() => void start()}
             disabled={redirecting || config?.microsoft === false}
-            title={config?.microsoft === false ? t("Microsoft sign-in isn't configured on this server yet") : undefined}
+            title={config?.microsoft === false ? "Microsoft sign-in isn't configured on this server yet" : undefined}
             className={`mt-7 inline-flex h-[52px] w-full items-center justify-center gap-[9px] rounded-input font-heading text-body-lg font-semibold text-white transition-colors focus-visible:outline focus-visible:outline-2 disabled:pointer-events-none disabled:opacity-45 md:h-11 md:gap-2 md:text-body-lg ${BRAND_NAVY}`}
           >
-            <MicrosoftLogo /> {redirecting ? t("Redirecting to Microsoft…") : t("Continue with Microsoft")}
+            <MicrosoftLogo /> {redirecting ? "Redirecting to Microsoft…" : "Continue with Microsoft"}
           </button>
 
           {config?.dev && (
             <div className="mt-5 rounded-card border border-dashed border-strongline p-3">
-              <p className="kicker mb-1">{t("Prototype sign-in")}</p>
+              <p className="kicker mb-1">Prototype sign-in</p>
               <p className="mb-2 text-micro text-muted">
-                {t("Local only — pick a demo account. Off in production, and whenever DEV_AUTH=false.")}
+                Local only — pick a demo account. Off in production, and whenever DEV_AUTH=false.
               </p>
               <div className="flex flex-col">
                 {(devUsers ?? []).map((u) => (
@@ -198,7 +197,7 @@ export function SignInPage() {
                   onClick={() => void api.post("/auth/dev-newcomer").then(() => window.location.assign("/welcome")).catch((e) => setMessage({ text: String(e?.message ?? e), tone: "error" }))}
                   className="flex min-h-[44px] items-center gap-2.5 rounded-input px-2 text-left text-label text-muted hover:bg-rowhover"
                 >
-                  {t("Someone new (no account yet)")}
+                  Someone new (no account yet)
                 </button>
               </div>
             </div>
@@ -217,7 +216,7 @@ export function SignInPage() {
               {staySignedIn && <Check className="h-3.5 w-3.5 text-white dark:text-[#0c0d0f]" strokeWidth={3.2} />}
             </span>
             <span className="text-body text-ink">
-              {t("Stay signed in on this phone")} <span className="text-muted">{t("· unlock with Face ID")}</span>
+              Stay signed in on this phone <span className="text-muted">· unlock with Face ID</span>
             </span>
           </label>
         </div>
@@ -225,18 +224,16 @@ export function SignInPage() {
         {/* On a phone this holds the bottom edge instead of trailing the button,
             so the two things you might tap are not adjacent. */}
         <p className="flex-none pb-11 text-center text-micro text-muted md:mt-8 md:pb-0">
-          {tx("Trouble signing in? {link}.", {
-            link: (
-              <a
-                href="https://forms.lanterncommunity.org/lantern-helpdesk/"
-                target="_blank"
-                rel="noopener noreferrer"
-                className="font-semibold text-accent hover:underline"
-              >
-                {t("Contact the IT Team")}
-              </a>
-            ),
-          })}
+          Trouble signing in?{" "}
+          <a
+            href="https://forms.lanterncommunity.org/lantern-helpdesk/"
+            target="_blank"
+            rel="noopener noreferrer"
+            className="font-semibold text-accent hover:underline"
+          >
+            Contact the IT Team
+          </a>
+          .
         </p>
       </div>
     </div>

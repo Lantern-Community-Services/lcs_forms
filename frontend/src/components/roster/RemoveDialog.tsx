@@ -4,11 +4,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { useArchiveReasons } from "@/lib/queries";
 import { cn } from "@/lib/utils";
-import { t, tKey } from "@/lib/i18n";
 import type { Tenant } from "@/lib/types";
-
-/** The reasons the server takes (backend routes/tenants.ts ARCHIVE_REASONS): sent as is, shown in the person's language. */
-export const REASON_WORDS = [tKey("Moved out"), tKey("Transferred"), tKey("Hospitalized"), tKey("Incarcerated"), tKey("Deceased"), tKey("Duplicate entry"), tKey("Other")];
 
 /**
  * The confirmation every removal goes through — from a swipe, the roster or a
@@ -41,16 +37,16 @@ export function RemoveDialog({
     }
   }, [tenant]);
 
-  const title = tenant ? t("Remove {name}?", { name: tenant.displayName }) : t("Remove");
-  const where = tenant ? [tenant.unit && t("Unit {unit}", { unit: tenant.unit }), tenant.site?.name].filter(Boolean).join(" · ") : "";
+  const title = tenant ? `Remove ${tenant.displayName}?` : "Remove";
+  const where = tenant ? [tenant.unit && `Unit ${tenant.unit}`, tenant.site?.name].filter(Boolean).join(" · ") : "";
 
   const body = (
     <>
       <p className="text-label text-muted">
-        {where ? `${where}. ` : ""}{t("They'll come off the active roster and out of every form's resident list. You can undo this.")}
+        {where ? `${where}. ` : ""}They'll come off the active roster and out of every form's resident list. You can undo this.
       </p>
-      <p className="kicker mb-2 mt-4">{t("Reason")}</p>
-      <div className="flex flex-wrap gap-2" role="radiogroup" aria-label={t("Reason")}>
+      <p className="kicker mb-2 mt-4">Reason</p>
+      <div className="flex flex-wrap gap-2" role="radiogroup" aria-label="Reason">
         {(reasons ?? ["Moved out", "Transferred", "Other"]).map((r) => (
           <button
             key={r}
@@ -63,13 +59,13 @@ export function RemoveDialog({
               reason === r ? "border-navy bg-navsel text-accent dark:text-white" : "border-hairline text-ink hover:bg-rowhover"
             )}
           >
-            {t(r)}
+            {r}
           </button>
         ))}
       </div>
       <Input
         className="mt-3 min-h-[44px]"
-        placeholder={reason === "Other" ? t("What happened? (required)") : t("Note (optional) — e.g. moved to Laurel Hall")}
+        placeholder={reason === "Other" ? "What happened? (required)" : "Note (optional) — e.g. moved to Laurel Hall"}
         value={note}
         onChange={(e) => setNote(e.target.value)}
         maxLength={500}
@@ -81,7 +77,7 @@ export function RemoveDialog({
   const actions = (
     <>
       <Button variant="secondary" onClick={onCancel} className="min-h-[48px] flex-1 md:h-9 md:min-h-0 md:flex-none">
-        {t("Cancel")}
+        Cancel
       </Button>
       <Button
         variant="danger"
@@ -89,7 +85,7 @@ export function RemoveDialog({
         onClick={() => onConfirm(reason, note.trim())}
         className="min-h-[48px] flex-1 md:h-9 md:min-h-0 md:flex-none"
       >
-        {busy ? t("Removing…") : t("Remove from roster")}
+        {busy ? "Removing…" : "Remove from roster"}
       </Button>
     </>
   );

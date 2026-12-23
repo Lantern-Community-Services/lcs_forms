@@ -11,13 +11,12 @@ import { Switch } from "@/components/ui/switch";
 import { EmptyState, LoadingState } from "@/components/ui/misc";
 import { ResponsiveDialog } from "@/components/ui/responsive-dialog";
 import { useToast } from "@/components/ui/toast";
-import { applyingWords, VacantUnitDialog, vacancyWords } from "@/components/residency/VacantUnit";
+import { MoveInDialog } from "@/components/residency/Dialogs";
 import { SitePicker, useSiteSelection } from "@/lib/site";
 import { useAuth } from "@/lib/auth";
 import { fmtDay, residencyApi, shortRelation, useResidencyFor, useResidencyMeta, useResidencyRefresh, useUnits, type UnitRow } from "@/lib/residency";
-import { useVacancyMatches } from "@/lib/applicants";
+import { useVacancyMatches, type VacancyMatch } from "@/lib/applicants";
 import { cn, errorMessage } from "@/lib/utils";
-import { t } from "@/lib/i18n";
 
 /**
  * Each supportive site's units (case management): who lives in each, the empty
@@ -31,37 +30,26 @@ export function UnitsPage() {
   const unitSites = selected.filter((s) => residencyFor(s));
   const [retired, setRetired] = useState(false);
   const { data, isLoading } = useUnits(param, unitSites.length > 0, { retired });
-  // Who is applying for each vacant unit: for people who see applicants.
+  // Who fits each vacant unit: for people who see applicants.
   const { data: matchData } = useVacancyMatches(param, unitSites.length > 0 && (can("roster.edit") || can("clients.view")));
   const matches = new Map((matchData?.units ?? []).map((m) => [m.unitId, m]));
   const manage = can("roster.archive") || can("sites.manage");
   const [editing, setEditing] = useState<{ siteCode: string; unit: UnitRow | null } | null>(null);
   const [bulkFor, setBulkFor] = useState<string | null>(null);
-  const [vacantId, setVacantId] = useState<string | null>(null);
-  const openVacant = data?.units.find((u) => u.id === vacantId && u.vacant && u.active);
+  const [moveInto, setMoveInto] = useState<UnitRow | null>(null);
   const toast = useToast();
   const refresh = useResidencyRefresh();
   const [seeding, setSeeding] = useState<string | null>(null);
 
   async function seed(code: string, name: string) {
-    if (
-      !window.confirm(
-        t(
-          "Set up {site}'s units from its roster? A unit is made for every unit number on the roster, and each resident is linked to theirs (with their move-in date and the monthly and yearly checklist). Nothing is removed, and it's safe to run again.",
-          { site: name }
-        )
-      )
-    )
-      return;
+    if (!window.confirm(`Set up ${name}'s units from its roster? A unit is made for every unit number on the roster, and each resident is linked to theirs (with their move-in date and the monthly and yearly checklist). Nothing is removed, and it's safe to run again.`)) return;
     setSeeding(code);
     try {
       const r = await residencyApi.seedUnits(code);
       await refresh();
-      const units = r.unitsAdded === 1 ? t("1 new unit") : t("{n} new units", { n: r.unitsAdded });
-      const linked = r.residentsLinked === 1 ? t("1 resident linked") : t("{n} residents linked", { n: r.residentsLinked });
-      toast(t("{site}: {units}, {linked}.", { site: name, units, linked }));
+      toast(`${name}: ${r.unitsAdded} new ${r.unitsAdded === 1 ? "unit" : "units"}, ${r.residentsLinked} ${r.residentsLinked === 1 ? "resident" : "residents"} linked.`);
     } catch (e) {
-      toast(errorMessage(e, t("Could not set up the units.")), "error");
+      toast(errorMessage(e, "Could not set up the units."), "error");
     } finally {
       setSeeding(null);
     }
@@ -70,19 +58,15 @@ export function UnitsPage() {
   return (
     <Page className="max-w-[980px]">
       <PageHeader
-        title={t("Units")}
-        subtitle={t("Every unit at your supportive sites, who lives there, and which are vacant.")}
+        title="Units"
+        subtitle="Every unit at your supportive sites, who lives there, and which are vacant."
         actions={<SitePicker codes={codes} onChange={setCodes} className="w-full md:w-[260px]" />}
       />
       <label className="mb-3 flex items-center gap-2 text-label text-muted">
-        <Switch checked={retired} onCheckedChange={setRetired} /> {t("Show retired units")}
+        <Switch checked={retired} onCheckedChange={setRetired} /> Show retired units
       </label>
       {unitSites.length === 0 ? (
-        <EmptyState
-          title={t("No units here")}
-          hint={t("Units are for supportive sites while case management is on. Pick a supportive site.")}
-          icon={<Building2 className="h-8 w-8" />}
-        />
+        <EmptyState title="No units here" hint="Units are for supportive sites while case management is on. Pick a supportive site." icon={<Building2 className="h-8 w-8" />} />
       ) : isLoading || !data ? (
         <LoadingState />
       ) : (
@@ -96,25 +80,22 @@ export function UnitsPage() {
                 <span className="min-w-0 flex-1">
                   <span className="block font-heading text-body-lg font-bold text-ink">{site.name}</span>
                   <span className="block text-micro text-muted">
-                    {t("{n} units · {vacant} vacant", { n: units.filter((u) => u.active).length, vacant })}
-                    {meta?.households ? ` · ${t("households")}` : ""}
+                    {units.filter((u) => u.active).length} units · {vacant} vacant{meta?.households ? " · households" : ""}
                   </span>
                 </span>
                 {manage && (
                   <span className="flex flex-wrap gap-2">
                     <Button size="sm" variant="secondary" onClick={() => void seed(site.code, site.name)} disabled={seeding === site.code}>
-                      <Wand2 className="h-3.5 w-3.5" /> {seeding === site.code ? t("Setting up…") : t("Set up from roster")}
+                      <Wand2 className="h-3.5 w-3.5" /> {seeding === site.code ? "Setting up…" : "Set up from roster"}
                     </Button>
-                    <Button size="sm" variant="secondary" onClick={() => setBulkFor(site.code)}><Plus className="h-3.5 w-3.5" /> {t("Add many")}</Button>
-                    <Button size="sm" onClick={() => setEditing({ siteCode: site.code, unit: null })}><Plus className="h-3.5 w-3.5" /> {t("Add unit")}</Button>
+                    <Button size="sm" variant="secondary" onClick={() => setBulkFor(site.code)}><Plus className="h-3.5 w-3.5" /> Add many</Button>
+                    <Button size="sm" onClick={() => setEditing({ siteCode: site.code, unit: null })}><Plus className="h-3.5 w-3.5" /> Add unit</Button>
                   </span>
                 )}
               </div>
               {units.length === 0 ? (
                 <p className="px-4 py-6 text-label text-muted">
-                  {manage
-                    ? t("No units yet. Set them up from the roster's unit numbers, paste a list, or add them one by one.")
-                    : t("No units yet. A Site Manager sets them up.")}
+                  No units yet. {manage ? "Set them up from the roster's unit numbers, paste a list, or add them one by one." : "A Site Manager sets them up."}
                 </p>
               ) : (
                 <ul>
@@ -124,37 +105,27 @@ export function UnitsPage() {
                       <span className="min-w-0 flex-1 text-label">
                         {u.vacant ? (
                           <>
-                            <span className="italic text-muted">
-                              {u.active ? (u.vacantSince ? t("Vacant since {day}", { day: fmtDay(u.vacantSince) }) : t("[unit] Vacant")) : t("Retired")}
-                            </span>
-                            {u.active && (
-                              <>
-                                <span className="text-ink"> · {vacancyWords(u)}</span>
-                                {u.vacancy?.updateDue && <span className="ml-1.5 whitespace-nowrap rounded-pill bg-status-amberBg px-2 py-px text-micro font-bold text-status-amberText">{t("Update due")}</span>}
-                                {applyingWords(matches.get(u.id)) && <span className="block text-micro text-ink">{t("Applying: {who}", { who: applyingWords(matches.get(u.id)) })}</span>}
-                              </>
-                            )}
+                            <span className="italic text-muted">{u.active ? `Vacant${u.vacantSince ? ` since ${fmtDay(u.vacantSince)}` : ""}` : "Retired"}</span>
+                            {u.active && <MatchLine m={matches.get(u.id)} />}
                           </>
                         ) : (
                           u.occupants.map((o, i) => (
                             <span key={o.id}>
                               {i > 0 && ", "}
                               <Link to={`/tenants/${o.id}`} className="font-semibold text-accent hover:underline">{o.displayName}</Link>
-                              {u.occupants.length > 1 && <span className="text-muted"> ({o.head ? t("head") : shortRelation(o.relation)?.toLowerCase() ?? t("member")})</span>}
-                              {o.away && <span className="text-muted"> · {t("away")}</span>}
+                              {u.occupants.length > 1 && <span className="text-muted"> ({o.head ? "head" : shortRelation(o.relation)?.toLowerCase() ?? "member"})</span>}
+                              {o.away && <span className="text-muted"> · away</span>}
                             </span>
                           ))
                         )}
                         <span className="block text-micro text-muted">{[u.unitType, u.program, u.notes].filter(Boolean).join(" · ")}</span>
                       </span>
                       <span className="flex gap-1.5">
-                        {u.vacant && u.active && (
-                          <Button size="sm" variant="secondary" onClick={() => setVacantId(u.id)} aria-label={t("Vacant unit {unit}: status and applicants", { unit: u.label })}>
-                            {can("roster.edit") || can("roster.archive") ? t("Update") : t("Details")}
-                          </Button>
+                        {u.vacant && u.active && can("roster.edit") && (
+                          <Button size="sm" variant="secondary" onClick={() => setMoveInto(u)}>Move in</Button>
                         )}
                         {manage && (
-                          <Button size="sm" variant="ghost" onClick={() => setEditing({ siteCode: site.code, unit: u })} aria-label={t("Edit unit {unit}", { unit: u.label })}>
+                          <Button size="sm" variant="ghost" onClick={() => setEditing({ siteCode: site.code, unit: u })} aria-label={`Edit unit ${u.label}`}>
                             <Pencil className="h-3.5 w-3.5" />
                           </Button>
                         )}
@@ -169,8 +140,8 @@ export function UnitsPage() {
       )}
       {editing && <UnitDialog siteCode={editing.siteCode} unit={editing.unit} onClose={() => setEditing(null)} />}
       {bulkFor && <BulkDialog siteCode={bulkFor} onClose={() => setBulkFor(null)} />}
-      {openVacant && selected.find((s) => s.id === openVacant.siteId) && (
-        <VacantUnitDialog site={selected.find((s) => s.id === openVacant.siteId)!} unit={openVacant} onClose={() => setVacantId(null)} />
+      {moveInto && selected.find((s) => s.id === moveInto.siteId) && (
+        <MoveInDialog open onOpenChange={(o) => !o && setMoveInto(null)} site={selected.find((s) => s.id === moveInto.siteId)!} unit={moveInto} />
       )}
     </Page>
   );
@@ -194,10 +165,10 @@ function UnitDialog({ siteCode, unit, onClose }: { siteCode: string; unit: UnitR
       if (unit) await residencyApi.updateUnit(unit.id, { ...body, ...(active !== undefined ? { active } : {}) });
       else await residencyApi.createUnit({ site: siteCode, ...body });
       await refresh();
-      toast(active === false ? t("Retired {unit}.", { unit: unit?.label }) : active === true ? t("{unit} is back.", { unit: unit?.label }) : t("Saved."));
+      toast(active === false ? `Retired ${unit?.label}.` : active === true ? `${unit?.label} is back.` : "Saved.");
       onClose();
     } catch (e) {
-      toast(errorMessage(e, t("Could not save.")), "error");
+      toast(errorMessage(e, "Could not save."), "error");
     } finally {
       setBusy(false);
     }
@@ -206,33 +177,31 @@ function UnitDialog({ siteCode, unit, onClose }: { siteCode: string; unit: UnitR
     <ResponsiveDialog
       open
       onOpenChange={(o) => !o && onClose()}
-      title={unit ? t("Unit {unit}", { unit: unit.label }) : t("Add a unit")}
+      title={unit ? `Unit ${unit.label}` : "Add a unit"}
       footer={
         <>
           {unit && (unit.active ? (
-            <Button variant="outlineDanger" onClick={() => void save(false)} disabled={busy || !unit.vacant} title={unit.vacant ? undefined : t("Someone lives here")} className="mr-auto">{t("Retire")}</Button>
+            <Button variant="outlineDanger" onClick={() => void save(false)} disabled={busy || !unit.vacant} title={unit.vacant ? undefined : "Someone lives here"} className="mr-auto">Retire</Button>
           ) : (
-            <Button variant="secondary" onClick={() => void save(true)} disabled={busy} className="mr-auto">{t("Bring back")}</Button>
+            <Button variant="secondary" onClick={() => void save(true)} disabled={busy} className="mr-auto">Bring back</Button>
           ))}
-          <Button variant="secondary" onClick={onClose}>{t("Cancel")}</Button>
-          <Button onClick={() => void save()} disabled={busy || !label.trim()}>{busy ? t("Saving…") : t("Save")}</Button>
+          <Button variant="secondary" onClick={onClose}>Cancel</Button>
+          <Button onClick={() => void save()} disabled={busy || !label.trim()}>{busy ? "Saving…" : "Save"}</Button>
         </>
       }
     >
       <div className="grid grid-cols-2 gap-3">
-        <Field label={t("Unit *")}><Input value={label} onChange={(e) => setLabel(e.target.value)} maxLength={40} placeholder={t("e.g. 4B")} className="min-h-[44px]" autoFocus /></Field>
-        <Field label={t("Type")}>
-          <Select value={unitType} onChange={(e) => setUnitType(e.target.value)} placeholder="—" className="min-h-[44px]" options={(meta?.unitTypes ?? []).map((type) => ({ value: type, label: type }))} />
+        <Field label="Unit *"><Input value={label} onChange={(e) => setLabel(e.target.value)} maxLength={40} placeholder="e.g. 4B" className="min-h-[44px]" autoFocus /></Field>
+        <Field label="Type">
+          <Select value={unitType} onChange={(e) => setUnitType(e.target.value)} placeholder="—" className="min-h-[44px]" options={(meta?.unitTypes ?? []).map((t) => ({ value: t, label: t }))} />
         </Field>
         {programs.length > 0 && (
-          <Field label={t("Program")} className="col-span-2" hint={t("Fills in the program fit on applications for this unit.")}>
+          <Field label="Program" className="col-span-2" hint="Offered when someone moves in.">
             <Select value={program} onChange={(e) => setProgram(e.target.value)} placeholder="—" className="min-h-[44px]" options={programs.map((p) => ({ value: p.value, label: p.value }))} />
           </Field>
         )}
-        <Field label={t("Notes")} className="col-span-2">
-          <Input value={notes} onChange={(e) => setNotes(e.target.value)} maxLength={1000} className="min-h-[44px]" placeholder={t("e.g. accessible, 3rd floor")} />
-        </Field>
-        {unit && !unit.vacant && unit.active && <p className="col-span-2 text-micro text-muted">{t("Someone lives here, so it can't be retired.")}</p>}
+        <Field label="Notes" className="col-span-2"><Input value={notes} onChange={(e) => setNotes(e.target.value)} maxLength={1000} className="min-h-[44px]" placeholder="e.g. accessible, 3rd floor" /></Field>
+        {unit && !unit.vacant && unit.active && <p className="col-span-2 text-micro text-muted">Someone lives here, so it can't be retired.</p>}
       </div>
     </ResponsiveDialog>
   );
@@ -251,18 +220,10 @@ function BulkDialog({ siteCode, onClose }: { siteCode: string; onClose: () => vo
     try {
       const r = await residencyApi.bulkUnits({ site: siteCode, labels, unitType: unitType || null });
       await refresh();
-      toast(
-        r.skipped
-          ? r.added === 1
-            ? t("Added 1 unit ({skipped} already there).", { skipped: r.skipped })
-            : t("Added {n} units ({skipped} already there).", { n: r.added, skipped: r.skipped })
-          : r.added === 1
-            ? t("Added 1 unit.")
-            : t("Added {n} units.", { n: r.added })
-      );
+      toast(`Added ${r.added} ${r.added === 1 ? "unit" : "units"}${r.skipped ? ` (${r.skipped} already there)` : ""}.`);
       onClose();
     } catch (e) {
-      toast(errorMessage(e, t("Could not add them.")), "error");
+      toast(errorMessage(e, "Could not add them."), "error");
     } finally {
       setBusy(false);
     }
@@ -271,24 +232,43 @@ function BulkDialog({ siteCode, onClose }: { siteCode: string; onClose: () => vo
     <ResponsiveDialog
       open
       onOpenChange={(o) => !o && onClose()}
-      title={t("Add many units")}
+      title="Add many units"
       footer={
         <>
-          <Button variant="secondary" onClick={onClose}>{t("Cancel")}</Button>
-          <Button onClick={() => void save()} disabled={busy || !labels.length}>
-            {busy ? t("Adding…") : labels.length === 0 ? t("Add units") : labels.length === 1 ? t("Add 1 unit") : t("Add {n} units", { n: labels.length })}
-          </Button>
+          <Button variant="secondary" onClick={onClose}>Cancel</Button>
+          <Button onClick={() => void save()} disabled={busy || !labels.length}>{busy ? "Adding…" : `Add ${labels.length || ""} ${labels.length === 1 ? "unit" : "units"}`}</Button>
         </>
       }
     >
       <div className="grid gap-3">
-        <Field label={t("Units")} hint={t("One per line (or separated by commas), e.g. 1A, 1B, 2A. Ones the site already has are skipped.")}>
+        <Field label="Units" hint="One per line (or separated by commas), e.g. 1A, 1B, 2A. Ones the site already has are skipped.">
           <Textarea value={text} onChange={(e) => setText(e.target.value)} rows={8} />
         </Field>
-        <Field label={t("Type for all of them")}>
-          <Select value={unitType} onChange={(e) => setUnitType(e.target.value)} placeholder="—" className="min-h-[44px]" options={(meta?.unitTypes ?? []).map((type) => ({ value: type, label: type }))} />
+        <Field label="Type for all of them">
+          <Select value={unitType} onChange={(e) => setUnitType(e.target.value)} placeholder="—" className="min-h-[44px]" options={(meta?.unitTypes ?? []).map((t) => ({ value: t, label: t }))} />
         </Field>
       </div>
     </ResponsiveDialog>
+  );
+}
+
+/** Who fits a vacant unit: people ready to move in by name, then how many applicants. */
+function MatchLine({ m }: { m?: VacancyMatch }) {
+  if (!m || (!m.ready.length && !m.applicants.length)) return null;
+  const type = m.unitType?.toLowerCase() ?? "unit";
+  return (
+    <span className="block text-micro text-ink">
+      {m.ready.length > 0 && (
+        <>
+          <span className="font-semibold">Ready for this {type}:</span> {m.ready.map((r) => r.name).join(", ")}
+        </>
+      )}
+      {m.ready.length > 0 && m.applicants.length > 0 && " · "}
+      {m.applicants.length > 0 && (
+        <Link to="/roster/applicants" className="text-accent hover:underline">
+          {m.applicants.length} {m.applicants.length === 1 ? "applicant needs" : "applicants need"} a {type}
+        </Link>
+      )}
+    </span>
   );
 }

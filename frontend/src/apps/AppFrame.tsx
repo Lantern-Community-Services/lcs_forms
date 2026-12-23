@@ -19,7 +19,6 @@ import { BarcodeScanner, type BarcodeRequest, type BarcodeScan } from "./Barcode
 import { ExportEntriesDialog, readPreset, type ExportPreset } from "./ExportEntries";
 import { FONTS_URL } from "@/lib/fonts";
 import { attachFrame, frameLoaded, fromFrame, startTutorialFromFrame, tourActive, type FrameCommand, type FrameReport } from "@/lib/tour/frameBridge";
-import { t } from "@/lib/i18n";
 
 /**
  * One page of a code form, in a sandboxed iframe.
@@ -60,7 +59,7 @@ async function buildAppExport(slug: string, draft: boolean, spec: Record<string,
   });
   if (!res.ok) {
     const out = await res.json().catch(() => ({}));
-    throw new ApiError(res.status, out?.error ?? (print ? t("The printout couldn't be made.") : t("The export failed.")), out?.details);
+    throw new ApiError(res.status, out?.error ?? (print ? "The printout couldn't be made." : "The export failed."), out?.details);
   }
   const name = decodeURIComponent(/filename="?([^"]+)"?/.exec(res.headers.get("content-disposition") ?? "")?.[1] ?? "export");
   return { blob: await res.blob(), name };
@@ -208,10 +207,10 @@ export function AppFrame({
   }, []);
   const [device, setDevice] = useState(deviceInfo);
   useEffect(() => {
-    let timer: ReturnType<typeof setTimeout>;
+    let t: ReturnType<typeof setTimeout>;
     const update = () => {
-      clearTimeout(timer);
-      timer = setTimeout(() => setDevice((d) => {
+      clearTimeout(t);
+      t = setTimeout(() => setDevice((d) => {
         const n = deviceInfo();
         return JSON.stringify(n) === JSON.stringify(d) ? d : n;
       }), 120);
@@ -284,11 +283,11 @@ export function AppFrame({
     const guestFiles = new Map<string, Blob>();
     const storeFile = async (file: Blob, name: string, label?: string, shrink = true) => {
       const blob = shrink && file.type.startsWith("image/") ? await shrinkImage(file) : file;
-      if (blob.size > MAX_UPLOAD_BYTES) throw new Error(t("That file is over {n} MB.", { n: MAX_UPLOAD_BYTES / 1024 / 1024 }));
+      if (blob.size > MAX_UPLOAD_BYTES) throw new Error(`That file is over ${MAX_UPLOAD_BYTES / 1024 / 1024} MB.`);
       const mime = blob.type || file.type || "application/octet-stream";
       const fileName = blob !== file && blob.type === "image/jpeg" ? `${name.replace(/\.[^.]+$/, "") || "photo"}.jpg` : name;
       if (shareToken) {
-        if (!isOnline()) throw new Error(t("You're offline. Photos need a connection on a shared link."));
+        if (!isOnline()) throw new Error("You're offline. Photos need a connection on a shared link.");
         const ref = await shareApi.upload(shareToken, { name: fileName, mime, label, data: blob });
         guestFiles.set(ref.fileId, blob);
         return ref;
@@ -305,12 +304,12 @@ export function AppFrame({
     const fileBlob = async (fileId: string) => {
       if (shareToken) {
         const own = guestFiles.get(fileId);
-        if (!own) throw new Error(t("That file isn't available on a shared link."));
+        if (!own) throw new Error("That file isn't available on a shared link.");
         return { blob: own, name: "" };
       }
       if (fileId.startsWith("local:")) {
         const f = await localFile(fileId);
-        if (!f) throw new Error(t("That photo is no longer on this device."));
+        if (!f) throw new Error("That photo is no longer on this device.");
         return { blob: f.data, name: f.name };
       }
       return { blob: await runtimeApi.file(slug, draft, fileId), name: "" };
@@ -387,19 +386,19 @@ export function AppFrame({
         // The device's own copy of the roster when it has one: instant, and offline.
         const res = await loadTenants(String(code), { userId: latest.current.runtime.user.id });
         // Not moved in yet (case management): on the roster, not someone a form is about.
-        return res.items.filter((r) => r.movedIn !== false).map((r) => ({
-          id: r.id, siteId: r.siteId, name: r.displayName, firstName: r.firstName, lastName: r.lastName, preferredName: r.preferredName, unit: r.unit,
-          moveInDate: r.moveInDate?.slice(0, 10) ?? null, lastActivityAt: r.lastActivityAt, needsAttention: r.needsAttention,
-          highAcuity: Boolean(r.highAcuity), caresId: r.caresId ?? null, bed: r.bed ?? null,
+        return res.items.filter((t) => t.movedIn !== false).map((t) => ({
+          id: t.id, siteId: t.siteId, name: t.displayName, firstName: t.firstName, lastName: t.lastName, preferredName: t.preferredName, unit: t.unit,
+          moveInDate: t.moveInDate?.slice(0, 10) ?? null, lastActivityAt: t.lastActivityAt, needsAttention: t.needsAttention,
+          highAcuity: Boolean(t.highAcuity), caresId: t.caresId ?? null, bed: t.bed ?? null,
         }));
       },
       "roster.resident": async (id: string) => {
-        const r = await api.get<Tenant & { activities: { source: string; label: string | null; occurredAt: string; recordedBy: string | null }[] }>(`/tenants/${encodeURIComponent(String(id))}`);
+        const t = await api.get<Tenant & { activities: { source: string; label: string | null; occurredAt: string; recordedBy: string | null }[] }>(`/tenants/${encodeURIComponent(String(id))}`);
         return {
-          id: r.id, siteId: r.siteId, site: r.site ? { code: r.site.code, name: r.site.name } : null, name: r.displayName, firstName: r.firstName, lastName: r.lastName,
-          preferredName: r.preferredName, unit: r.unit, status: r.status, moveInDate: r.moveInDate?.slice(0, 10) ?? null, moveOutDate: r.moveOutDate?.slice(0, 10) ?? null,
-          notes: r.notes, lastActivityAt: r.lastActivityAt, needsAttention: r.needsAttention, highAcuity: Boolean(r.highAcuity), caresId: r.caresId ?? null, bed: r.bed ?? null,
-          activities: (r.activities ?? []).map((a) => ({ source: a.source, label: a.label, occurredAt: a.occurredAt, recordedBy: a.recordedBy })),
+          id: t.id, siteId: t.siteId, site: t.site ? { code: t.site.code, name: t.site.name } : null, name: t.displayName, firstName: t.firstName, lastName: t.lastName,
+          preferredName: t.preferredName, unit: t.unit, status: t.status, moveInDate: t.moveInDate?.slice(0, 10) ?? null, moveOutDate: t.moveOutDate?.slice(0, 10) ?? null,
+          notes: t.notes, lastActivityAt: t.lastActivityAt, needsAttention: t.needsAttention, highAcuity: Boolean(t.highAcuity), caresId: t.caresId ?? null, bed: t.bed ?? null,
+          activities: (t.activities ?? []).map((a) => ({ source: a.source, label: a.label, occurredAt: a.occurredAt, recordedBy: a.recordedBy })),
         };
       },
       "entries.list": async (query: Record<string, unknown>) => runtimeApi.entries(slug, draft, query ?? {}),
@@ -491,24 +490,24 @@ export function AppFrame({
       "collections.put": async (name: string, id: string | null, data: unknown) => runtimeApi.put(slug, draft, name, id, data),
       "collections.remove": async (name: string, id: string) => runtimeApi.remove(slug, draft, name, id),
       "ai.readReceipt": async (body: { fileId: string; codes?: { code: string; label: string }[]; from?: string; to?: string }) => {
-        if (!latest.current.runtime.ai?.receipts) throw new Error(t("Receipt reading isn't set up on this site yet."));
+        if (!latest.current.runtime.ai?.receipts) throw new Error("Receipt reading isn't set up on this site yet.");
         return runtimeApi.readReceipt(slug, draft, { fileId: String(body?.fileId ?? ""), codes: body?.codes, from: body?.from, to: body?.to });
       },
       "ai.readInvoice": async (body: { fileIds?: unknown; sites?: { code: string; name: string; address?: string }[]; categories?: string[] }) => {
-        if (!latest.current.runtime.ai?.receipts) throw new Error(t("Reading with Claude isn't set up on this site yet."));
+        if (!latest.current.runtime.ai?.receipts) throw new Error("Reading with Claude isn't set up on this site yet.");
         const fileIds = (Array.isArray(body?.fileIds) ? body.fileIds : []).map(String).filter(Boolean).slice(0, 8);
-        if (fileIds.some((id) => id.startsWith("local:"))) throw new Error(t("That file is still on this device. Read it once it has uploaded."));
+        if (fileIds.some((id) => id.startsWith("local:"))) throw new Error("That file is still on this device. Read it once it has uploaded.");
         return runtimeApi.readInvoice(slug, draft, { fileIds, sites: body?.sites, categories: body?.categories });
       },
       "ai.identifyProduct": async (body: { fileId?: string; choices?: { id: string; name: string; detail?: string }[] }) => {
-        if (!latest.current.runtime.ai?.receipts) throw new Error(t("Reading with Claude isn't set up on this site yet."));
+        if (!latest.current.runtime.ai?.receipts) throw new Error("Reading with Claude isn't set up on this site yet.");
         const fileId = String(body?.fileId ?? "");
-        if (fileId.startsWith("local:")) throw new Error(t("That photo is still on this device. Try again once it has uploaded."));
+        if (fileId.startsWith("local:")) throw new Error("That photo is still on this device. Try again once it has uploaded.");
         return runtimeApi.identifyProduct(slug, draft, { fileId, choices: Array.isArray(body?.choices) ? body.choices : [] });
       },
       "products.lookup": async (body: { barcode?: string }) => {
-        if (!latest.current.runtime.products || shareToken) throw new Error(t("Looking up barcodes isn't switched on here."));
-        if (!isOnline()) throw new Error(t("You're offline. Barcodes can be looked up once the connection is back."));
+        if (!latest.current.runtime.products || shareToken) throw new Error("Looking up barcodes isn't switched on here.");
+        if (!isOnline()) throw new Error("You're offline. Barcodes can be looked up once the connection is back.");
         return runtimeApi.productLookup(slug, draft, String(body?.barcode ?? "").slice(0, 40));
       },
       "actions.call": async (name: string, args: unknown) => {
@@ -596,7 +595,7 @@ export function AppFrame({
       ? {
           "roster.sites": async () => latest.current.runtime.share?.sites ?? [],
           "entries.create": async (entry: Record<string, unknown>) => {
-            if (!isOnline()) throw new Error(t("You're offline. Filing through a shared link needs a connection; your answers stay on this device until you're back."));
+            if (!isOnline()) throw new Error("You're offline. Filing through a shared link needs a connection; your answers stay on this device until you're back.");
             const clientId = (entry.clientId as string) || crypto.randomUUID();
             return shareApi.submit(shareToken, { ...entry, tenantId: undefined, clientId, deviceKind: entryDeviceKind(), language: frameLanguage(latest.current.runtime, latest.current.lang).lang });
           },
@@ -641,7 +640,7 @@ export function AppFrame({
     return () => window.removeEventListener("message", onMessage);
   }, [slug, draft, toast, navigate, shareToken]);
 
-  if (baseError) return <p className="p-6 text-label text-status-redText">{t("Couldn't load the code-form runtime. Check your connection and reload.")}</p>;
+  if (baseError) return <p className="p-6 text-label text-status-redText">Couldn't load the code-form runtime. Check your connection and reload.</p>;
   if (!base) return null;
   return (
     <>
@@ -661,11 +660,11 @@ export function AppFrame({
     )}
     <Dialog open={linkPrompt !== null} onOpenChange={(o) => !o && setLinkPrompt(null)}>
       <DialogContent>
-        <DialogHeader title={t("Open in a new tab")} subtitle={linkPrompt ? new URL(linkPrompt).host : undefined} />
+        <DialogHeader title="Open in a new tab" subtitle={linkPrompt ? new URL(linkPrompt).host : undefined} />
         <DialogFooter>
-          <Button variant="secondary" onClick={() => setLinkPrompt(null)}>{t("Cancel")}</Button>
+          <Button variant="secondary" onClick={() => setLinkPrompt(null)}>Cancel</Button>
           <a href={linkPrompt ?? undefined} target="_blank" rel="noopener noreferrer" onClick={() => setLinkPrompt(null)} className={buttonVariants()}>
-            <ExternalLink className="h-4 w-4" /> {t("Open")}
+            <ExternalLink className="h-4 w-4" /> Open
           </a>
         </DialogFooter>
       </DialogContent>

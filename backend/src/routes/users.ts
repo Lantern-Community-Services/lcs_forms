@@ -13,7 +13,7 @@ import { randomAvatarColor } from "../services/avatars.js";
 import { MAIN_OFFICE_LOCATION, parseLocations } from "./onboarding.js";
 import { effectiveGroups, groupsForTitle } from "../services/staffGroups.js";
 import { systemEmail, withArticle } from "../services/emailTemplates.js";
-import { isChoosable, siteLanguages, siteWords } from "../services/languages.js";
+import { isChoosable, siteLanguages } from "../services/languages.js";
 
 export const usersRouter = Router();
 usersRouter.use(requireAuth);
@@ -34,7 +34,7 @@ usersRouter.patch(
         avatarColor: z.string().regex(/^#[0-9a-f]{6}$/i).optional(),
         defaultLandingPage: z.enum(LANDING).optional(),
         defaultSiteCode: z.string().nullable().optional(),
-        /** Their language: the site is shown in it, and forms open in it when they have it. null for English. */
+        /** The language their forms open in; null for English. */
         language: z.string().trim().toLowerCase().max(20).nullable().optional(),
       })
       .parse(req.body);
@@ -45,21 +45,11 @@ usersRouter.patch(
   })
 );
 
-/** The site's switched-on languages, English first, with the forms' words in each (Profile's Language, a form's switch). */
+/** The languages forms can be filled in (Profile's "Forms open in", the language switch): switched-on ones, English first. */
 usersRouter.get(
   "/languages",
   asyncHandler(async (_req, res) => {
     res.json((await siteLanguages()).filter((l) => l.enabled).map((l) => ({ code: l.code, name: l.name, native: l.native, dir: l.dir, ui: l.ui })));
-  })
-);
-
-/** One switched-on language's words for the site itself (lib/siteLanguage.tsx): the whole app in the person's language. */
-usersRouter.get(
-  "/languages/:code/site",
-  asyncHandler(async (req, res) => {
-    const lang = (await siteLanguages()).find((l) => l.code === req.params.code.toLowerCase() && l.enabled);
-    if (!lang) throw notFound("That language isn't one this site offers.");
-    res.json({ code: lang.code, dir: lang.dir, site: siteWords(lang) });
   })
 );
 

@@ -4,7 +4,6 @@ import { useAuth } from "@/lib/auth";
 import { useTour } from "@/lib/tour/TourProvider";
 import { ResponsiveDialog } from "@/components/ui/responsive-dialog";
 import { Button } from "@/components/ui/button";
-import { t, tx } from "@/lib/i18n";
 
 /**
  * Asks someone using the site in an iPad or iPhone browser tab to add it to
@@ -87,11 +86,11 @@ export function HomeScreenPrompt({ enabled }: { enabled: boolean }) {
   useEffect(() => {
     if (shown || !enabled || !user || tour.active || !canAddToHomeScreen() || snoozed() || window.self !== window.top) return;
     // Let the screen draw, and the welcome tour start first if it's going to; this waits for it to end.
-    const timer = window.setTimeout(() => {
+    const t = window.setTimeout(() => {
       shown = true;
       setOpen(true);
     }, 2500);
-    return () => window.clearTimeout(timer);
+    return () => window.clearTimeout(t);
   }, [enabled, user, tour.active]);
 
   if (!device) return null;
@@ -105,43 +104,40 @@ export function HomeScreenPrompt({ enabled }: { enabled: boolean }) {
     <ResponsiveDialog
       open={open}
       onOpenChange={(o) => (o ? setOpen(true) : close())}
-      title={t("Add to your Home Screen")}
+      title="Add to your Home Screen"
       footer={
         <Button variant="secondary" onClick={close}>
-          {t("Not now")}
+          Not now
         </Button>
       }
     >
       <p className="text-body leading-relaxed text-ink">
-        {t("Lantern Forms works best as an app on your {device}: it opens full screen, and forms you fill in without internet are kept safe until they upload.", {
-          device: device === "ipad" ? "iPad" : "iPhone",
-        })}
+        Lantern Forms works best as an app on your {device === "ipad" ? "iPad" : "iPhone"}: it opens full screen, and forms you fill in
+        without internet are kept safe until they upload.
       </p>
 
-      {/* The buttons' names as iOS shows them. */}
       <ol className="mt-5 space-y-3">
         {device === "ipad" ? (
           <Step n={1} icon={<Share className="h-[18px] w-[18px]" />}>
-            {tx("Tap {share} at the top right of the screen.", { share: <b>{t("Share")}</b> })}
+            Tap <b>Share</b> at the top right of the screen.
           </Step>
         ) : (
           <Step n={1} icon={<Share className="h-[18px] w-[18px]" />}>
-            {tx("Tap {share}. On newer iPhones it's inside the {more} button at the bottom of the screen.", {
-              share: <b>{t("Share")}</b>,
-              more: <Ellipsis className="inline h-4 w-4 align-[-3px]" aria-label={t("More")} />,
-            })}
+            Tap <b>Share</b>. On newer iPhones it's inside the <Ellipsis className="inline h-4 w-4 align-[-3px]" aria-label="More" /> button at the
+            bottom of the screen.
           </Step>
         )}
         <Step n={2} icon={<ChevronDown className="h-[18px] w-[18px]" />}>
-          {tx("Tap {viewMore}, if you don't see the next step's button.", { viewMore: <b>{t("View More")}</b> })}
+          Tap <b>View More</b>, if you don't see the next step's button.
         </Step>
         <Step n={3} icon={<SquarePlus className="h-[18px] w-[18px]" />}>
-          {tx("Tap {addToHome}, then {add}.", { addToHome: <b>{t("Add to Home Screen")}</b>, add: <b>{t("Add")}</b> })}
+          Tap <b>Add to Home Screen</b>, then <b>Add</b>.
         </Step>
       </ol>
 
       <p className="mt-5 rounded-input bg-appbg px-3.5 py-3 text-label leading-relaxed text-muted">
-        {t("From now on, open Lantern Forms from its new icon on your Home Screen. You'll sign in once more the first time. No Share button? Open this page in Safari first.")}
+        From now on, open Lantern Forms from its new icon on your Home Screen. You'll sign in once more the first time. No Share button? Open
+        this page in Safari first.
       </p>
     </ResponsiveDialog>
   );
@@ -154,7 +150,7 @@ function Step({ n, icon, children }: { n: number; icon: React.ReactNode; childre
         {icon}
       </span>
       <p className="pt-2 text-body leading-snug text-ink">
-        <span className="sr-only">{t("Step {n}:", { n })} </span>
+        <span className="sr-only">Step {n}: </span>
         {children}
       </p>
     </li>

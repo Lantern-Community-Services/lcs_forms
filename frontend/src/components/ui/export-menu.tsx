@@ -2,7 +2,6 @@ import { Download, FileSpreadsheet, FileText, Loader2, MoreHorizontal, Printer, 
 import { Button } from "./button";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuLabel, DropdownMenuSeparator, DropdownMenuTrigger } from "./dropdown-menu";
 import type { ExportFormat, useFileExport } from "@/lib/exportPipeline";
-import { t, tKey } from "@/lib/i18n";
 
 /**
  * Print and Export controls for any "export what's on screen" feature. The
@@ -16,17 +15,15 @@ type Exporter = ReturnType<typeof useFileExport>;
 export interface ExportOption {
   format: ExportFormat;
   Icon: LucideIcon;
-  /** A format's name (CSV, Excel, PDF), shown as is. */
   label: string;
-  /** Shown through t(), so wrap it in tKey where the option is written. */
   hint: string;
 }
 
 /** CSV, Excel and a PDF grouped by site — what a list of residents or attendance offers. */
 export const STANDARD_EXPORTS: ExportOption[] = [
-  { format: "csv", Icon: SheetIcon, label: "CSV", hint: tKey("Plain spreadsheet data") },
-  { format: "xlsx", Icon: FileSpreadsheet, label: "Excel", hint: tKey("Formatted table with filters") },
-  { format: "pdf", Icon: FileText, label: "PDF", hint: tKey("Print-ready, grouped by site") },
+  { format: "csv", Icon: SheetIcon, label: "CSV", hint: "Plain spreadsheet data" },
+  { format: "xlsx", Icon: FileSpreadsheet, label: "Excel", hint: "Formatted table with filters" },
+  { format: "pdf", Icon: FileText, label: "PDF", hint: "Print-ready, grouped by site" },
 ];
 
 function ExportItems({ exporter: { download, busy }, options }: { exporter: Exporter; options: ExportOption[] }) {
@@ -37,7 +34,7 @@ function ExportItems({ exporter: { download, busy }, options }: { exporter: Expo
           {busy === format ? <Loader2 className="h-4 w-4 animate-spin text-muted" /> : <Icon className="h-4 w-4 text-muted" />}
           <span className="flex-1">
             <span className="block">{label}</span>
-            <span className="block text-micro text-muted">{t(hint)}</span>
+            <span className="block text-micro text-muted">{hint}</span>
           </span>
         </DropdownMenuItem>
       ))}
@@ -51,9 +48,9 @@ export function ExportButtons({
   label,
   options = STANDARD_EXPORTS,
   disabled,
-  printLabel,
+  printLabel = "Print",
   printTitle,
-  exportLabel,
+  exportLabel = "Export",
   menuClassName = "w-[240px]",
 }: {
   exporter: Exporter;
@@ -70,12 +67,12 @@ export function ExportButtons({
   return (
     <>
       <Button variant="secondary" onClick={() => void print()} disabled={disabled || busy !== null} title={printTitle}>
-        {busy === "print" ? <Loader2 className="h-4 w-4 animate-spin" /> : <Printer className="h-4 w-4" />} {printLabel ?? t("Print")}
+        {busy === "print" ? <Loader2 className="h-4 w-4 animate-spin" /> : <Printer className="h-4 w-4" />} {printLabel}
       </Button>
       <DropdownMenu>
         <DropdownMenuTrigger asChild>
           <Button variant="secondary" disabled={disabled}>
-            {busy && busy !== "print" ? <Loader2 className="h-4 w-4 animate-spin" /> : <Download className="h-4 w-4" />} {exportLabel ?? t("Export")}
+            {busy && busy !== "print" ? <Loader2 className="h-4 w-4 animate-spin" /> : <Download className="h-4 w-4" />} {exportLabel}
           </Button>
         </DropdownMenuTrigger>
         <DropdownMenuContent align="end" className={menuClassName}>
@@ -105,13 +102,13 @@ export function ExportMenu({
   return (
     <DropdownMenu>
       <DropdownMenuTrigger asChild>
-        <Button variant="secondary" disabled={disabled} className="min-h-[44px] w-11 px-0" aria-label={t("Print or export")}>
+        <Button variant="secondary" disabled={disabled} className="min-h-[44px] w-11 px-0" aria-label="Print or export">
           {busy ? <Loader2 className="h-5 w-5 animate-spin" /> : <MoreHorizontal className="h-5 w-5" />}
         </Button>
       </DropdownMenuTrigger>
       <DropdownMenuContent align="end" className={menuClassName}>
         <DropdownMenuItem onSelect={() => void print()} disabled={busy !== null} className="min-h-[44px]">
-          <Printer className="h-4 w-4 text-muted" /> {t("Print")}
+          <Printer className="h-4 w-4 text-muted" /> Print
         </DropdownMenuItem>
         <DropdownMenuSeparator />
         <DropdownMenuLabel>{label}</DropdownMenuLabel>

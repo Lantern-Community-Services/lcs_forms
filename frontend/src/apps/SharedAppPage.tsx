@@ -9,7 +9,6 @@ import { AppFrame } from "./AppFrame";
 import { useFormLanguage } from "@/lib/languages";
 import { LanguageMenu } from "@/components/formkit/LanguageSwitch";
 import { shareApi } from "./api";
-import { t } from "@/lib/i18n";
 
 /**
  * /s/<token> for a code form (form.json "shareLink"): its one page, not signed
@@ -38,7 +37,7 @@ export function SharedAppPage({ token }: { token: string }) {
         <div className="mx-auto max-w-[780px] px-4 py-6">
           <Card className="p-8 text-center">
             <Lock className="mx-auto h-8 w-8 text-muted" />
-            <p className="mt-3 font-heading text-lead font-extrabold text-ink">{errorMessage(error, t("This link doesn't work any more."))}</p>
+            <p className="mt-3 font-heading text-lead font-extrabold text-ink">{errorMessage(error, "This link doesn't work any more.")}</p>
           </Card>
         </div>
       </Shell>
@@ -71,7 +70,7 @@ function Shell({ title, sharedBy, switcher, children }: { title?: string; shared
         {title && (
           <div className="min-w-0 flex-1 text-right">
             <p className="truncate font-heading text-body-lg font-extrabold text-ink md:text-lead">{title}</p>
-            {sharedBy && <p className="truncate text-micro text-muted">{t("Shared by {name} · no sign-in needed", { name: sharedBy })}</p>}
+            {sharedBy && <p className="truncate text-micro text-muted">Shared by {sharedBy} · no sign-in needed</p>}
           </div>
         )}
       </header>

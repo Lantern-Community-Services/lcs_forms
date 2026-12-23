@@ -1,7 +1,6 @@
 import { ExportButtons, ExportMenu } from "@/components/ui/export-menu";
 import { useFileExport, type ExportFormat } from "@/lib/exportPipeline";
 import { API_BASE } from "@/lib/api";
-import { t } from "@/lib/i18n";
 
 export type { ExportFormat };
 
@@ -36,11 +35,11 @@ export function useRosterExport(view: RosterView) {
 /** Desktop: a Print button and an Export menu, side by side. */
 export function RosterExportButtons({ view, disabled }: { view: RosterView; disabled?: boolean }) {
   const exporter = useRosterExport(view);
-  return <ExportButtons exporter={exporter} label={t("Export what's shown")} printTitle={t("Print this roster")} disabled={disabled} />;
+  return <ExportButtons exporter={exporter} label="Export what's shown" printTitle="Print this roster" disabled={disabled} />;
 }
 
 /** Phone: one "…" button beside Add, holding Print and the three formats. */
 export function RosterExportMenu({ view, disabled }: { view: RosterView; disabled?: boolean }) {
   const exporter = useRosterExport(view);
-  return <ExportMenu exporter={exporter} label={t("Export what's shown")} disabled={disabled} />;
+  return <ExportMenu exporter={exporter} label="Export what's shown" disabled={disabled} />;
 }

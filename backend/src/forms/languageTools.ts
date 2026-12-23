@@ -1,8 +1,7 @@
 import { z } from "zod";
 import { HttpError, badRequest } from "../http.js";
 import type { Actor } from "../services/audit.js";
-import { removeLanguage, saveLanguage, saveLanguageInput, siteCoverage, siteLanguages, uiCoverage, type Language } from "../services/languages.js";
-import { SITE_TEXT } from "../services/siteText.js";
+import { removeLanguage, saveLanguage, saveLanguageInput, siteLanguages, uiCoverage, type Language } from "../services/languages.js";
 import { FORM_UI_TEXT, baseLanguage, formLanguages, mergeTranslation, missingTranslations, translationSource, type FormDoc } from "./engine.js";
 import { findAnyForm, readDoc, saveDraft } from "./service.js";
 import { draftFiles, patchFiles } from "../apps/service.js";
@@ -11,66 +10,43 @@ import { codeFormLanguages, languageFile, languageStrings, readManifest, type Fi
 import type { ToolRegistrar } from "./mcp.js";
 
 /**
- * MCP tools for languages: the site's list (services/languages.ts) — which languages there are, the
- * site's own words in each (menus, pages, buttons: the whole site in a person's Profile language)
- * and the words the forms show — and one form's words in a language, for both kinds of form: a
- * basic form's "translations", a code form's lang/<code>.json. Everything is stored in the database,
- * so nothing here needs a release. Form changes land in the draft.
+ * MCP tools for languages: the site's list (services/languages.ts) — which languages forms can be
+ * filled in and the words the forms show in each — and one form's words in a language, for both
+ * kinds of form: a basic form's "translations", a code form's lang/<code>.json. Everything is
+ * stored in the database, so nothing here needs a release. Form changes land in the draft.
  */
 export function registerLanguageTools(tool: ToolRegistrar, need: (scope: string) => void, actor: Actor) {
   const code = z.string().trim().toLowerCase().describe('A language code: "es" (Spanish), "ht" (Haitian Creole), "zh" (Chinese)…');
 
-  const counts = ({ total, translated }: { total: number; translated: number }) => ({ total, translated });
-  const summary = (l: Language) => ({
-    code: l.code,
-    name: l.name,
-    native: l.native,
-    dir: l.dir,
-    enabled: l.enabled,
-    builtIn: l.builtIn,
-    siteWords: l.code === "en" ? "the site's own" : counts(siteCoverage(l)),
-    formWords: l.code === "en" ? "the forms' own" : counts(uiCoverage(l)),
-  });
+  const summary = (l: Language) => ({ code: l.code, name: l.name, native: l.native, dir: l.dir, enabled: l.enabled, builtIn: l.builtIn, formWords: l.code === "en" ? "the forms' own" : uiCoverage(l) });
 
   tool(
     "list_languages",
-    "The site's languages: code, name, its own name (shown on Profile and on a form's language switch), whether it's on, and how many of its words it has — siteWords: the site's own (menus, pages, buttons: people who pick it on their Profile see the whole site in it), formWords: the forms' own (buttons, steps, answer checks). English is the site's own. A form is offered in a language when it's on here and the form has words for it (set_form_translation). Switching a language off hides it from Profile and every form.",
+    "The languages forms can be filled in on this site: code, name, its own name (shown on the form's language switch), whether it's on, and how many of the forms' own words (buttons, steps, answer checks) it has. English is the site's own. A form is offered in a language when it's on here and the form has words for it (set_form_translation).",
     {},
     async () => {
       need("forms:build");
-      return (await siteLanguages()).map(summary);
+      return (await siteLanguages()).map((l) => ({ ...summary(l), formWords: l.code === "en" ? "the forms' own" : (({ total, translated }) => ({ total, translated }))(uiCoverage(l)) }));
     },
     { readOnlyHint: true }
   );
 
   tool(
     "get_language",
-    "One language's words, English → this language (null: still shows in English). part \"forms\": the words forms show around their questions (Next, Submit, \"This is required.\", the name and address parts…), changed with save_language's ui. part \"site\": the site's own words (menus, pages, buttons, messages; over a thousand), changed with save_language's site; a key that starts with [something] is the same English in another sense (\"[status] Open\" vs \"Open\" the button). Without part, both. missing: true lists only the ones still in English. Placeholders in braces ({n}, {date}, {name}…) are filled in, so keep them.",
-    { code, part: z.enum(["forms", "site"]).optional(), missing: z.boolean().optional().describe("Only the words it doesn't have yet") },
-    async ({ code, part, missing }) => {
+    "One language: its names and every word the forms show around the questions (Next, Submit, \"This is required.\", the name and address parts…), English → this language (null: still shows in English). Pass changes back with save_language's ui, keyed by the English. {n}, {date}, {parts}, {name}, {total} are filled in, so keep them.",
+    { code },
+    async ({ code }) => {
       need("forms:build");
       const lang = (await siteLanguages()).find((l) => l.code === code);
       if (!lang) throw new HttpError(404, `There's no language "${code}" on this site. save_language adds one.`);
-      const words = (keys: readonly string[], have: Record<string, string>) => {
-        const out: Record<string, string | null> = {};
-        for (const en of keys) {
-          const w = lang.code === "en" ? en : have[en] ?? null;
-          if (!missing || w === null) out[en] = w;
-        }
-        return out;
-      };
-      return {
-        ...summary(lang),
-        ...(part !== "site" ? { words: words(FORM_UI_TEXT, lang.ui) } : {}),
-        ...(part !== "forms" ? { site: words(SITE_TEXT, lang.site) } : {}),
-      };
+      return { ...summary(lang), words: Object.fromEntries(FORM_UI_TEXT.map((en) => [en, lang.code === "en" ? en : lang.ui[en] ?? null])) };
     },
     { readOnlyHint: true }
   );
 
   tool(
     "save_language",
-    "Add a language to the site, or change one: its name in English and in itself, right-to-left, on/off, the site's own words (site) and the forms' own words (ui) — each English → this language, merged over what it has; null puts one back to the built-in or English. A new language needs name and native. Takes effect at once (Profile, the site, every form that has words for it); nothing to publish. get_language lists the words.",
+    "Add a language to the site, or change one: its name in English and in itself, right-to-left, on/off, and any of the forms' own words (ui: English → this language, merged over what it has; null puts one back to the built-in or English). A new language needs name and native. Takes effect at once on every form that has words for it; nothing to publish. get_language lists the words.",
     { ...saveLanguageInput.shape, code },
     async (input) => {
       need("forms:build");

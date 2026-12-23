@@ -7,7 +7,6 @@ import { unlockForm, type FormLock } from "@/lib/formLock";
 import { OfflineSheet, offlineStatus, type useOfflineBarVisible } from "./OfflineBar";
 import { useChromeName } from "./FormLock";
 import { useViewAsStatus } from "./ViewAs";
-import { t } from "@/lib/i18n";
 
 /**
  * The shell's standing statuses, as one small glass pill in a corner instead of
@@ -92,8 +91,7 @@ function Ring({ value }: { value: number }) {
 
 function useItems(openSaved: () => void, urgentOnly: boolean): { items: Item[]; dialogs: ReactNode } {
   const ctx = useContext(StatusContext);
-  // What a lock hides: the nav bar on a computer, the dock on an iPad or phone.
-  const desktop = useChromeName() === "nav bar";
+  const chrome = useChromeName();
   const viewAs = useViewAsStatus();
   const items: Item[] = [];
   if (!ctx) return { items, dialogs: null };
@@ -110,7 +108,7 @@ function useItems(openSaved: () => void, urgentOnly: boolean): { items: Item[]; 
     progress: off.progress,
     title: off.title,
     body: off.detail,
-    actions: <Button size="sm" variant="secondary" onClick={openSaved}>{t("See what's saved on this device")}</Button>,
+    actions: <Button size="sm" variant="secondary" onClick={openSaved}>See what's saved on this device</Button>,
   };
   if (offlineItem && (off!.kind === "failed" || off!.kind === "offline")) items.push(offlineItem);
 
@@ -120,16 +118,16 @@ function useItems(openSaved: () => void, urgentOnly: boolean): { items: Item[]; 
       urgent: true,
       tone: viewAs.acting ? "red" : "violet",
       icon: viewAs.acting ? <UserCog className="h-4 w-4" /> : <Eye className="h-4 w-4" />,
-      short: viewAs.acting ? t("Acting as {name}", { name: viewAs.firstName }) : t("Viewing as {name}", { name: viewAs.firstName }),
-      quick: { label: t("Stop"), run: viewAs.stop, busy: viewAs.busy },
-      title: viewAs.acting ? t("Acting as {name} ({role})", { name: viewAs.name, role: viewAs.roleName }) : t("Viewing as {name} ({role})", { name: viewAs.name, role: viewAs.roleName }),
-      body: viewAs.acting ? t("Changes are made in their name and logged as {name}.", { name: viewAs.byName }) : t("You see the site as they do. Nothing can be changed."),
+      short: `${viewAs.acting ? "Acting as" : "Viewing as"} ${viewAs.firstName}`,
+      quick: { label: "Stop", run: viewAs.stop, busy: viewAs.busy },
+      title: `${viewAs.acting ? "Acting as" : "Viewing as"} ${viewAs.name} (${viewAs.roleName})`,
+      body: viewAs.acting ? `Changes are made in their name and logged as ${viewAs.byName}.` : "You see the site as they do. Nothing can be changed.",
       actions: (
         <>
-          <Button size="sm" variant="secondary" disabled={viewAs.busy} onClick={viewAs.stop}>{t("Stop viewing")}</Button>
-          <Button size="sm" variant="ghost" disabled={viewAs.busy} onClick={viewAs.toggleActing}>{viewAs.acting ? t("View only") : t("Act as them")}</Button>
-          {viewAs.hasForms && <Button size="sm" variant="ghost" disabled={viewAs.busy} onClick={viewAs.showForms}>{t("Forms")}</Button>}
-          <Button size="sm" variant="ghost" disabled={viewAs.busy} onClick={viewAs.switchPerson}>{t("Switch")}</Button>
+          <Button size="sm" variant="secondary" disabled={viewAs.busy} onClick={viewAs.stop}>Stop viewing</Button>
+          <Button size="sm" variant="ghost" disabled={viewAs.busy} onClick={viewAs.toggleActing}>{viewAs.acting ? "View only" : "Act as them"}</Button>
+          {viewAs.hasForms && <Button size="sm" variant="ghost" disabled={viewAs.busy} onClick={viewAs.showForms}>Forms</Button>}
+          <Button size="sm" variant="ghost" disabled={viewAs.busy} onClick={viewAs.switchPerson}>Switch</Button>
         </>
       ),
     });
@@ -141,13 +139,11 @@ function useItems(openSaved: () => void, urgentOnly: boolean): { items: Item[]; 
       urgent: true,
       tone: "neutral",
       icon: <EyeOff className="h-4 w-4" />,
-      short: t("Locked"),
-      quick: { label: desktop ? t("Show nav bar") : t("Show dock"), run: unlockForm },
-      title: t("Locked to {form}", { form: ctx.lock.title }),
-      body: desktop
-        ? t("Only this form is open on this device, so it can be handed to a resident. Show the nav bar to get back to everything else.")
-        : t("Only this form is open on this device, so it can be handed to a resident. Show the dock to get back to everything else."),
-      actions: <Button size="sm" variant="secondary" onClick={unlockForm}><Eye className="h-3.5 w-3.5" /> {desktop ? t("Show nav bar") : t("Show dock")}</Button>,
+      short: "Locked",
+      quick: { label: `Show ${chrome}`, run: unlockForm },
+      title: `Locked to ${ctx.lock.title}`,
+      body: `Only this form is open on this device, so it can be handed to a resident. Show the ${chrome} to get back to everything else.`,
+      actions: <Button size="sm" variant="secondary" onClick={unlockForm}><Eye className="h-3.5 w-3.5" /> Show {chrome}</Button>,
     });
   }
 
@@ -158,9 +154,9 @@ function useItems(openSaved: () => void, urgentOnly: boolean): { items: Item[]; 
       key: "test",
       tone: "amber",
       icon: <FlaskConical className="h-4 w-4" />,
-      short: t("Test site"),
-      title: t("Test site"),
-      body: t("The residents here are made up. Don't enter real residents' information."),
+      short: "Test site",
+      title: "Test site",
+      body: "The residents here are made up. Don't enter real residents' information.",
     });
   }
   return { items: urgentOnly ? items.filter((i) => i.urgent) : items, dialogs: viewAs?.dialogs ?? null };
@@ -219,8 +215,8 @@ export function StatusPill({
   useEffect(() => {
     if (!open) return;
     const away = (e: PointerEvent) => {
-      const target = e.target as Node;
-      if (pillRef.current?.contains(target) || panelRef.current?.contains(target)) return;
+      const t = e.target as Node;
+      if (pillRef.current?.contains(t) || panelRef.current?.contains(t)) return;
       setOpen(false);
       setPinned(false);
     };
@@ -308,7 +304,7 @@ export function StatusPill({
           type="button"
           aria-expanded={open}
           aria-haspopup="dialog"
-          aria-label={t("{status}. Show details.", { status: spoken })}
+          aria-label={`${spoken}. Show details.`}
           onClick={() => {
             const next = !(open && pinned);
             setOpen(next);
@@ -335,7 +331,7 @@ export function StatusPill({
       </div>
 
       {open && at && createPortal(
-        <div ref={panelRef} role="dialog" aria-label={t("Site status")} style={at} onMouseEnter={enter} onMouseLeave={leave} className="status-panel glass-sheet fixed z-[60] rounded-panel p-1.5">
+        <div ref={panelRef} role="dialog" aria-label="Site status" style={at} onMouseEnter={enter} onMouseLeave={leave} className="status-panel glass-sheet fixed z-[60] rounded-panel p-1.5">
           {items.map((i) => (
             <section key={i.key} className="rounded-input px-3 py-2.5">
               <h3 className={cn("flex items-center gap-2 font-body text-label font-bold", TONE[i.tone].text)}>

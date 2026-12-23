@@ -9,7 +9,6 @@ import { Chip } from "@/components/ui/chip";
 import { useFileExport, type ExportFormat } from "@/lib/exportPipeline";
 import { SitePicker } from "@/lib/site";
 import type { ExportSettings } from "./api";
-import { t, tKey } from "@/lib/i18n";
 
 /**
  * A code form's entries as CSV, Excel or a PDF. The form opens it from its own list page
@@ -34,16 +33,16 @@ type Preset = NonNullable<Exclude<ExportSettings["dates"], false>>["default"];
 const presetFrom = (p: Preset): string =>
   p === "7d" ? daysAgo(6) : p === "90d" ? daysAgo(89) : p === "month" ? `${nyToday().slice(0, 8)}01` : p === "year" ? `${nyToday().slice(0, 4)}-01-01` : p === "all" ? "" : daysAgo(29);
 const PRESET_BUTTONS: { key: Preset; label: string }[] = [
-  { key: "30d", label: tKey("Last 30 days") },
-  { key: "90d", label: tKey("Last 90 days") },
-  { key: "year", label: tKey("This year") },
-  { key: "all", label: tKey("Everything") },
+  { key: "30d", label: "Last 30 days" },
+  { key: "90d", label: "Last 90 days" },
+  { key: "year", label: "This year" },
+  { key: "all", label: "Everything" },
 ];
 
 const FORMATS: Record<ExportFormat, { Icon: typeof FileText; label: string; hint: string }> = {
-  pdf: { Icon: FileText, label: "PDF", hint: tKey("Each entry on its own page") },
-  xlsx: { Icon: FileSpreadsheet, label: "Excel", hint: tKey("One row per entry") },
-  csv: { Icon: SheetIcon, label: "CSV", hint: tKey("Plain spreadsheet data") },
+  pdf: { Icon: FileText, label: "PDF", hint: "Each entry on its own page" },
+  xlsx: { Icon: FileSpreadsheet, label: "Excel", hint: "One row per entry" },
+  csv: { Icon: SheetIcon, label: "CSV", hint: "Plain spreadsheet data" },
 };
 
 type FilterValue = string[] | boolean;
@@ -160,12 +159,12 @@ export function ExportEntriesDialog({
     <ResponsiveDialog
       open={open}
       onOpenChange={onOpenChange}
-      title={s.title ?? t("Export {form}", { form: title })}
+      title={s.title ?? `Export ${title}`}
       footer={
         s.print === false ? undefined : (
           <div className="flex w-full flex-wrap items-center justify-end gap-2">
             <Button variant="secondary" onClick={() => void exporter.print()} disabled={busy !== null} className="min-h-[44px] md:min-h-0">
-              {busy === "print" ? <Loader2 className="h-4 w-4 animate-spin" /> : <Printer className="h-4 w-4" />} {t("Print")}
+              {busy === "print" ? <Loader2 className="h-4 w-4 animate-spin" /> : <Printer className="h-4 w-4" />} Print
             </Button>
           </div>
         )
@@ -177,11 +176,11 @@ export function ExportEntriesDialog({
             {s.dates && s.dates.label && <p className="-mb-2 text-label font-semibold text-ink">{s.dates.label}</p>}
             <div className="grid grid-cols-2 gap-3">
               <label className="flex flex-col gap-1 text-label font-semibold text-ink">
-                {t("From")}
+                From
                 <Input type="date" value={from} max={to || undefined} onChange={(e) => setFrom(e.target.value)} />
               </label>
               <label className="flex flex-col gap-1 text-label font-semibold text-ink">
-                {t("To")}
+                To
                 <Input type="date" value={to} min={from || undefined} onChange={(e) => setTo(e.target.value)} />
               </label>
             </div>
@@ -196,7 +195,7 @@ export function ExportEntriesDialog({
                   }}
                   className="min-h-[32px] rounded-pill border border-hairline px-3 text-label font-semibold text-ink hover:bg-navsel"
                 >
-                  {t(p.label)}
+                  {p.label}
                 </button>
               ))}
             </div>
@@ -206,8 +205,8 @@ export function ExportEntriesDialog({
         {s.sites !== false && <SitePicker codes={sites} onChange={setSites} counts={false} office />}
         {s.search && (
           <label className="flex flex-col gap-1 text-label font-semibold text-ink">
-            {t("Containing")}
-            <Input value={search} onChange={(e) => setSearch(e.target.value)} placeholder={t("A name, a word…")} maxLength={120} />
+            Containing
+            <Input value={search} onChange={(e) => setSearch(e.target.value)} placeholder="A name, a word…" maxLength={120} />
           </label>
         )}
         {filterDefs.map((f) =>
@@ -221,7 +220,7 @@ export function ExportEntriesDialog({
               <Select
                 value={(filters[f.id] as string[] | undefined)?.[0] ?? ""}
                 onChange={(e) => setFilter(f.id, e.target.value ? [e.target.value] : [])}
-                placeholder={t("Any")}
+                placeholder="Any"
                 options={f.options ?? []}
               />
             </label>
@@ -244,15 +243,15 @@ export function ExportEntriesDialog({
         )}
         {s.mine !== false &&
           (ownOnly ? (
-            <p className="text-label text-muted">{t("This form only lets you export the entries you filed.")}</p>
+            <p className="text-label text-muted">This form only lets you export the entries you filed.</p>
           ) : (
             <label className="flex items-center gap-2 text-body text-ink">
-              <Checkbox checked={mine} onCheckedChange={(v) => setMine(v === true)} /> {t("Only entries I filed")}
+              <Checkbox checked={mine} onCheckedChange={(v) => setMine(v === true)} /> Only entries I filed
             </label>
           ))}
         {s.voided && (
           <label className="flex items-center gap-2 text-body text-ink">
-            <Checkbox checked={voided} onCheckedChange={(v) => setVoided(v === true)} /> {t("Include voided entries")}
+            <Checkbox checked={voided} onCheckedChange={(v) => setVoided(v === true)} /> Include voided entries
           </label>
         )}
         <div className="flex flex-col gap-2">
@@ -269,7 +268,7 @@ export function ExportEntriesDialog({
                 {busy === format ? <Loader2 className="h-5 w-5 animate-spin text-muted" /> : <Icon className="h-5 w-5 text-muted" />}
                 <span className="flex-1">
                   <span className="block text-body font-semibold text-ink">{label}</span>
-                  <span className="block text-label text-muted">{format === "pdf" && paper ? t("Each entry as its paper form") : t(hint)}</span>
+                  <span className="block text-label text-muted">{format === "pdf" && paper ? "Each entry as its paper form" : hint}</span>
                 </span>
                 <Download className="h-4 w-4 text-muted" />
               </button>
@@ -277,7 +276,7 @@ export function ExportEntriesDialog({
           })}
         </div>
         {s.note && <p className="text-label text-ink">{s.note}</p>}
-        <p className="text-caption text-muted">{formats.includes("pdf") ? `${t("A PDF holds up to 300 entries.")} ` : ""}{t("Exports may contain resident information: keep them private.")}</p>
+        <p className="text-caption text-muted">{formats.includes("pdf") ? "A PDF holds up to 300 entries. " : ""}Exports may contain resident information: keep them private.</p>
       </div>
     </ResponsiveDialog>
   );

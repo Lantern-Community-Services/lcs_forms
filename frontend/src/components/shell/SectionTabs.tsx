@@ -2,7 +2,6 @@ import { createContext, useContext, useEffect, useRef } from "react";
 import { Link, NavLink, Outlet, useLocation } from "react-router-dom";
 import { cn } from "@/lib/utils";
 import { CountBadge } from "@/components/ui/badge";
-import { numberFormat, t } from "@/lib/i18n";
 
 /**
  * True inside a tabbed section (the Roster). The tab strip already names the
@@ -15,8 +14,6 @@ export const useInSectionTabs = () => useContext(InSectionTabs);
 export interface SectionTab {
   to: string;
   label: string;
-  /** Its name for guided tours (data-tour="tab-…"), when the label is translated; else the label, lowercased. */
-  tour?: string;
   /** Match this path exactly — the section's first tab, whose path prefixes the others. */
   end?: boolean;
   /** Amber count pill, e.g. people waiting in the review queue. */
@@ -35,8 +32,6 @@ export interface SectionTab {
 export interface SectionView {
   to: string;
   label: string;
-  /** Its name for guided tours (data-tour="view-…"), when the label is translated; else from the label. */
-  tour?: string;
   active: boolean;
   /** A plain count beside the label (people on the roster, vacant units). */
   count?: number;
@@ -64,7 +59,7 @@ export function SectionTabsLayout({ title, tabs, enter = false }: { title: strin
     // could still end up clipped ("Activit") after Archivo swaps in and widens it.
     void document.fonts?.ready.then(show);
   }, [pathname, search]);
-  const current = tabs.find((tab) => tab.active);
+  const current = tabs.find((t) => t.active);
   const views = current?.views && current.views.length > 1 ? current.views : null;
 
   // A screen marked data-fit-screen (the calendar) is held to the viewport
@@ -81,7 +76,7 @@ export function SectionTabsLayout({ title, tabs, enter = false }: { title: strin
             data-tour="section-tabs"
             className={cn("glass-tabs scroll-px-8 md:mt-3", enter && "enter-up")}
           >
-            {tabs.map((tab) => {
+            {tabs.map((t) => {
               const look = (isActive: boolean) =>
                 cn(
                   // px-2.5 on a phone: the Roster's four tabs fit a 375px-wide screen without scrolling.
@@ -90,18 +85,18 @@ export function SectionTabsLayout({ title, tabs, enter = false }: { title: strin
                 );
               const inner = (
                 <>
-                  {tab.label}
-                  {(tab.count ?? 0) > 0 && <CountBadge count={tab.count!} max={999} />}
+                  {t.label}
+                  {(t.count ?? 0) > 0 && <CountBadge count={t.count!} max={999} />}
                 </>
               );
-              const common = { "data-tour": `tab-${tab.tour ?? tab.label.toLowerCase()}`, "data-ui": "tab" };
+              const common = { "data-tour": `tab-${t.label.toLowerCase()}`, "data-ui": "tab" };
               // A tab holding several screens says itself whether it's current.
-              return tab.active === undefined ? (
-                <NavLink key={tab.to} to={tab.to} end={tab.end} {...common} className={({ isActive }) => look(isActive)}>
+              return t.active === undefined ? (
+                <NavLink key={t.to} to={t.to} end={t.end} {...common} className={({ isActive }) => look(isActive)}>
                   {inner}
                 </NavLink>
               ) : (
-                <Link key={tab.to} to={tab.to} {...common} aria-current={tab.active ? "page" : undefined} className={look(tab.active)}>
+                <Link key={t.to} to={t.to} {...common} aria-current={t.active ? "page" : undefined} className={look(t.active)}>
                   {inner}
                 </Link>
               );
@@ -111,7 +106,7 @@ export function SectionTabsLayout({ title, tabs, enter = false }: { title: strin
             // The current tab's own screens: a smaller second row, like the views inside a list.
             <nav
               ref={viewsRef}
-              aria-label={t("{tab} views", { tab: current!.label })}
+              aria-label={`${current!.label} views`}
               data-tour="section-views"
               className={cn("mt-2 flex max-w-full overflow-x-auto [scrollbar-width:none] md:mt-3", enter && "enter-up")}
             >
@@ -121,14 +116,14 @@ export function SectionTabsLayout({ title, tabs, enter = false }: { title: strin
                     key={v.to}
                     to={v.to}
                     aria-current={v.active ? "page" : undefined}
-                    data-tour={`view-${v.tour ?? v.label.toLowerCase().replace(/[^a-z]+/g, "-")}`}
+                    data-tour={`view-${v.label.toLowerCase().replace(/[^a-z]+/g, "-")}`}
                     className={cn(
                       "flex min-h-[36px] shrink-0 items-center gap-1.5 whitespace-nowrap rounded-[5px] px-3 text-label font-bold md:min-h-[30px] touch:min-h-[40px]",
                       v.active ? "bg-surface text-ink shadow-sm" : "text-muted hover:text-ink"
                     )}
                   >
                     {v.label}
-                    {(v.count ?? 0) > 0 && <span className="tabular text-micro font-semibold text-muted">{numberFormat().format(v.count!)}</span>}
+                    {(v.count ?? 0) > 0 && <span className="tabular text-micro font-semibold text-muted">{v.count!.toLocaleString()}</span>}
                   </Link>
                 ))}
               </div>

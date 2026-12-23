@@ -1,8 +1,7 @@
 import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import { CalendarDays, ChevronLeft, ChevronRight } from "lucide-react";
 import { cn } from "@/lib/utils";
-import { dateFormat, t } from "@/lib/i18n";
-import { monthYear, shortMonths, weekLetters } from "./field-parts";
+import { MONTH_NAMES } from "@/lib/formats";
 import { useFitPopup } from "./use-fit-popup";
 
 /**
@@ -18,6 +17,8 @@ import { useFitPopup } from "./use-fit-popup";
 const pad = (n: number) => String(n).padStart(2, "0");
 const ISO = /^(\d{4})-(\d{2})-(\d{2})$/;
 const daysIn = (y: number, m: number) => new Date(y, m, 0).getDate();
+const SHORT_MONTHS = MONTH_NAMES.map((m) => m.slice(0, 3));
+const WEEK = ["Su", "Mo", "Tu", "We", "Th", "Fr", "Sa"];
 const FIRST_YEAR = 1900;
 
 function today() {
@@ -69,7 +70,7 @@ export function BirthDateInput({
   id,
   invalid,
   className,
-  label: labelProp,
+  label = "Date of birth",
 }: {
   value: string | undefined;
   onChange: (v: string | undefined) => void;
@@ -79,7 +80,6 @@ export function BirthDateInput({
   /** Names the calendar for screen readers. */
   label?: string;
 }) {
-  const label = labelProp ?? t("Date of birth");
   const wrap = useRef<HTMLDivElement>(null);
   const [text, setText] = useState(() => (value ? isoToUs(value) : ""));
   // What this field last sent: anything else arriving is a change from outside (a reset).
@@ -95,9 +95,9 @@ export function BirthDateInput({
     onChange(v);
   };
   const onType = (raw: string) => {
-    const typed = typeUsDate(raw);
-    setText(typed);
-    send(typed ? usDateToIso(typed) ?? typed : undefined);
+    const t = typeUsDate(raw);
+    setText(t);
+    send(t ? usDateToIso(t) ?? t : undefined);
   };
 
   const [open, setOpen] = useState(false);
@@ -162,7 +162,7 @@ export function BirthDateInput({
         }}
         inputMode="numeric"
         autoComplete="off"
-        placeholder={t("MM/DD/YYYY")}
+        placeholder="MM/DD/YYYY"
         aria-invalid={invalid || undefined}
         className={cn(
           "w-full min-h-[44px] rounded-input border border-fieldline bg-surface py-1.5 pl-3 pr-11 text-body tabular-nums text-ink placeholder:text-muted md:min-h-9",
@@ -172,7 +172,7 @@ export function BirthDateInput({
       />
       <button
         type="button"
-        aria-label={t("Choose {label} on a calendar", { label: label.toLowerCase() })}
+        aria-label={`Choose ${label.toLowerCase()} on a calendar`}
         aria-expanded={open}
         onClick={() => (open ? setOpen(false) : openCalendar())}
         className="absolute inset-y-0 right-0 grid w-11 place-items-center rounded-r-input text-muted hover:text-ink"
@@ -199,20 +199,20 @@ export function BirthDateInput({
           )}
           {view === "month" && (
             <>
-              <Heading onBack={() => setView("year")} backLabel={t("Choose another year")}>
+              <Heading onBack={() => setView("year")} backLabel="Choose another year">
                 {year}
               </Heading>
               <div className="grid grid-cols-3 gap-1.5">
-                {shortMonths().map((name, i) => {
+                {SHORT_MONTHS.map((name, i) => {
                   const m = i + 1;
                   const future = year === now.y && m > now.m;
                   const on = chosen ? Number(chosen.slice(0, 4)) === year && Number(chosen.slice(5, 7)) === m : false;
                   return (
                     <button
-                      key={i}
+                      key={name}
                       type="button"
                       disabled={future}
-                      aria-label={monthYear(year, m)}
+                      aria-label={`${MONTH_NAMES[i]} ${year}`}
                       onClick={() => {
                         setMonth(m);
                         setView("day");
@@ -277,7 +277,7 @@ function YearGrid({ chosen, last, onPick }: { chosen: number; last: number; onPi
   const years = Array.from({ length: last - FIRST_YEAR + 1 }, (_, i) => last - i);
   return (
     <>
-      <p className="mb-2 px-1 text-label font-semibold text-muted">{t("Year of birth")}</p>
+      <p className="mb-2 px-1 text-label font-semibold text-muted">Year of birth</p>
       <div ref={box} className="relative grid max-h-[15rem] touch:max-h-[16.5rem] grid-cols-4 gap-1 overflow-y-auto overscroll-contain pr-0.5">
         {years.map((y) => (
           <button key={y} type="button" data-year={y} onClick={() => onPick(y)} className={cell(y === chosen, false, "h-10 touch:h-11")}>
@@ -307,19 +307,19 @@ function DayGrid({ year, month, chosen, todayIso, onMonth, onHeading, onPick }: 
   return (
     <>
       <div className="mb-1.5 flex items-center justify-between">
-        <button type="button" aria-label={t("Previous month")} disabled={!canPrev} onClick={() => onMonth(prev[0], prev[1])} className="grid h-9 w-9 place-items-center rounded-full text-ink hover:bg-navsel disabled:opacity-30">
+        <button type="button" aria-label="Previous month" disabled={!canPrev} onClick={() => onMonth(prev[0], prev[1])} className="grid h-9 w-9 place-items-center rounded-full text-ink hover:bg-navsel disabled:opacity-30">
           <ChevronLeft className="h-5 w-5" />
         </button>
-        <button type="button" onClick={onHeading} aria-label={t("Choose another month or year")} className="rounded-input px-2 py-1 font-heading text-body-lg font-extrabold text-ink hover:bg-navsel">
-          {monthYear(year, month)}
+        <button type="button" onClick={onHeading} aria-label="Choose another month or year" className="rounded-input px-2 py-1 font-heading text-body-lg font-extrabold text-ink hover:bg-navsel">
+          {MONTH_NAMES[month - 1]} {year}
         </button>
-        <button type="button" aria-label={t("Next month")} disabled={!canNext} onClick={() => onMonth(next[0], next[1])} className="grid h-9 w-9 place-items-center rounded-full text-ink hover:bg-navsel disabled:opacity-30">
+        <button type="button" aria-label="Next month" disabled={!canNext} onClick={() => onMonth(next[0], next[1])} className="grid h-9 w-9 place-items-center rounded-full text-ink hover:bg-navsel disabled:opacity-30">
           <ChevronRight className="h-5 w-5" />
         </button>
       </div>
       <div className="grid grid-cols-7 text-center text-caption font-bold uppercase tracking-wide text-muted">
-        {weekLetters().map((d, i) => (
-          <span key={i} className="py-1">
+        {WEEK.map((d) => (
+          <span key={d} className="py-1">
             {d}
           </span>
         ))}
@@ -337,7 +337,7 @@ function DayGrid({ year, month, chosen, todayIso, onMonth, onHeading, onPick }: 
               key={d}
               type="button"
               disabled={future}
-              aria-label={dateFormat({ month: "long", day: "numeric", year: "numeric", timeZone: "UTC" }).format(new Date(Date.UTC(year, month - 1, d)))}
+              aria-label={`${MONTH_NAMES[month - 1]} ${d}, ${year}`}
               aria-pressed={iso === chosen}
               onClick={() => onPick(d)}
               className={cell(iso === chosen, future, "h-9 touch:h-11")}

@@ -1,11 +1,9 @@
-import { t } from "./i18n";
-
 /**
  * How an entry was filled, as recorded with it (backend forms/fillMeta.ts):
  * the device, and the time from the first answer to submitting.
  */
 
-export const deviceLabel = (k: string | null | undefined) => (k === "phone" ? t("Phone") : k === "tablet" ? t("Tablet") : k === "desktop" ? t("Computer") : "—");
+export const deviceLabel = (k: string | null | undefined) => (k === "phone" ? "Phone" : k === "tablet" ? "Tablet" : k === "desktop" ? "Computer" : "—");
 
 /** "45 s", "4 min 12 s", "1 h 5 min"; "—" when unknown. */
 export function fillTimeText(seconds: number | null | undefined) {

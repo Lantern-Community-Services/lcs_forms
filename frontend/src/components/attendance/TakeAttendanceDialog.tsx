@@ -11,7 +11,6 @@ import { useIsPhone } from "@/lib/useMediaQuery";
 import { attendanceApi, useAttendanceMutation, useSites, useTenants } from "@/lib/queries";
 import { useAuth } from "@/lib/auth";
 import { cn, errorMessage } from "@/lib/utils";
-import { dateFormat, t } from "@/lib/i18n";
 import { RollCall, type PresentEntry } from "./RollCall";
 
 /**
@@ -69,65 +68,65 @@ export function TakeAttendanceDialog({
   const site = sites?.find((item) => item.code === effectiveCode);
   const { data, isLoading, isPlaceholderData, isError, error } = useTenants(site?.code, "active", open && Boolean(site));
   // Not moved in yet (case management): not at the building's events.
-  const roster = isPlaceholderData ? [] : (data?.items ?? []).filter((tenant) => tenant.movedIn !== false);
+  const roster = isPlaceholderData ? [] : (data?.items ?? []).filter((t) => t.movedIn !== false);
 
   if (!can("roster.edit")) return null;
 
   function start() {
-    if (!site) return toast(t("Choose a site."), "error");
-    if (!title.trim()) return toast(t("Title is required."), "error");
-    if (!description.trim()) return toast(t("Description is required."), "error");
+    if (!site) return toast("Choose a site.", "error");
+    if (!title.trim()) return toast("Title is required.", "error");
+    if (!description.trim()) return toast("Description is required.", "error");
     setStarted(true);
   }
 
   async function save(entries: PresentEntry[]) {
     if (!site || !started) return;
-    if (!title.trim() || !description.trim()) return toast(t("Title and description are required."), "error");
+    if (!title.trim() || !description.trim()) return toast("Title and description are required.", "error");
     try {
       const event = await create.mutateAsync({ site: site.code, title: title.trim(), description: description.trim(), entries });
-      toast(t("Saved — {n} present.", { n: event.entries.length }));
+      toast(`Saved — ${event.entries.length} present.`);
       onOpenChange(false);
       onSaved(event.id);
     } catch (failure) {
-      toast(errorMessage(failure, t("Could not save attendance.")), "error");
+      toast(errorMessage(failure, "Could not save attendance."), "error");
     }
   }
 
-  const localTime = dateFormat({ weekday: "long", month: "long", day: "numeric", hour: "numeric", minute: "2-digit" }).format(clock);
+  const localTime = clock.toLocaleString("en-US", { weekday: "long", month: "long", day: "numeric", hour: "numeric", minute: "2-digit" });
 
   const body =
     !started || editingDetails ? (
       <div className="space-y-3">
         <div className="grid gap-3 sm:grid-cols-2">
-          <Field label={t("Title *")}>
-            <Input value={title} onChange={(event) => setTitle(event.target.value)} placeholder={t("e.g. Tuesday tenant meeting")} className="min-h-[44px]" maxLength={160} autoFocus={!started && !phone} />
+          <Field label="Title *">
+            <Input value={title} onChange={(event) => setTitle(event.target.value)} placeholder="e.g. Tuesday tenant meeting" className="min-h-[44px]" maxLength={160} autoFocus={!started && !phone} />
           </Field>
-          <Field label={t("Site *")}>
+          <Field label="Site *">
             {started ? (
               <p className="flex min-h-[44px] items-center text-body font-semibold text-ink">{site?.name}</p>
             ) : (
-              <Select value={effectiveCode} onChange={(event) => setSiteCode(event.target.value)} options={(sites ?? []).map((item) => ({ value: item.code, label: item.name }))} placeholder={t("Choose a site")} className="min-h-[44px] font-semibold" />
+              <Select value={effectiveCode} onChange={(event) => setSiteCode(event.target.value)} options={(sites ?? []).map((item) => ({ value: item.code, label: item.name }))} placeholder="Choose a site" className="min-h-[44px] font-semibold" />
             )}
           </Field>
         </div>
-        <Field label={t("Description *")}>
-          <Textarea value={description} onChange={(event) => setDescription(event.target.value)} placeholder={t("What is this attendance for?")} maxLength={2000} />
+        <Field label="Description *">
+          <Textarea value={description} onChange={(event) => setDescription(event.target.value)} placeholder="What is this attendance for?" maxLength={2000} />
         </Field>
         <label className="flex min-h-[44px] cursor-pointer items-center justify-between gap-3 rounded-input border border-hairline px-3 py-2">
           <span className="min-w-0">
-            <span className="block text-body font-semibold text-ink">{t("Collect signatures")}</span>
-            <span className="block text-caption text-muted">{t("Open the signature pad each time someone is marked here.")}</span>
+            <span className="block text-body font-semibold text-ink">Collect signatures</span>
+            <span className="block text-caption text-muted">Open the signature pad each time someone is marked here.</span>
           </span>
           <Switch checked={collectSignatures} onCheckedChange={setCollectSignatures} />
         </label>
-        <p className="text-caption text-muted">{t("Date and time: {when} (your local time)", { when: localTime })}</p>
+        <p className="text-caption text-muted">Date and time: {localTime} (your local time)</p>
         {started ? (
           <Button variant="secondary" onClick={() => setEditingDetails(false)}>
-            {t("Done editing")}
+            Done editing
           </Button>
         ) : (
           <Button className="min-h-[48px] w-full" onClick={start} disabled={!site || isLoading || isPlaceholderData || isError}>
-            {t("Start roll call")}
+            Start roll call
           </Button>
         )}
       </div>
@@ -141,13 +140,13 @@ export function TakeAttendanceDialog({
             </p>
           </div>
           <Button variant="ghost" size="sm" onClick={() => setEditingDetails(true)}>
-            {t("Edit")}
+            Edit
           </Button>
         </div>
         {isLoading || isPlaceholderData ? (
-          <LoadingState label={t("Loading roster…")} />
+          <LoadingState label="Loading roster…" />
         ) : isError ? (
-          <EmptyState title={t("Could not load this roster")} hint={errorMessage(error, t("Try again in a moment."))} />
+          <EmptyState title="Could not load this roster" hint={errorMessage(error, "Try again in a moment.")} />
         ) : (
           <RollCall roster={roster} saving={create.isPending} collectSignatures={collectSignatures} onSave={save} />
         )}
@@ -161,7 +160,7 @@ export function TakeAttendanceDialog({
     <ResponsiveDialog
       open={open}
       onOpenChange={onOpenChange}
-      title={t("Take attendance")}
+      title="Take attendance"
       sheetClassName="max-h-[92dvh]"
       sheetBodyClassName="flex flex-col"
       dialogClassName="flex max-h-[85vh] w-[min(640px,calc(100vw-2rem))] flex-col p-0"

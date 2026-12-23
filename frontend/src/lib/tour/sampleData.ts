@@ -1,4 +1,3 @@
-import { t } from "@/lib/i18n";
 import type { FormCatalog, HomeData, Tenant } from "@/lib/types";
 
 /**
@@ -8,17 +7,13 @@ import type { FormCatalog, HomeData, Tenant } from "@/lib/types";
  *
  * Every id starts with SAMPLE_ID. The writes those taps would make (a pin, a
  * keep, a removal, an undo) check isSample() and stay on this device.
- *
- * The made-up words are in the person's language (they're the tour's, not
- * anyone's data), so they're built when asked for, not when this loads.
- * Names (Sample House, Jordan Example…) stay as they are.
  */
 export const SAMPLE_ID = "sample-";
 export const isSample = (id: string) => id.startsWith(SAMPLE_ID);
 
-/** The search the tour asks for, and the form it finds (the search is a word of its title, in the same language). */
-export const sampleSearch = () => t("check");
-export const sampleFormTitle = () => t("Daily check-in");
+/** The search the tour asks for, and the form it finds. */
+export const SAMPLE_SEARCH = "check";
+export const SAMPLE_FORM_TITLE = "Daily check-in";
 
 const SITE = { id: `${SAMPLE_ID}site`, code: `${SAMPLE_ID}house`, name: "Sample House" };
 
@@ -32,7 +27,7 @@ export function sampleCatalog(): FormCatalog {
     url: "/forms",
     roles: [],
     keywords: null,
-    badge: t("Sample"),
+    badge: "Sample",
     icon,
     sortOrder,
     active: true,
@@ -43,22 +38,22 @@ export function sampleCatalog(): FormCatalog {
     categories: [
       {
         id: daily,
-        name: t("Daily work"),
+        name: "Daily work",
         icon: "clipboard",
         sortOrder: 0,
         forms: [
-          form("check-in", daily, sampleFormTitle(), t("Who you saw today, and anything to follow up on."), null, 0),
-          form("meals", daily, t("Meal count"), t("How many meals went out at each serving."), null, 1),
+          form("check-in", daily, SAMPLE_FORM_TITLE, "Who you saw today, and anything to follow up on.", null, 0),
+          form("meals", daily, "Meal count", "How many meals went out at each serving.", null, 1),
         ],
       },
       {
         id: requests,
-        name: t("Requests"),
+        name: "Requests",
         icon: "hard-hat",
         sortOrder: 1,
         forms: [
-          form("repair", requests, t("Repair request"), t("Something broken in a unit or a shared space."), null, 0),
-          form("supplies", requests, t("Supply order"), t("Cleaning, office and kitchen supplies."), null, 1),
+          form("repair", requests, "Repair request", "Something broken in a unit or a shared space.", null, 0),
+          form("supplies", requests, "Supply order", "Cleaning, office and kitchen supplies.", null, 1),
         ],
       },
     ],
@@ -72,18 +67,18 @@ export function sampleHome(roster: boolean): HomeData {
   return {
     attention: [
       ...(roster
-        ? [{ id: `${SAMPLE_ID}review`, kind: "roster" as const, tone: "warn" as const, title: t("{n} residents to review", { n: 3 }), detail: t("{site} · not seen in 48+ hours", { site: SITE.name }), action: t("Review"), href: "/roster/review" }]
+        ? [{ id: `${SAMPLE_ID}review`, kind: "roster" as const, tone: "warn" as const, title: "3 residents to review", detail: "Sample House · not seen in 48+ hours", action: "Review", href: "/roster/review" }]
         : []),
-      { id: `${SAMPLE_ID}draft`, kind: "draft" as const, tone: "info" as const, title: t("Finish your {form}", { form: t("Repair request") }), detail: t("Saved on this device yesterday"), action: t("Continue"), href: "/forms" },
+      { id: `${SAMPLE_ID}draft`, kind: "draft" as const, tone: "info" as const, title: "Finish your Repair request", detail: "Saved on this device yesterday", action: "Continue", href: "/forms" },
     ],
     activity: [
-      { id: `${SAMPLE_ID}a1`, actorName: t("You"), mine: true, verb: t("You submitted"), subject: sampleFormTitle(), detail: SITE.name, at: ago(2), href: null },
-      { id: `${SAMPLE_ID}a2`, actorName: "Sam", mine: false, verb: t("{name} submitted", { name: "Sam" }), subject: t("Meal count"), detail: SITE.name, at: ago(5), href: null },
-      { id: `${SAMPLE_ID}a3`, actorName: "Riley", mine: false, verb: t("{name} added", { name: "Riley" }), subject: "Jordan Example", detail: t("to the roster"), at: ago(26), href: null },
+      { id: `${SAMPLE_ID}a1`, actorName: "You", mine: true, verb: "You submitted", subject: SAMPLE_FORM_TITLE, detail: "Sample House", at: ago(2), href: null },
+      { id: `${SAMPLE_ID}a2`, actorName: "Sam", mine: false, verb: "Sam submitted", subject: "Meal count", detail: "Sample House", at: ago(5), href: null },
+      { id: `${SAMPLE_ID}a3`, actorName: "Riley", mine: false, verb: "Riley added", subject: "Jordan Example", detail: "to the roster", at: ago(26), href: null },
     ],
     recentForms: [
-      { id: `${SAMPLE_ID}check-in`, title: sampleFormTitle(), href: "/forms", lastAt: ago(2), uses: 9 },
-      { id: `${SAMPLE_ID}meals`, title: t("Meal count"), href: "/forms", lastAt: ago(30), uses: 3 },
+      { id: `${SAMPLE_ID}check-in`, title: SAMPLE_FORM_TITLE, href: "/forms", lastAt: ago(2), uses: 9 },
+      { id: `${SAMPLE_ID}meals`, title: "Meal count", href: "/forms", lastAt: ago(30), uses: 3 },
     ],
     stats: { attention: roster ? 2 : 1, urgent: roster ? 1 : 0, submissionsWeek: 12, residents: roster ? 3 : null, sites: [SITE.name] },
   };
@@ -107,7 +102,7 @@ function resident(n: number, first: string, last: string, unit: string, hoursQui
     externalId: null,
     highAcuity: false,
     lastActivityAt: at(hoursQuiet),
-    lastActivitySource: t("Meal count"),
+    lastActivitySource: "Meal count",
     lastKeptAt: null,
     attentionClockAt: at(hoursQuiet),
     hoursQuiet,
@@ -122,7 +117,7 @@ function resident(n: number, first: string, last: string, unit: string, hoursQui
 
 /** Sample House's roster, as GET /tenants answers it: everyone, those due for review, or nobody removed. */
 export function sampleRoster(status: "active" | "archived" | "attention") {
-  const items = status === "archived" ? [] : sampleResidents().filter((r) => status === "active" || r.needsAttention);
+  const items = status === "archived" ? [] : sampleResidents().filter((t) => status === "active" || t.needsAttention);
   return { items, attentionHours: 48, truncated: false };
 }
 

@@ -1,7 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef } from "react";
 import { useSearchParams } from "react-router-dom";
 import { useAuth } from "@/lib/auth";
-import { t } from "@/lib/i18n";
 import { currentDeviceKind } from "@/lib/device";
 import { tutorialAutoStartsFor, tutorialStepsFor, type FormTutorial, type TutorialStep, type Values } from "@/lib/formEngine";
 import { useTour } from "./TourProvider";
@@ -30,8 +29,7 @@ const answered = (v: unknown): boolean => {
   return true;
 };
 
-/** The tutorial's own title (the form's words), or the site's "How to use …" in the person's language. */
-const formTitle = (tutorial: FormTutorial, fallback: string) => tutorial.title?.trim() || t("How to use {form}", { form: fallback });
+const formTitle = (t: FormTutorial, fallback: string) => t.title?.trim() || `How to use ${fallback}`;
 
 /** A basic form (/f/<slug>): fields by id, the form's own spots by name. */
 export function basicFormTour(opts: {
@@ -166,8 +164,8 @@ export function useFormTutorial(opts: {
     // Signed in: wait until we know what they've seen (offline, the stored answer or this device's own record).
     if (userId && !progress.isSuccess && !progress.isError) return;
     if (seenVersion(progress.data, userId, key) >= (opts.tutorial.version ?? 1)) return;
-    const timer = window.setTimeout(() => start(true), 600);
-    return () => window.clearTimeout(timer);
+    const t = window.setTimeout(() => start(true), 600);
+    return () => window.clearTimeout(t);
   }, [opts.ready, opts.tutorial, key, forced, progress.isSuccess, progress.isError, progress.data, tour.active, userId]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const preview = Boolean(opts.preview);
