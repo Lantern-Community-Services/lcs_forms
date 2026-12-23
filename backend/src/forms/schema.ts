@@ -62,14 +62,10 @@ const baseField = z.object({
   suffix: z.string().max(64).optional(),
   minDate: z.string().max(20).optional(),
   maxDate: z.string().max(20).optional(),
-  /** date: on the calendar of whoever files the entry, with reminders. */
-  calendar: z.object({ title: z.string().trim().min(1).max(160).optional() }).strict().optional(),
   choices: z.array(choice).max(2000).optional(),
   allowOther: z.boolean().optional(),
   /** A text box that offers a list as people type: "job_titles". */
   suggest: z.enum(["job_titles"]).optional(),
-  /** Filled in from a resident question: "client.program". */
-  fillFrom: z.string().max(80).optional(),
   /** name: a staff member's name may go in emails to Lantern addresses. */
   inEmails: z.boolean().optional(),
   columns: z.union([z.literal(1), z.literal(2), z.literal(3)]).optional(),

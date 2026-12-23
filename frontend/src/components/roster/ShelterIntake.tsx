@@ -113,7 +113,7 @@ export function intakeProblems(sections: IntakeSection[], v: IntakeDraft, opts: 
   const errors: Record<string, string> = {};
   for (const s of sections) {
     for (const f of s.fields) {
-      if (f.auto || !intakeApplies(f, v)) continue;
+      if (!intakeApplies(f, v)) continue;
       const x = v[f.key];
       const shape = formatProblem(f, x);
       if (shape) {
@@ -335,26 +335,7 @@ function hintFor(f: IntakeField, ssnOnFile?: string | null) {
   return f.type === "ssn" && ssnOnFile ? t("Leave it empty to keep the number on file, or type a new one to replace it.") : f.hint;
 }
 
-/** An answer the application's unit fills in: read, not typed. */
-function AutoValue({ field, value }: { field: IntakeField; value: IntakeValue | undefined }) {
-  const said = Array.isArray(value) ? (value as string[]).join(", ") : typeof value === "string" ? value : "";
-  return (
-    <p className={cn("flex items-center rounded-input border border-dashed border-hairline bg-subtle px-3 py-2 text-body", inputCls, said ? "text-ink" : "text-muted")}>
-      {said || field.placeholder || "—"}
-    </p>
-  );
-}
-
 function QuestionCell({ field: f, ctx, followUps }: { field: IntakeField; ctx: QuestionsCtx; followUps: IntakeField[] }) {
-  if (f.auto) {
-    return (
-      <div data-intake-key={f.key} className={cn("col-span-12 min-w-0", SPAN[f.span ?? 6])}>
-        <Field label={f.label} hint={f.hint}>
-          <AutoValue field={f} value={ctx.values[f.key]} />
-        </Field>
-      </div>
-    );
-  }
   return (
     <div data-intake-key={f.key} onBlur={() => ctx.touch(f.key)} className={cn("col-span-12 min-w-0", SPAN[spanOf(f)])}>
       {f.type === "flag" ? (
@@ -647,7 +628,7 @@ function IntakeInput({ field, value, onChange, ssnOnFile, languages = [] }: {
     case "yesno":
       return <Segmented block options={field.options ?? ["Yes", "No"]} value={str || undefined} onChange={onChange} />;
     case "select": {
-      // A long list (an application's unit): a dropdown, its value the id behind the name.
+      // A long list of names (the case lead): a dropdown, its value the id behind the name.
       if (field.choices) {
         return <Select value={str} onChange={(e) => text(e.target.value)} placeholder={field.placeholder ?? t("Pick one")} options={field.choices} className={inputCls} />;
       }

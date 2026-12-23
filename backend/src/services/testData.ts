@@ -201,8 +201,6 @@ export async function replaceWithMadeUpData(actor: Actor, userId: string | null 
   }
 
   // 2. Everything made from residents. Files before entries (no cascade), attendance before residents.
-  // Dates people put on forms name the resident (services/entryDates.ts), and go with their entries.
-  await prisma.calendarEvent.deleteMany({ where: { privateToId: { not: null } } });
   const files = await deleteFiles({});
   const entries = (await prisma.formEntry.deleteMany({})).count; // notes go with them
   const jobs = (await prisma.formJob.deleteMany({})).count;

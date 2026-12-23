@@ -1,6 +1,6 @@
 import { useEffect } from "react";
 import { Link, useNavigate, useParams, useSearchParams } from "react-router-dom";
-import { AlertTriangle, Bell, CalendarDays, CheckCheck, FileText, Megaphone, MessageSquare, MoreHorizontal, Settings2, Trash2, UserPlus, UserRound, House } from "lucide-react";
+import { AlertTriangle, Bell, CheckCheck, FileText, Megaphone, MessageSquare, MoreHorizontal, Settings2, Trash2, UserPlus, UserRound, House } from "lucide-react";
 import { Page, PageHeader, DesktopBackLink } from "@/components/shell/AppShell";
 import { PhoneHeader } from "@/components/shell/PhoneHeader";
 import { Button } from "@/components/ui/button";
@@ -26,7 +26,6 @@ const TYPE_ICONS: Record<string, React.ElementType> = {
   account: UserRound,
   announcement: Megaphone,
   "residents.moves": House,
-  "calendar.reminder": CalendarDays,
 };
 
 /** "Today", "Yesterday", or the day, for grouping the list. */
