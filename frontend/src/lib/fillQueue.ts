@@ -3,6 +3,7 @@ import { ApiError } from "./api";
 import { fillApi, submitErrors } from "./builder";
 import type { Values } from "./formEngine";
 import type { DeviceKind } from "./device";
+import { t } from "./i18n";
 import { openDatabase } from "./idb";
 import { errorMessage } from "./utils";
 
@@ -87,11 +88,11 @@ function db() {
 async function tx<T>(store: string, mode: IDBTransactionMode, run: (s: IDBObjectStore) => IDBRequest<T>): Promise<T> {
   const d = await db();
   return new Promise<T>((resolve, reject) => {
-    const t = d.transaction(store, mode);
-    const req = run(t.objectStore(store));
-    t.oncomplete = () => resolve(req.result);
-    t.onerror = () => reject(t.error);
-    t.onabort = () => reject(t.error);
+    const trans = d.transaction(store, mode);
+    const req = run(trans.objectStore(store));
+    trans.oncomplete = () => resolve(req.result);
+    trans.onerror = () => reject(trans.error);
+    trans.onabort = () => reject(trans.error);
   });
 }
 
@@ -208,7 +209,7 @@ export async function syncFills() {
           const map = new Map<string, UploadedFileRef>();
           for (const id of locals) {
             const f = await getFile(id);
-            if (!f) throw new ApiError(410, "A file attached to this entry is no longer on this device.");
+            if (!f) throw new ApiError(410, t("A file attached to this entry is no longer on this device."));
             map.set(id, await fillApi.upload(row.slug, f.fieldId, new File([f.blob], f.name, { type: f.mime }), row.shareToken));
           }
           // Uploaded: from here on a retry sends these refs, not the files again.
@@ -224,7 +225,7 @@ export async function syncFills() {
           break;
         }
         const fields = Object.values(submitErrors(e));
-        await putRow({ ...current, attempts: current.attempts + 1, error: fields.length ? fields.join(" ") : errorMessage(e, "The server refused this entry.") });
+        await putRow({ ...current, attempts: current.attempts + 1, error: fields.length ? fields.join(" ") : errorMessage(e, t("The server refused this entry.")) });
       }
       await reload();
     }

@@ -20,9 +20,20 @@ export interface LanguageInfo {
   ui: Record<string, string>;
 }
 
-/** The site's switched-on languages, English first (Profile's "Forms open in"). */
+/** The site's switched-on languages, English first, with the forms' words in each (Profile's Language, a form's switch). */
 export function useSiteLanguages(enabled = true) {
   return useQuery({ queryKey: ["languages"], queryFn: () => api.get<LanguageInfo[]>("/users/languages"), staleTime: 5 * 60_000, enabled });
+}
+
+/** One language's words for the site itself (lib/siteLanguage.tsx). A 404: switched off or gone. */
+export function useSiteWords(code: string, enabled = true) {
+  return useQuery({
+    queryKey: ["languages", code, "site"],
+    queryFn: () => api.get<{ code: string; dir: "ltr" | "rtl"; site: Record<string, string> }>(`/users/languages/${encodeURIComponent(code)}/site`),
+    staleTime: 5 * 60_000,
+    retry: false,
+    enabled,
+  });
 }
 
 /** The browser's languages, without their regions ("es-US" → "es"). */

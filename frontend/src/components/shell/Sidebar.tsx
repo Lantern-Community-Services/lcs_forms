@@ -18,6 +18,7 @@ import { useUnreadCount, useUrgentCount } from "@/lib/notifications";
 import { isFormPath, MAX_NAV_PINS, ROSTER_URL, useIsLit, useNavCatalog, useReviewCount } from "./navData";
 import { openCommandPalette } from "./CommandPalette";
 import { StatusPill } from "./StatusPill";
+import { t } from "@/lib/i18n";
 
 const EXPANDED_WIDTH = 240;
 const COLLAPSED_WIDTH = 64;
@@ -110,7 +111,7 @@ function NavItem({ to, label, Icon, collapsed, end, lit, count, tour }: {
           </span>
           <span className={cn("flex items-center gap-2 pr-2", TAIL_W, fade(collapsed))}>
             <span className="min-w-0 flex-1 truncate">{label}</span>
-            {waiting && <CountBadge count={count!} max={999} label={`${count} to review`} className="shrink-0" />}
+            {waiting && <CountBadge count={count!} max={999} label={t("{n} to review", { n: count })} className="shrink-0" />}
           </span>
         </>
       )}
@@ -152,7 +153,7 @@ function FormRow({ form, Icon, subtitle, collapsed, lit, count, indented }: {
           <span className={cn(lit && "sel-bold")}>{form.title}</span>
           {subtitle && <span className="mt-0.5 block text-micro font-medium text-muted">{subtitle}</span>}
         </span>
-        {waiting && <CountBadge count={count!} max={999} label={`${count} to review`} className="shrink-0" />}
+        {waiting && <CountBadge count={count!} max={999} label={t("{n} to review", { n: count })} className="shrink-0" />}
         {!internal && <ExternalLink className="mt-1 h-3 w-3 shrink-0 opacity-50" aria-hidden />}
       </span>
     </>
@@ -160,7 +161,7 @@ function FormRow({ form, Icon, subtitle, collapsed, lit, count, indented }: {
   return internal ? (
     <NavLink to={form.url} data-ui="nav-item" data-lit={lit ? "" : undefined} title={collapsed ? form.title : undefined} className={className}>{body}</NavLink>
   ) : (
-    <a href={form.url} data-ui="nav-item" target="_blank" rel="noopener noreferrer" title={`${form.title} (opens in a new tab)`} className={className}>{body}</a>
+    <a href={form.url} data-ui="nav-item" target="_blank" rel="noopener noreferrer" title={t("{title} (opens in a new tab)", { title: form.title })} className={className}>{body}</a>
   );
 }
 
@@ -273,8 +274,8 @@ export function Sidebar() {
         <button
           type="button"
           onClick={openCommandPalette}
-          title="Search (Ctrl K)"
-          aria-label="Search"
+          title={t("Search (Ctrl K)")}
+          aria-label={t("Search")}
           tabIndex={collapsed ? undefined : -1}
           aria-hidden={collapsed ? undefined : true}
           className={cn(itemClass(false, true), "absolute inset-0 transition-opacity duration-200", collapsed ? "opacity-100" : "pointer-events-none opacity-0")}
@@ -286,7 +287,7 @@ export function Sidebar() {
           onClick={openCommandPalette}
           tabIndex={collapsed ? -1 : undefined}
           aria-hidden={collapsed || undefined}
-          aria-label="Search screens, forms and residents"
+          aria-label={t("Search screens, forms and residents")}
           aria-keyshortcuts="Control+K"
           className={cn(
             "absolute inset-y-0 left-0 flex w-[210px] items-center gap-2.5 rounded-input bg-[rgb(var(--glass-hover))] px-3 text-left text-body text-muted ring-1 ring-inset ring-ink/10 transition-colors hover:bg-[rgb(var(--glass-sel))] hover:text-ink",
@@ -295,21 +296,21 @@ export function Sidebar() {
           )}
         >
           <Search className="h-4 w-4 shrink-0" />
-          <span className="min-w-0 flex-1 truncate">Search</span>
+          <span className="min-w-0 flex-1 truncate">{t("Search")}</span>
           <kbd className="rounded-[5px] border border-ink/15 px-1.5 py-px font-body text-micro font-semibold text-muted">Ctrl K</kbd>
         </button>
       </div>
 
       {/* -mx/px: room for the scrollbar without shifting the items. */}
-      <nav aria-label="Main" className="-mx-1 flex min-h-0 flex-1 flex-col gap-0.5 overflow-y-auto overflow-x-hidden px-1 scroll-thin">
-        <NavItem to="/home" label="Home" Icon={Home} collapsed={collapsed} end tour="nav-home" />
-        {can("roster.view") && <NavItem to={ROSTER_URL} label="Roster" Icon={Contact} collapsed={collapsed} lit={lit(ROSTER_URL)} count={reviewCount} tour="nav-roster" />}
-        {showCaseload && <NavItem to={caseNav.to} label={caseNav.label} Icon={ClipboardList} collapsed={collapsed} lit={lit(caseNav.to)} tour="nav-caseload" />}
-        {can("calendar.view") && <NavItem to="/calendar" label="Calendar" Icon={CalendarDays} collapsed={collapsed} tour="nav-calendar" />}
+      <nav aria-label={t("Main")} className="-mx-1 flex min-h-0 flex-1 flex-col gap-0.5 overflow-y-auto overflow-x-hidden px-1 scroll-thin">
+        <NavItem to="/home" label={t("Home")} Icon={Home} collapsed={collapsed} end tour="nav-home" />
+        {can("roster.view") && <NavItem to={ROSTER_URL} label={t("Roster")} Icon={Contact} collapsed={collapsed} lit={lit(ROSTER_URL)} count={reviewCount} tour="nav-roster" />}
+        {showCaseload && <NavItem to={caseNav.to} label={caseNav.board ? t("Case Management") : t("Caseload")} Icon={ClipboardList} collapsed={collapsed} lit={lit(caseNav.to)} tour="nav-caseload" />}
+        {can("calendar.view") && <NavItem to="/calendar" label={t("Calendar")} Icon={CalendarDays} collapsed={collapsed} tour="nav-calendar" />}
 
         {/* The forms: the whole catalog, then your pins under it. */}
         <div className="mx-2 my-2.5 h-px shrink-0 bg-ink/10" />
-        <NavItem to="/forms" label="All forms" Icon={LayoutGrid} collapsed={collapsed} lit={formsLit} tour="nav-forms" />
+        <NavItem to="/forms" label={t("All forms")} Icon={LayoutGrid} collapsed={collapsed} lit={formsLit} tour="nav-forms" />
         {pinned.length > 0 && (
           <div className={cn("relative flex shrink-0 flex-col gap-0.5 transition-[padding] duration-[240ms] motion-reduce:transition-none", EASE, collapsed ? "pl-0" : PIN_INDENT)}>
             {/* One line down from the "All forms" icon beside the pins; gone when collapsed, where they line up with everything else. */}
@@ -323,7 +324,7 @@ export function Sidebar() {
 
       {/* Help: a guide for your role and each feature (screens/Help.tsx). */}
       <div className="mt-2 shrink-0">
-        <NavItem to="/help" label="Help" Icon={CircleHelp} collapsed={collapsed} tour="nav-help" />
+        <NavItem to="/help" label={t("Help")} Icon={CircleHelp} collapsed={collapsed} tour="nav-help" />
       </div>
 
       {/* Notifications, just above you: the bell carries the unread bubble open or collapsed. */}
@@ -331,8 +332,8 @@ export function Sidebar() {
         to="/notifications"
         data-tour="nav-notifications"
         data-ui="nav-item"
-        title={collapsed ? (unread ? `Notifications (${unread} unread${urgent ? `, ${urgent} urgent` : ""})` : "Notifications") : undefined}
-        aria-label={unread ? `Notifications, ${unread} unread${urgent ? `, ${urgent} urgent` : ""}` : "Notifications"}
+        title={collapsed ? (unread ? (urgent ? t("Notifications ({unread} unread, {urgent} urgent)", { unread, urgent }) : t("Notifications ({unread} unread)", { unread })) : t("Notifications")) : undefined}
+        aria-label={unread ? (urgent ? t("Notifications, {unread} unread, {urgent} urgent", { unread, urgent }) : t("Notifications, {unread} unread", { unread })) : t("Notifications")}
         className={({ isActive }) => cn(itemClass(isActive, collapsed))}
       >
         {({ isActive }) => (
@@ -341,7 +342,7 @@ export function Sidebar() {
               <Bell className="h-[18px] w-[18px]" />
               <UnreadBubble count={unread} urgent={urgent} className="right-0.5 top-0.5 ring-sidebar" />
             </span>
-            <span className={cn("whitespace-nowrap", fade(collapsed))}>Notifications</span>
+            <span className={cn("whitespace-nowrap", fade(collapsed))}>{t("Notifications")}</span>
           </>
         )}
       </NavLink>
@@ -349,9 +350,9 @@ export function Sidebar() {
       {isAdmin && (
         <div className="shrink-0">
           {siteSettingsOnly ? (
-            <NavItem to="/admin/people" label="Site settings" Icon={Settings} collapsed={collapsed} tour="nav-admin" />
+            <NavItem to="/admin/people" label={t("Site settings")} Icon={Settings} collapsed={collapsed} tour="nav-admin" />
           ) : (
-            <NavItem to="/admin" label="Admin" Icon={Settings} collapsed={collapsed} tour="nav-admin" />
+            <NavItem to="/admin" label={t("Admin")} Icon={Settings} collapsed={collapsed} tour="nav-admin" />
           )}
         </div>
       )}
@@ -359,13 +360,13 @@ export function Sidebar() {
       {/* Collapse toggle */}
       <button
         onClick={toggleCollapsed}
-        title={collapsed ? "Expand" : "Collapse"}
+        title={collapsed ? t("Expand") : t("Collapse")}
         className="mb-2 flex h-10 w-full shrink-0 items-center overflow-hidden rounded-input text-label font-semibold text-muted transition-colors hover:bg-[rgb(var(--glass-hover))] hover:text-ink"
       >
         <span className="flex h-10 w-10 shrink-0 items-center justify-center">
           {collapsed ? <PanelLeftOpen className="h-[18px] w-[18px]" /> : <PanelLeftClose className="h-[18px] w-[18px]" />}
         </span>
-        <span className={cn("whitespace-nowrap", fade(collapsed))}>Collapse</span>
+        <span className={cn("whitespace-nowrap", fade(collapsed))}>{t("Collapse")}</span>
       </button>
 
       {/* The site's statuses (test site, offline, viewing as): one pill here, in the corner, over nothing. */}
@@ -377,7 +378,7 @@ export function Sidebar() {
           <NavLink
             to="/profile"
             data-tour="nav-profile"
-            title={collapsed ? `${user?.name} · Profile & settings` : "Profile & settings"}
+            title={collapsed ? t("{name} · Profile & settings", { name: user?.name }) : t("Profile & settings")}
             className={({ isActive }) =>
               cn(
                 "flex min-w-0 items-center overflow-hidden rounded-input py-1.5 transition-[background-color,box-shadow]",
@@ -398,8 +399,8 @@ export function Sidebar() {
           {!collapsed && (
             <button
               onClick={() => logout()}
-              title="Sign out"
-              aria-label="Sign out"
+              title={t("Sign out")}
+              aria-label={t("Sign out")}
               className={cn("ml-1 flex h-9 w-9 shrink-0 items-center justify-center rounded-input text-muted transition-colors hover:bg-status-redBg hover:text-status-redText", fade(collapsed))}
             >
               <LogOut className="h-4 w-4" />

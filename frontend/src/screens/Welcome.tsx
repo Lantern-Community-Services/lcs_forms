@@ -5,6 +5,7 @@ import { CheckCircle2 } from "lucide-react";
 import { api } from "@/lib/api";
 import { LoadingState } from "@/components/ui/misc";
 import { errorMessage } from "@/lib/utils";
+import { t } from "@/lib/i18n";
 
 /**
  * A first sign-in by someone nobody made an account for: one button to ask
@@ -40,10 +41,10 @@ export function WelcomePage() {
   if (error || !data) {
     return (
       <Frame>
-        <h1 className="text-center font-heading text-title font-extrabold text-ink">Sign in again to continue</h1>
-        <p className="mt-2 text-center text-label text-muted">This page needs a fresh sign-in. It only works for a couple of hours after you sign in.</p>
+        <h1 className="text-center font-heading text-title font-extrabold text-ink">{t("Sign in again to continue")}</h1>
+        <p className="mt-2 text-center text-label text-muted">{t("This page needs a fresh sign-in. It only works for a couple of hours after you sign in.")}</p>
         <Link to="/signin" className={`mt-7 inline-flex h-11 w-full items-center justify-center rounded-input font-heading text-body-lg font-semibold text-white ${BRAND_NAVY}`}>
-          Back to sign in
+          {t("Back to sign in")}
         </Link>
       </Frame>
     );
@@ -55,11 +56,11 @@ export function WelcomePage() {
     return (
       <Frame>
         <CheckCircle2 className="mx-auto h-10 w-10 text-status-greenDot" />
-        <h1 className="mt-4 text-center font-heading text-title font-extrabold text-ink">Request sent</h1>
+        <h1 className="mt-4 text-center font-heading text-title font-extrabold text-ink">{t("Request sent")}</h1>
         <p className="mt-2 text-center text-label text-muted">
-          An admin will look at your request and set up your access. We'll let you know, and then you can sign in.
+          {t("An admin will look at your request and set up your access. We'll let you know, and then you can sign in.")}
         </p>
-        <Link to="/signin" className="mt-7 block text-center text-label text-muted underline-offset-2 hover:underline">Back to sign in</Link>
+        <Link to="/signin" className="mt-7 block text-center text-label text-muted underline-offset-2 hover:underline">{t("Back to sign in")}</Link>
       </Frame>
     );
   }
@@ -71,7 +72,7 @@ export function WelcomePage() {
       await api.post("/onboarding");
       await qc.invalidateQueries({ queryKey: ["onboarding"] });
     } catch (e) {
-      setProblem(errorMessage(e, "Could not send your request."));
+      setProblem(errorMessage(e, t("Could not send your request.")));
     } finally {
       setBusy(false);
     }
@@ -79,9 +80,9 @@ export function WelcomePage() {
 
   return (
     <Frame>
-      <h1 className="text-center font-heading text-title font-extrabold text-ink">Welcome, {first}</h1>
+      <h1 className="text-center font-heading text-title font-extrabold text-ink">{t("Welcome, {name}", { name: first })}</h1>
       <p className="mt-2 text-center text-label text-muted">
-        You don't have access to Lantern Forms yet. Request it, and an admin will set it up for you.
+        {t("You don't have access to Lantern Forms yet. Request it, and an admin will set it up for you.")}
       </p>
 
       {problem && (
@@ -94,9 +95,9 @@ export function WelcomePage() {
         disabled={busy}
         className={`mt-6 inline-flex h-[52px] w-full items-center justify-center rounded-input font-heading text-body-lg font-semibold text-white focus-visible:outline focus-visible:outline-2 disabled:opacity-45 md:h-11 md:text-body-lg ${BRAND_NAVY}`}
       >
-        {busy ? "Sending…" : "Request access"}
+        {busy ? t("Sending…") : t("Request access")}
       </button>
-      <p className="mt-3 text-center text-micro text-muted">Signed in as {data.email}</p>
+      <p className="mt-3 text-center text-micro text-muted">{t("Signed in as {email}", { email: data.email })}</p>
     </Frame>
   );
 }

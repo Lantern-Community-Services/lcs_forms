@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { cn } from "@/lib/utils";
+import { dateFormat, numberFormat, t, tKey, tx } from "@/lib/i18n";
 
 /**
  * The Reports tab's charts, hand-built in SVG/HTML rather than a charting
@@ -13,7 +14,7 @@ import { cn } from "@/lib/utils";
  * wherever there are two or more colors, and a table or direct labels.
  */
 
-const fmt = (n: number) => Math.round(n).toLocaleString("en-US");
+const fmt = (n: number) => numberFormat().format(Math.round(n));
 
 export interface Series {
   key: string;
@@ -25,11 +26,11 @@ export interface Series {
 export const slotColor = (slot: number | null) => (slot === null ? "var(--viz-other)" : `var(--viz-${slot + 1})`);
 
 export const SITE_TYPE = {
-  supportive: { label: "Supportive housing", color: "var(--viz-site-supportive)" },
-  shelter: { label: "Shelter", color: "var(--viz-site-shelter)" },
-  other: { label: "Other", color: "var(--viz-site-other)" },
+  supportive: { label: tKey("Supportive housing"), color: "var(--viz-site-supportive)" },
+  shelter: { label: tKey("Shelter"), color: "var(--viz-site-shelter)" },
+  other: { label: tKey("Other"), color: "var(--viz-site-other)" },
 } as const;
-export const siteTypeOf = (t: string) => SITE_TYPE[(t in SITE_TYPE ? t : "other") as keyof typeof SITE_TYPE];
+export const siteTypeOf = (type: string) => SITE_TYPE[(type in SITE_TYPE ? type : "other") as keyof typeof SITE_TYPE];
 
 export function useWidth<T extends HTMLElement>() {
   const ref = useRef<T>(null);
@@ -55,13 +56,13 @@ export function ticks(max: number) {
   return out;
 }
 
-const shortDay = (key: string) => new Date(`${key}T12:00:00Z`).toLocaleDateString("en-US", { timeZone: "UTC", month: "short", day: "numeric" });
-const longDay = (key: string) => new Date(`${key}T12:00:00Z`).toLocaleDateString("en-US", { timeZone: "UTC", weekday: "short", month: "short", day: "numeric", year: "numeric" });
+const shortDay = (key: string) => dateFormat({ timeZone: "UTC", month: "short", day: "numeric" }).format(new Date(`${key}T12:00:00Z`));
+const longDay = (key: string) => dateFormat({ timeZone: "UTC", weekday: "short", month: "short", day: "numeric", year: "numeric" }).format(new Date(`${key}T12:00:00Z`));
 
 /** Swatch + label row. Identity is never color alone: every swatch is named. */
 export function Legend({ items, className }: { items: { label: string; color: string }[]; className?: string }) {
   return (
-    <ul className={cn("flex flex-wrap gap-x-4 gap-y-1.5", className)} aria-label="Legend">
+    <ul className={cn("flex flex-wrap gap-x-4 gap-y-1.5", className)} aria-label={t("Legend")}>
       {items.map((i) => (
         <li key={i.label} className="flex items-center gap-1.5 text-caption text-muted">
           <span className="h-2.5 w-2.5 shrink-0 rounded-[3px]" style={{ background: i.color }} aria-hidden />
@@ -84,8 +85,8 @@ export function DailyBars({ data, series }: { data: { day: string; meals: number
   const PAD = { top: 8, right: 4, bottom: 22, left: 34 };
   const GAP = 2;
   const max = Math.max(0, ...data.map((d) => d.meals));
-  const t = ticks(max);
-  const top = t[t.length - 1];
+  const marks = ticks(max);
+  const top = marks[marks.length - 1];
   const plotW = Math.max(0, width - PAD.left - PAD.right);
   const plotH = H - PAD.top - PAD.bottom;
   const step = data.length ? plotW / data.length : 0;
@@ -99,8 +100,8 @@ export function DailyBars({ data, series }: { data: { day: string; meals: number
       {series.length > 1 && <Legend className="mb-3" items={series.map((s) => ({ label: s.name, color: slotColor(s.slot) }))} />}
       <div ref={ref} className="relative w-full select-none" onMouseLeave={() => setHover(null)}>
         {width > 0 && (
-          <svg width={width} height={H} role="img" aria-label="Meals served per day, by meal type">
-            {t.map((v) => (
+          <svg width={width} height={H} role="img" aria-label={t("Meals served per day, by meal type")}>
+            {marks.map((v) => (
               <g key={v}>
                 <line x1={PAD.left} x2={width - PAD.right} y1={y(v)} y2={y(v)} className="stroke-hairline" strokeWidth={1} />
                 <text x={PAD.left - 6} y={y(v) + 4} textAnchor="end" className="fill-muted text-micro tabular">{fmt(v)}</text>
@@ -149,7 +150,7 @@ export function DailyBars({ data, series }: { data: { day: string; meals: number
             style={{ left: Math.min(Math.max(PAD.left + hover * step + step / 2, 95), width - 95) }}
           >
             <p className="font-semibold text-ink">{longDay(hovered.day)}</p>
-            <p className="mb-1 tabular text-muted"><span className="font-bold text-ink">{fmt(hovered.meals)}</span> meals · {fmt(hovered.entries)} entries</p>
+            <p className="mb-1 tabular text-muted">{tx("{meals} meals · {entries} entries", { meals: <span className="font-bold text-ink">{fmt(hovered.meals)}</span>, entries: fmt(hovered.entries) })}</p>
             {series.length > 1 &&
               [...series].reverse().filter((s) => hovered.parts[s.key]).map((s) => (
                 <p key={s.key} className="flex items-center gap-1.5 tabular text-muted">
@@ -200,14 +201,14 @@ export function RankedBars({ rows, unit, limit }: {
       </ul>
       {limit && rows.length > limit && (
         <button type="button" onClick={() => setExpanded((e) => !e)} className="mt-2 min-h-[36px] text-label font-semibold text-accent dark:text-white">
-          {expanded ? "Show fewer" : `Show all ${rows.length}`}
+          {expanded ? t("Show fewer") : t("Show all {n}", { n: rows.length })}
         </button>
       )}
     </div>
   );
 }
 
-const DAYS = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
+const DAYS = [tKey("Sun"), tKey("Mon"), tKey("Tue"), tKey("Wed"), tKey("Thu"), tKey("Fri"), tKey("Sat")];
 const hourLabel = (h: number) => `${h % 12 || 12}${h < 12 ? "a" : "p"}`;
 const STEPS = 7;
 /** 0 → the empty cell color; otherwise one of seven sequential steps. */
@@ -217,10 +218,11 @@ const heatColor = (v: number, max: number) => `var(--viz-seq-${v <= 0 ? 0 : Math
  * Weekday × hour grid on a one-hue sequential scale. Only the hours with any count
  * are drawn. `unit` names what's counted ("meals", "incidents"); meals by default.
  */
-export function HeatGrid({ heat, unit = "meals", empty = "Nothing served in this range." }: { heat: number[][]; unit?: string; empty?: string }) {
+export function HeatGrid({ heat, unit: unitGiven, empty }: { heat: number[][]; unit?: string; empty?: string }) {
   const [hover, setHover] = useState<{ w: number; h: number } | null>(null);
+  const unit = unitGiven ?? t("meals");
   const used = Array.from({ length: 24 }, (_, h) => h).filter((h) => heat.some((row) => row[h] > 0));
-  if (used.length === 0) return <p className="text-label text-muted">{empty}</p>;
+  if (used.length === 0) return <p className="text-label text-muted">{empty ?? t("Nothing served in this range.")}</p>;
   const hours = Array.from({ length: used[used.length - 1] - used[0] + 1 }, (_, i) => used[0] + i);
   const max = Math.max(1, ...heat.flat());
   const cur = hover ? heat[hover.w][hover.h] : null;
@@ -231,14 +233,14 @@ export function HeatGrid({ heat, unit = "meals", empty = "Nothing served in this
         <div className="grid min-w-max gap-[2px]" style={{ gridTemplateColumns: `2.25rem repeat(${hours.length}, minmax(1.6rem, 1fr))` }} onMouseLeave={() => setHover(null)}>
           {DAYS.map((d, w) => (
             <div key={d} className="contents">
-              <span className="flex items-center text-micro text-muted">{d}</span>
+              <span className="flex items-center text-micro text-muted">{t(d)}</span>
               {hours.map((h) => {
                 const v = heat[w][h];
                 return (
                   <button
                     key={h}
                     type="button"
-                    aria-label={`${d} ${hourLabel(h)}: ${v} ${unit}`}
+                    aria-label={`${t(d)} ${hourLabel(h)}: ${v} ${unit}`}
                     onMouseEnter={() => setHover({ w, h })}
                     onFocus={() => setHover({ w, h })}
                     onClick={() => setHover({ w, h })}
@@ -258,17 +260,17 @@ export function HeatGrid({ heat, unit = "meals", empty = "Nothing served in this
       <div className="mt-2.5 flex flex-wrap items-center justify-between gap-x-4 gap-y-1.5">
         <p className="min-h-[18px] text-caption text-muted">
           {hover && cur !== null ? (
-            <><span className="font-semibold text-ink">{DAYS[hover.w]} {hourLabel(hover.h)}–{hourLabel((hover.h + 1) % 24)}</span> · <span className="font-bold text-ink tabular">{fmt(cur)}</span> {unit}</>
+            <><span className="font-semibold text-ink">{t(DAYS[hover.w])} {hourLabel(hover.h)}–{hourLabel((hover.h + 1) % 24)}</span> · <span className="font-bold text-ink tabular">{fmt(cur)}</span> {unit}</>
           ) : (
-            "Hover or tap a square for its count."
+            t("Hover or tap a square for its count.")
           )}
         </p>
-        <div className="flex items-center gap-1.5 text-micro text-muted" aria-label={`Scale: 0 to ${fmt(max)} ${unit} an hour`}>
-          <span>Fewer</span>
+        <div className="flex items-center gap-1.5 text-micro text-muted" aria-label={t("Scale: 0 to {max} {unit} an hour", { max: fmt(max), unit })}>
+          <span>{t("Fewer")}</span>
           {Array.from({ length: STEPS }, (_, i) => (
             <span key={i} className="h-3 w-4 rounded-[2px]" style={{ background: `var(--viz-seq-${i + 1})` }} />
           ))}
-          <span>More ({fmt(max)})</span>
+          <span>{t("More ({n})", { n: fmt(max) })}</span>
         </div>
       </div>
     </div>

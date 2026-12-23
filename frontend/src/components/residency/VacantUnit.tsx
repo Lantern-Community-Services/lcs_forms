@@ -10,9 +10,10 @@ import { MoveInDialog } from "@/components/residency/Dialogs";
 import { ApplicantDialog, DetailsDialog } from "@/screens/residency/Applicants";
 import { useApplicants, useApplicantsMeta, useVacancyMatches, type VacancyMatch } from "@/lib/applicants";
 import { useAuth } from "@/lib/auth";
-import { fmtDay, residencyApi, todayLocal, useResidencyMeta, useResidencyRefresh, type UnitRow } from "@/lib/residency";
+import { fmtDay, optionLabel, residencyApi, todayLocal, useResidencyMeta, useResidencyRefresh, type UnitRow } from "@/lib/residency";
 import { errorMessage } from "@/lib/utils";
 import type { Site } from "@/lib/types";
+import { t } from "@/lib/i18n";
 
 const big = "min-h-[44px]";
 const footBtn = "min-h-[48px] flex-1 md:h-9 md:min-h-0 md:flex-none";
@@ -20,21 +21,21 @@ const footBtn = "min-h-[48px] flex-1 md:h-9 md:min-h-0 md:flex-none";
 /** "Under repair · ready about Jan 4, 2027", or that nobody has said yet. */
 export function vacancyWords(u: UnitRow): string {
   const v = u.vacancy;
-  if (!v?.status) return "No status yet";
-  return [v.status, v.readyOn && v.status !== "Ready for occupancy" ? `ready about ${fmtDay(v.readyOn)}` : null].filter(Boolean).join(" · ");
+  if (!v?.status) return t("No status yet");
+  return [optionLabel(v.status), v.readyOn && v.status !== "Ready for occupancy" ? t("ready about {day}", { day: fmtDay(v.readyOn) }) : null].filter(Boolean).join(" · ");
 }
 
 /** "Juno Example (viewing Dec 28), Kai Sample (referred)", or a count past three. */
 export function applyingWords(m: VacancyMatch | undefined): string | null {
   if (!m?.applicants.length) return null;
-  const said = m.applicants.slice(0, 3).map((a) => `${a.name} (${standing(a)})`);
-  return `${said.join(", ")}${m.applicants.length > 3 ? ` and ${m.applicants.length - 3} more` : ""}`;
+  const said = m.applicants.slice(0, 3).map((a) => `${a.name} (${standing(a)})`).join(", ");
+  return m.applicants.length > 3 ? t("{list} and {n} more", { list: said, n: m.applicants.length - 3 }) : said;
 }
 const standing = (a: VacancyMatch["applicants"][number]) =>
   a.stage === "viewing_scheduled" && a.viewingDate
-    ? `viewing ${fmtDay(a.viewingDate)}`
+    ? t("viewing {day}", { day: fmtDay(a.viewingDate) })
     : a.stage === "move_in_scheduled" && a.moveInPlanned
-      ? `moving in ${fmtDay(a.moveInPlanned)}`
+      ? t("moving in {day}", { day: fmtDay(a.moveInPlanned) })
       : a.stageLabel.charAt(0).toLowerCase() + a.stageLabel.slice(1);
 
 /**
@@ -73,16 +74,16 @@ export function VacantUnitDialog({ site, unit, onClose }: { site: Site; unit: Un
   const ready = status === "Ready for occupancy";
 
   async function save() {
-    if (!status) return setError("Pick the unit's status.");
+    if (!status) return setError(t("Pick the unit's status."));
     setBusy(true);
     setError(null);
     try {
       await residencyApi.updateVacancy(unit.id, { status, readyOn: readyOn || null, notes: notes.trim() || null, ...(vacantSince ? { vacantSince } : {}) });
       await refresh();
-      toast(`Unit ${unit.label} updated.`);
+      toast(t("Unit {unit} updated.", { unit: unit.label }));
       onClose();
     } catch (e) {
-      setError(errorMessage(e, "Could not save."));
+      setError(errorMessage(e, t("Could not save.")));
     } finally {
       setBusy(false);
     }
@@ -92,11 +93,11 @@ export function VacantUnitDialog({ site, unit, onClose }: { site: Site; unit: Un
     <ResponsiveDialog
       open
       onOpenChange={(o) => !o && onClose()}
-      title={`Vacant unit ${unit.label}`}
+      title={t("Vacant unit {unit}", { unit: unit.label })}
       footer={
         <>
-          <Button variant="secondary" onClick={onClose} className={footBtn}>{canUpdate ? "Cancel" : "Close"}</Button>
-          {canUpdate && <Button onClick={() => void save()} disabled={busy} className={footBtn}>{busy ? "Saving…" : "Save"}</Button>}
+          <Button variant="secondary" onClick={onClose} className={footBtn}>{canUpdate ? t("Cancel") : t("Close")}</Button>
+          {canUpdate && <Button onClick={() => void save()} disabled={busy} className={footBtn}>{busy ? t("Saving…") : t("Save")}</Button>}
         </>
       }
     >
@@ -104,57 +105,62 @@ export function VacantUnitDialog({ site, unit, onClose }: { site: Site; unit: Un
         <p className="text-label text-muted">{[site.name, unit.unitType, unit.program].filter(Boolean).join(" · ")}</p>
         {v?.updateDue && canUpdate && (
           <p className="rounded-input bg-status-amberBg px-3 py-2 text-label text-status-amberText">
-            {v.updatedOn ? `Last updated ${fmtDay(v.updatedOn)}.` : "Not updated since it became vacant."} Vacant units are updated every 7 days.{v.status ? " If nothing has changed, save it as it is." : ""}
+            {v.updatedOn ? t("Last updated {day}.", { day: fmtDay(v.updatedOn) }) : t("Not updated since it became vacant.")} {t("Vacant units are updated every 7 days.")}
+            {v.status ? ` ${t("If nothing has changed, save it as it is.")}` : ""}
           </p>
         )}
         {canUpdate ? (
           <div className="grid grid-cols-2 gap-3">
-            <Field label="Status *" className="col-span-2">
-              <Select value={status} onChange={(e) => { setStatus(e.target.value); setError(null); }} placeholder="Pick one" className={big} options={(rmeta?.vacancyStatuses ?? []).map((s) => ({ value: s, label: s }))} />
+            <Field label={t("Status *")} className="col-span-2">
+              <Select value={status} onChange={(e) => { setStatus(e.target.value); setError(null); }} placeholder={t("Pick one")} className={big} options={(rmeta?.vacancyStatuses ?? []).map((s) => ({ value: s, label: optionLabel(s) }))} />
             </Field>
-            <Field label="Vacant since" className="col-span-2 sm:col-span-1">
+            <Field label={t("Vacant since")} className="col-span-2 sm:col-span-1">
               <Input type="date" value={vacantSince} max={todayLocal()} onChange={(e) => setVacantSince(e.target.value)} className={big} />
             </Field>
-            <Field label={ready ? "Ready since" : "Estimated ready date"} className="col-span-2 sm:col-span-1">
+            <Field label={ready ? t("Ready since") : t("Estimated ready date")} className="col-span-2 sm:col-span-1">
               <Input type="date" value={readyOn} onChange={(e) => setReadyOn(e.target.value)} className={big} />
             </Field>
-            <Field label="Notes" className="col-span-2">
+            <Field label={t("Notes")} className="col-span-2">
               <Textarea value={notes} onChange={(e) => setNotes(e.target.value)} maxLength={1000} rows={3} />
             </Field>
           </div>
         ) : (
           <dl className="grid grid-cols-[140px_minmax(0,1fr)] gap-x-3 gap-y-1.5 text-label">
-            <dt className="text-muted">Status</dt>
-            <dd className="text-ink">{v?.status ?? "No status yet"}</dd>
-            <dt className="text-muted">Vacant since</dt>
+            <dt className="text-muted">{t("Status")}</dt>
+            <dd className="text-ink">{optionLabel(v?.status) ?? t("No status yet")}</dd>
+            <dt className="text-muted">{t("Vacant since")}</dt>
             <dd className="text-ink">{unit.vacantSince ? fmtDay(unit.vacantSince) : "—"}</dd>
-            <dt className="text-muted">Estimated ready date</dt>
+            <dt className="text-muted">{t("Estimated ready date")}</dt>
             <dd className="text-ink">{v?.readyOn ? fmtDay(v.readyOn) : "—"}</dd>
             {v?.notes && (
               <>
-                <dt className="text-muted">Notes</dt>
+                <dt className="text-muted">{t("Notes")}</dt>
                 <dd className="whitespace-pre-line break-words text-ink">{v.notes}</dd>
               </>
             )}
           </dl>
         )}
-        {v?.updatedOn && !v.updateDue && <p className="text-micro text-muted">Updated {fmtDay(v.updatedOn)}{v.updatedByName ? ` by ${v.updatedByName}` : ""}.</p>}
+        {v?.updatedOn && !v.updateDue && (
+          <p className="text-micro text-muted">
+            {v.updatedByName ? t("Updated {day} by {name}.", { day: fmtDay(v.updatedOn), name: v.updatedByName }) : t("Updated {day}.", { day: fmtDay(v.updatedOn) })}
+          </p>
+        )}
         {error && <p role="alert" className="rounded-input bg-status-redBg px-3 py-2 text-label text-status-redText">{error}</p>}
 
         {seesApplicants && (
           <section className="grid grid-cols-[minmax(0,1fr)] gap-2 border-t border-hairline pt-4">
             <div className="flex items-center justify-between gap-2">
               <p className="text-label font-semibold text-ink">
-                Applicants for this unit
+                {t("Applicants for this unit")}
                 {m && m.applicants.length > 0 && <span className="font-normal text-muted"> · {m.applicants.length}</span>}
               </p>
               {manage && (
                 <Button size="sm" variant="secondary" onClick={() => setView("add")} className="min-h-[40px] md:min-h-8">
-                  <Plus className="h-3.5 w-3.5" /> Add applicant
+                  <Plus className="h-3.5 w-3.5" /> {t("Add applicant")}
                 </Button>
               )}
             </div>
-            {m && !m.applicants.length && <p className="text-micro text-muted">Nobody has been referred for it yet.</p>}
+            {m && !m.applicants.length && <p className="text-micro text-muted">{t("Nobody has been referred for it yet.")}</p>}
             {m && m.applicants.length > 0 && (
               <ul className="overflow-hidden rounded-input border border-hairline">
                 {m.applicants.map((a) => (
@@ -172,8 +178,8 @@ export function VacantUnitDialog({ site, unit, onClose }: { site: Site; unit: Un
             )}
             {manage && onRoster.length > 0 && (
               <p className="text-micro text-muted">
-                On the roster without a unit, and this one fits: {onRoster.map((r) => r.name).join(", ")}.{" "}
-                <button type="button" onClick={() => setView("movein")} className="font-semibold text-accent hover:underline">Move someone in</button>
+                {t("On the roster without a unit, and this one fits: {names}.", { names: onRoster.map((r) => r.name).join(", ") })}{" "}
+                <button type="button" onClick={() => setView("movein")} className="font-semibold text-accent hover:underline">{t("Move someone in")}</button>
               </p>
             )}
           </section>

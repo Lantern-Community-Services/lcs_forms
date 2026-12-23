@@ -1,6 +1,7 @@
 import { forwardRef, useId, useRef, useState, type InputHTMLAttributes } from "react";
 import * as Popover from "@radix-ui/react-popover";
 import { cn } from "@/lib/utils";
+import { t } from "@/lib/i18n";
 import { FIELD_CLASS, later, splitBoxClasses } from "./field-parts";
 
 type Suggestion = { value: string; label: string };
@@ -135,7 +136,7 @@ export const SuggestField = forwardRef<HTMLInputElement, InputHTMLAttributes<HTM
               ref={listRef}
               id={id}
               role="listbox"
-              aria-label="Suggestions"
+              aria-label={t("Suggestions")}
               // The box keeps the focus (and a phone its keyboard) while a row is picked.
               onMouseDown={(e) => e.preventDefault()}
               className="max-h-[min(18rem,var(--radix-popper-available-height))] overflow-y-auto overscroll-contain scroll-thin"

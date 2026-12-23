@@ -1,6 +1,7 @@
 import { createContext, useCallback, useContext, useState, type ReactNode } from "react";
 import { CheckCircle2, AlertCircle, X } from "lucide-react";
 import { cn } from "@/lib/utils";
+import { t } from "@/lib/i18n";
 
 type ToastKind = "success" | "error" | "info";
 interface ToastAction {
@@ -28,11 +29,11 @@ let counter = 0;
 
 export function ToastProvider({ children }: { children: ReactNode }) {
   const [toasts, setToasts] = useState<Toast[]>([]);
-  const dismiss = useCallback((id: number) => setToasts((t) => t.filter((x) => x.id !== id)), []);
+  const dismiss = useCallback((id: number) => setToasts((list) => list.filter((x) => x.id !== id)), []);
 
   const toast = useCallback<ToastFn>((message, kind = "success", opts = {}) => {
     const id = ++counter;
-    setToasts((t) => [...t.slice(-2), { id, kind, message, action: opts.action }]);
+    setToasts((list) => [...list.slice(-2), { id, kind, message, action: opts.action }]);
     setTimeout(() => dismiss(id), opts.duration ?? (opts.action ? 10_000 : 4000));
   }, [dismiss]);
 
@@ -45,28 +46,28 @@ export function ToastProvider({ children }: { children: ReactNode }) {
       <div
         className="fixed inset-x-3 bottom-[calc(var(--dock-h,8px)+12px)] z-40 flex flex-col gap-2 md:inset-x-auto md:right-5"
       >
-        {toasts.map((t) => (
+        {toasts.map((item) => (
           <div
-            key={t.id}
+            key={item.id}
             role="status"
             className={cn(
               "glass-sheet flex items-center gap-2.5 rounded-panel px-4 py-3 text-body text-ink md:min-w-[280px]",
-              t.kind === "success" && "!border-status-greenDot/50",
-              t.kind === "error" && "!border-status-redDot/50"
+              item.kind === "success" && "!border-status-greenDot/50",
+              item.kind === "error" && "!border-status-redDot/50"
             )}
           >
-            {t.kind === "success" && <CheckCircle2 className="h-4 w-4 shrink-0 text-status-greenDot" />}
-            {t.kind === "error" && <AlertCircle className="h-4 w-4 shrink-0 text-status-redDot" />}
-            <span className="flex-1 text-ink">{t.message}</span>
-            {t.action && (
+            {item.kind === "success" && <CheckCircle2 className="h-4 w-4 shrink-0 text-status-greenDot" />}
+            {item.kind === "error" && <AlertCircle className="h-4 w-4 shrink-0 text-status-redDot" />}
+            <span className="flex-1 text-ink">{item.message}</span>
+            {item.action && (
               <button
-                onClick={() => { t.action!.onClick(); dismiss(t.id); }}
+                onClick={() => { item.action!.onClick(); dismiss(item.id); }}
                 className="min-h-[36px] shrink-0 rounded-input px-2.5 font-heading text-body font-bold text-accent hover:bg-subtle2 dark:text-white"
               >
-                {t.action.label}
+                {item.action.label}
               </button>
             )}
-            <button onClick={() => dismiss(t.id)} className="shrink-0 text-muted hover:text-ink" aria-label="Dismiss">
+            <button onClick={() => dismiss(item.id)} className="shrink-0 text-muted hover:text-ink" aria-label={t("Dismiss")}>
               <X className="h-3.5 w-3.5" />
             </button>
           </div>

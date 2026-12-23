@@ -6,6 +6,7 @@ import { startTelemetry } from "./lib/telemetry";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { BrowserRouter } from "react-router-dom";
 import { AuthProvider } from "./lib/auth";
+import { SiteLanguage } from "./lib/siteLanguage";
 import { PrefsProvider } from "./lib/prefs";
 import { ToastProvider } from "./components/ui/toast";
 import { App } from "./App";
@@ -41,11 +42,14 @@ export function AppClient() {
       <BrowserRouter future={{ v7_startTransition: true, v7_relativeSplatPath: true }}>
         <PrefsProvider>
           <AuthProvider>
-            <ToastProvider>
-              <RoutedErrorBoundary>
-                <App />
-              </RoutedErrorBoundary>
-            </ToastProvider>
+            {/* The site in the person's Profile language; remounts what's under it when that changes. */}
+            <SiteLanguage>
+              <ToastProvider>
+                <RoutedErrorBoundary>
+                  <App />
+                </RoutedErrorBoundary>
+              </ToastProvider>
+            </SiteLanguage>
           </AuthProvider>
         </PrefsProvider>
       </BrowserRouter>

@@ -1,5 +1,6 @@
-import { addDays, dayNumber, daysApart, daysInMonth, DAY_NAMES, MONTH_NAMES, MONTH_SHORT, weekdayOf } from "./recurrence";
+import { addDays, canonicalRule, dayNumber, daysApart, daysInMonth, MAX_COUNT, MAX_INTERVAL, ruleProblem, weekdayOf, type MonthDay, type Nth, type NthOf, type Recurrence } from "./recurrence";
 import type { CalendarOccurrence } from "./types";
+import { dateFormat, siteLang, t, tKey } from "@/lib/i18n";
 
 /**
  * The calendar screen's arithmetic: which days a view covers, how events stack
@@ -67,17 +68,33 @@ export function step(view: CalendarView, day: string, dir: 1 | -1): string {
   return addMonths(day, dir);
 }
 
+/** A calendar day as a Date to format: noon UTC, read back in UTC, so no zone moves it to another day. */
+const dateOf = (day: string) => new Date(`${day}T12:00:00Z`);
+
+/** "October 2026" → "Octubre de 2026": a heading's first letter up (Spanish months and weekdays are lower case). */
+export const upperFirst = (text: string) => text.charAt(0).toLocaleUpperCase() + text.slice(1);
+
+/** A day of the week in the site's language: "Monday", "Mon", "M" (0 = Sunday). */
+export function dayName(weekday: number, width: "long" | "short" | "narrow" = "long"): string {
+  return dateFormat({ weekday: width, timeZone: "UTC" }).format(new Date(Date.UTC(2023, 0, 1 + weekday, 12)));
+}
+
+/** A month in the site's language: "March", "Mar" (1 = January). */
+export function monthName(month: number, width: "long" | "short" = "long"): string {
+  return dateFormat({ month: width, timeZone: "UTC" }).format(new Date(Date.UTC(2023, month - 1, 1, 12)));
+}
+
 /** The heading over a view: "October 2026", "Sep 27 – Oct 3, 2026", "Friday, October 2". */
 export function viewTitle(view: CalendarView, day: string, today = nyToday()): string {
-  const { y, m, d } = parts(day);
-  if (view === "month" || view === "list") return `${MONTH_NAMES[m - 1]} ${y}`;
-  if (view === "day") return `${DAY_NAMES[weekdayOf(day)]}, ${MONTH_NAMES[m - 1]} ${d}${y !== +today.slice(0, 4) ? `, ${y}` : ""}`;
+  const { y } = parts(day);
+  if (view === "month" || view === "list") return upperFirst(dateFormat({ month: "long", year: "numeric", timeZone: "UTC" }).format(dateOf(day)));
+  if (view === "day") {
+    const withYear = y !== +today.slice(0, 4);
+    return upperFirst(dateFormat({ weekday: "long", month: "long", day: "numeric", ...(withYear ? { year: "numeric" } : {}), timeZone: "UTC" }).format(dateOf(day)));
+  }
   const a = startOfWeek(day);
   const b = addDays(a, 6);
-  const pa = parts(a);
-  const pb = parts(b);
-  if (pa.m === pb.m) return `${MONTH_SHORT[pa.m - 1]} ${pa.d} – ${pb.d}, ${pb.y}`;
-  return `${MONTH_SHORT[pa.m - 1]} ${pa.d}${pa.y !== pb.y ? `, ${pa.y}` : ""} – ${MONTH_SHORT[pb.m - 1]} ${pb.d}, ${pb.y}`;
+  return upperFirst(dateFormat({ month: "short", day: "numeric", year: "numeric", timeZone: "UTC" }).formatRange(dateOf(a), dateOf(b)));
 }
 
 // ── Reading times and days ───────────────────────────────────────────────
@@ -85,30 +102,38 @@ export function viewTitle(view: CalendarView, day: string, today = nyToday()): s
 export const minutesOf = (time: string) => +time.slice(0, 2) * 60 + +time.slice(3, 5);
 export const timeOf = (minutes: number) => `${pad(Math.floor(minutes / 60) % 24)}:${pad(minutes % 60)}`;
 
-/** "9am", "9:30am", "12pm". */
+/** "9am", "9:30am", "12pm" (in another language, its own way: "9 a. m."). */
 export function formatTime(time: string): string {
   const h = +time.slice(0, 2);
   const min = time.slice(3, 5);
+  if (siteLang() !== "en")
+    return dateFormat({ hour: "numeric", ...(min === "00" ? {} : { minute: "2-digit" }), timeZone: "UTC" }).format(new Date(Date.UTC(2023, 0, 1, h % 24, +min)));
   const h12 = h % 12 || 12;
   return `${h12}${min === "00" ? "" : `:${min}`}${h < 12 ? "am" : "pm"}`;
 }
 
-/** "Fri, Oct 2". */
+/** "Fri, Oct 2", in the site's language. */
 export function shortDay(day: string): string {
-  const { m, d } = parts(day);
-  return `${DAY_NAMES[weekdayOf(day)].slice(0, 3)}, ${MONTH_SHORT[m - 1]} ${d}`;
+  return dateFormat({ weekday: "short", month: "short", day: "numeric", timeZone: "UTC" }).format(dateOf(day));
 }
 
-/** "Friday, October 2, 2026". */
+/** "Friday, October 2, 2026", in the site's language. */
 export function longDay(day: string): string {
-  const { y, m, d } = parts(day);
-  return `${DAY_NAMES[weekdayOf(day)]}, ${MONTH_NAMES[m - 1]} ${d}, ${y}`;
+  return dateFormat({ weekday: "long", month: "long", day: "numeric", year: "numeric", timeZone: "UTC" }).format(dateOf(day));
+}
+
+/** "Oct 2, 2026", in the site's language. */
+export function dayText(day: string): string {
+  return dateFormat({ month: "short", day: "numeric", year: "numeric", timeZone: "UTC" }).format(dateOf(day));
 }
 
 /** When an occurrence is, in one line: "Friday, October 2, 2026 · 10am – 11am", "Oct 14 – Oct 16, 2026 · All day". */
 export function whenText(o: Pick<CalendarOccurrence, "allDay" | "startDate" | "startTime" | "endDate" | "endTime">): string {
   const sameDay = o.startDate === o.endDate;
-  if (o.allDay) return sameDay ? `${longDay(o.startDate)} · All day` : `${shortDay(o.startDate)} – ${shortDay(o.endDate)}, ${o.endDate.slice(0, 4)} · All day`;
+  if (o.allDay)
+    return sameDay
+      ? t("{day} · All day", { day: longDay(o.startDate) })
+      : t("{from} – {to}, {year} · All day", { from: shortDay(o.startDate), to: shortDay(o.endDate), year: o.endDate.slice(0, 4) });
   if (sameDay) return `${longDay(o.startDate)} · ${formatTime(o.startTime!)} – ${formatTime(o.endTime!)}`;
   return `${shortDay(o.startDate)}, ${formatTime(o.startTime!)} – ${shortDay(o.endDate)}, ${formatTime(o.endTime!)}`;
 }
@@ -225,8 +250,156 @@ export function placeText(o: Pick<CalendarOccurrence, "room" | "location">): str
 /** Is `day` within the dates of the month `anchor` is in? */
 export const inMonth = (day: string, anchor: string) => day.slice(0, 7) === anchor.slice(0, 7);
 
-/** How far a day is from today, for "Today", "Tomorrow". */
+/** How far a day is from today, for "Today", "Tomorrow" (in the site's language). */
 export function relativeDayName(day: string, today = nyToday()): string | null {
   const n = dayNumber(day) - dayNumber(today);
-  return n === 0 ? "Today" : n === 1 ? "Tomorrow" : n === -1 ? "Yesterday" : null;
+  return n === 0 ? t("Today") : n === 1 ? t("Tomorrow") : n === -1 ? t("Yesterday") : null;
+}
+
+/**
+ * A room booking in the way, as the server's clashWhen (services/calendarRooms.ts) words it, in the
+ * site's language: "Tue, Dec 8, 2pm – 3pm", "Tue, Dec 8 (all day)". `text` (the server's English) when
+ * the days and times didn't come with it.
+ */
+export function clashText(w: { allDay?: boolean; startDate?: string; startTime?: string | null; endDate?: string; endTime?: string | null; text: string }): string {
+  if (!w.startDate || !w.endDate) return w.text;
+  if (w.allDay)
+    return w.startDate === w.endDate
+      ? t("{day} (all day)", { day: shortDay(w.startDate) })
+      : t("{from} – {to} (all day)", { from: shortDay(w.startDate), to: shortDay(w.endDate) });
+  if (!w.startTime || !w.endTime) return w.text;
+  if (w.startDate === w.endDate) return `${shortDay(w.startDate)}, ${formatTime(w.startTime)} – ${formatTime(w.endTime)}`;
+  return `${shortDay(w.startDate)} ${formatTime(w.startTime)} – ${shortDay(w.endDate)} ${formatTime(w.endTime)}`;
+}
+
+// ── Repeat rules in words, in the site's language ────────────────────────
+// lib/recurrence.ts (shared with the server, which words its emails and Outlook in English) has the
+// English; these say the same in the person's language, a whole sentence per pattern.
+
+const NTH_WORDS: Record<Nth, string> = {
+  1: tKey("first"),
+  2: tKey("second"),
+  3: tKey("third"),
+  4: tKey("fourth"),
+  5: tKey("fifth"),
+  [-1]: tKey("last"),
+  [-2]: tKey("second-to-last"),
+};
+/** "first", "second", … "last", "second-to-last". */
+export const nthWord = (n: Nth) => t(NTH_WORDS[n]);
+
+/** "a", "a and b", "a, b and c". */
+export function listText(words: string[]): string {
+  if (words.length <= 1) return words.join("");
+  return t("{list} and {last}", { list: words.slice(0, -1).join(", "), last: words[words.length - 1] });
+}
+
+const dayList = (days: number[]) => listText(days.map((d) => dayName(d)));
+
+/** Which days of the week, as recurrence's weekdaysWords sorts them out. */
+function weekdaysKind(days: number[]): "all" | "weekdays" | "weekends" | "some" {
+  const set = [...new Set(days)].sort((a, b) => a - b).join();
+  return set === "0,1,2,3,4,5,6" ? "all" : set === "1,2,3,4,5" ? "weekdays" : set === "0,6" ? "weekends" : "some";
+}
+
+function nthOfText(of: NthOf): string {
+  if (typeof of === "number") return dayName(of);
+  return of === "day" ? t("day") : of === "weekday" ? t("weekday") : t("weekend day");
+}
+
+/** "day 9", "the last day", "the second Tuesday". */
+export function monthDayText(md: MonthDay): string {
+  if (md.kind === "day") return md.day === -1 ? t("the last day") : t("day {d}", { d: md.day });
+  return t("the {nth} {of}", { nth: nthWord(md.nth), of: nthOfText(md.of) });
+}
+
+/** recurrence.describeRule in the site's language: "Every 2 weeks on Monday and Wednesday, until Dec 31, 2026". */
+export function ruleText(start: string, input: Recurrence): string {
+  const rule = canonicalRule(start, input);
+  const n = rule.interval;
+  const one = n === 1;
+  let text: string;
+  if (rule.freq === "daily") {
+    const only = rule.weekdays;
+    if (!only) text = one ? t("Every day") : t("Every {n} days", { n });
+    else if (one) text = only.join() === "1,2,3,4,5" ? t("Every weekday") : t("Every {days}", { days: dayList(only) });
+    else {
+      const kind = weekdaysKind(only);
+      text =
+        kind === "weekdays"
+          ? t("Every {n} days, on weekdays only", { n })
+          : kind === "weekends"
+            ? t("Every {n} days, on weekends only", { n })
+            : t("Every {n} days, on {days} only", { n, days: dayList([...new Set(only)].sort((a, b) => a - b)) });
+    }
+  } else if (rule.freq === "weekly") {
+    const days = rule.weekdays!;
+    const kind = weekdaysKind(days);
+    if (kind === "all") text = one ? t("Every week on every day") : t("Every {n} weeks on every day", { n });
+    else if (kind === "weekdays") text = one ? t("Every week on weekdays") : t("Every {n} weeks on weekdays", { n });
+    else if (kind === "weekends") text = one ? t("Every week on weekends") : t("Every {n} weeks on weekends", { n });
+    else {
+      const list = dayList([...new Set(days)].sort((a, b) => a - b));
+      text = one ? t("Every week on {days}", { days: list }) : t("Every {n} weeks on {days}", { n, days: list });
+    }
+  } else if (rule.freq === "monthly") {
+    const when = monthDayText(rule.monthDay!);
+    text = one ? t("Every month on {when}", { when }) : t("Every {n} months on {when}", { n, when });
+  } else {
+    const md = rule.monthDay!;
+    const months = rule.months!.map((m) => monthName(m));
+    if (md.kind === "day" && md.day !== -1 && months.length === 1)
+      text = one ? t("Every year on {month} {day}", { month: months[0], day: md.day }) : t("Every {n} years on {month} {day}", { n, month: months[0], day: md.day });
+    else {
+      const when = monthDayText(md);
+      const list = listText(months);
+      text = one ? t("Every year on {when} of {months}", { when, months: list }) : t("Every {n} years on {when} of {months}", { n, when, months: list });
+    }
+  }
+  if (rule.end.kind === "count") text = rule.end.count === 1 ? t("{rule}, once", { rule: text }) : t("{rule}, {n} times", { rule: text, n: rule.end.count });
+  if (rule.end.kind === "until") text = t("{rule}, until {date}", { rule: text, date: dayText(rule.end.date) });
+  return text;
+}
+
+/** A recurrence.repeatPresets choice's label in the site's language (the label it has, for a key this doesn't know). */
+export function presetText(start: string, preset: { key: string; label: string; rule: Recurrence | null }): string {
+  if (preset.key === "none") return t("Does not repeat");
+  if (preset.key === "weekdays") return t("Every weekday (Monday to Friday)");
+  return preset.rule ? ruleText(start, preset.rule) : preset.label;
+}
+
+/** recurrence.ruleProblem in the site's language. */
+export function ruleProblemText(start: string, rule: Recurrence): string | null {
+  const problem = ruleProblem(start, rule);
+  if (!problem) return null;
+  const said: Record<string, string> = {
+    "Choose how often it repeats.": t("Choose how often it repeats."),
+    [`Repeat every 1 to ${MAX_INTERVAL} days.`]: t("Repeat every 1 to {max} days.", { max: MAX_INTERVAL }),
+    [`Repeat every 1 to ${MAX_INTERVAL} weeks.`]: t("Repeat every 1 to {max} weeks.", { max: MAX_INTERVAL }),
+    [`Repeat every 1 to ${MAX_INTERVAL} months.`]: t("Repeat every 1 to {max} months.", { max: MAX_INTERVAL }),
+    [`Repeat every 1 to ${MAX_INTERVAL} years.`]: t("Repeat every 1 to {max} years.", { max: MAX_INTERVAL }),
+    "Choose days of the week.": t("Choose days of the week."),
+    "Choose months.": t("Choose months."),
+    "Choose a day of the month from 1 to 31.": t("Choose a day of the month from 1 to 31."),
+    "Choose first, second, third, fourth, fifth or last.": t("Choose first, second, third, fourth, fifth or last."),
+    [`End after 1 to ${MAX_COUNT} times.`]: t("End after 1 to {max} times.", { max: MAX_COUNT }),
+    "Choose the day it ends.": t("Choose the day it ends."),
+    "It can't stop repeating before it starts.": t("It can't stop repeating before it starts."),
+    "That pattern never happens. Check the day and the months.": t("That pattern never happens. Check the day and the months."),
+  };
+  return said[problem] ?? problem;
+}
+
+/** Why Outlook can't repeat a rule (recurrence.toGraphRecurrence's reason) in the site's language. */
+export function outlookReasonText(reason: string): string {
+  const said: Record<string, string> = {
+    "Outlook can't repeat every few days on some weekdays only.": t("Outlook can't repeat every few days on some weekdays only."),
+    "Outlook handles days 29–31 differently in short months. Choose “Last day”, or a day up to 28.": t(
+      "Outlook handles days 29–31 differently in short months. Choose “Last day”, or a day up to 28."
+    ),
+    "Outlook has no “fifth” or “second-to-last”.": t("Outlook has no “fifth” or “second-to-last”."),
+    "Outlook repeats a yearly event in one month only.": t("Outlook repeats a yearly event in one month only."),
+    "Outlook can't repeat on February 29.": t("Outlook can't repeat on February 29."),
+  };
+  return said[reason] ?? reason;
 }

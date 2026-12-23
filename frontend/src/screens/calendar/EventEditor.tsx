@@ -12,7 +12,8 @@ import { useAuth } from "@/lib/auth";
 import { useQuery } from "@tanstack/react-query";
 import { calendarApi, useCalendarCategories, useCalendarMutation, useCalendarRooms, useSites } from "@/lib/queries";
 import { addDays, canonicalRule, daysApart, presetKeyFor, repeatPresets, ruleProblem, toGraphRecurrence, type Recurrence } from "@/lib/recurrence";
-import { categoryColor, longDay, minutesOf, timeOf } from "@/lib/calendar";
+import { categoryColor, clashText, longDay, minutesOf, outlookReasonText, presetText, ruleProblemText, ruleText, timeOf } from "@/lib/calendar";
+import { t } from "@/lib/i18n";
 import type { CalendarEventInput, CalendarOccurrence, CalendarRoom, CalendarRoomAvailability, CalendarScope, CalendarSeries } from "@/lib/types";
 import { cn, errorMessage } from "@/lib/utils";
 import { CustomRepeat, EndFields, RepeatSummary, shapeFor, type EndDraft, type RuleShape } from "./RepeatFields";
@@ -128,28 +129,31 @@ const roomsFor = (rooms: CalendarRoom[], d: Pick<Draft, "allSites" | "siteIds">)
 /** The room choice as it stands: one that isn't at its sites any more (a site was unticked) is no choice. */
 const roomChoiceOf = (d: Draft, here: CalendarRoom[]) => (d.room === "other" || here.some((r) => r.id === d.room) ? d.room : "");
 
-/** "Main Office", or "one of its sites" when its rooms are at more than one. */
-const roomPlace = (here: CalendarRoom[]) => (new Set(here.map((r) => r.site.id)).size === 1 ? here[0].site.name : "one of its sites");
+/** "Main Office", or null when its rooms are at more than one site. */
+const roomSite = (here: CalendarRoom[]) => (new Set(here.map((r) => r.site.id)).size === 1 ? here[0].site.name : null);
 
 /** The first thing wrong with the draft, in words, or null. */
 function problemOf(
   d: Draft, rule: Recurrence | null, scope: CalendarScope | null, splitDay: string | null, everySite: boolean,
   room: { here: CalendarRoom[]; choice: string; taken: CalendarRoomAvailability | null }
 ): string | null {
-  if (!d.title.trim()) return "Give the event a title.";
-  if (!d.startDate || !d.endDate) return "Choose the days.";
-  if (!d.allDay && (!d.startTime || !d.endTime)) return "Choose the times, or make it all day.";
-  if (`${d.endDate} ${d.allDay ? "" : d.endTime}` < `${d.startDate} ${d.allDay ? "" : d.startTime}`) return "It can't end before it starts.";
-  if (scope !== "this" && !d.allSites && d.siteIds.length === 0) return everySite ? "Choose at least one site, or make it for every site." : "Choose at least one of your sites.";
-  if (scope !== "this" && d.allSites && !everySite) return "Only an Admin can add events for every site.";
-  if (scope === "following" && splitDay && d.startDate < splitDay) return `From this one on starts on or after ${longDay(splitDay)}.`;
+  if (!d.title.trim()) return t("Give the event a title.");
+  if (!d.startDate || !d.endDate) return t("Choose the days.");
+  if (!d.allDay && (!d.startTime || !d.endTime)) return t("Choose the times, or make it all day.");
+  if (`${d.endDate} ${d.allDay ? "" : d.endTime}` < `${d.startDate} ${d.allDay ? "" : d.startTime}`) return t("It can't end before it starts.");
+  if (scope !== "this" && !d.allSites && d.siteIds.length === 0) return everySite ? t("Choose at least one site, or make it for every site.") : t("Choose at least one of your sites.");
+  if (scope !== "this" && d.allSites && !everySite) return t("Only an Admin can add events for every site.");
+  if (scope === "following" && splitDay && d.startDate < splitDay) return t("From this one on starts on or after {day}.", { day: longDay(splitDay) });
   if (rule) {
-    const problem = ruleProblem(d.startDate, rule);
+    const problem = ruleProblemText(d.startDate, rule);
     if (problem) return problem;
   }
   // At a site with rooms, it's in one of them or somewhere else (Other). An event for every site needn't say.
-  if (scope !== "this" && !d.allSites && room.here.length && !room.choice) return `Choose a room at ${roomPlace(room.here)}, or Other.`;
-  if (room.taken) return `The ${room.taken.name} is booked then. Choose another room or time.`;
+  if (scope !== "this" && !d.allSites && room.here.length && !room.choice) {
+    const site = roomSite(room.here);
+    return site ? t("Choose a room at {site}, or Other.", { site }) : t("Choose a room at one of its sites, or Other.");
+  }
+  if (room.taken) return t("The {room} is booked then. Choose another room or time.", { room: room.taken.name });
   return null;
 }
 
@@ -176,6 +180,9 @@ function EditorDialog({ target, onClose }: { target: EditorTarget; onClose: () =
   const scope = target.mode === "edit" ? target.scope : null;
   const single = scope === "this" && target.mode === "edit" && Boolean(target.series.recurrence);
   const splitDay = target.mode === "edit" && scope === "following" ? target.occ?.date ?? null : null;
+  // How the series repeats, in the person's language (the server's repeatText is English).
+  const seriesRepeat =
+    target.mode === "edit" ? (target.series.recurrence ? ruleText(target.series.startDate, target.series.recurrence) : (target.series.repeatText ?? "")) : "";
   const rule = useMemo(() => (single ? null : ruleOf(draft)), [draft, single]);
   // Rooms: shown when one of its sites has them; a day changed on its own keeps the series' room.
   const { data: rooms } = useCalendarRooms();
@@ -188,7 +195,7 @@ function EditorDialog({ target, onClose }: { target: EditorTarget; onClose: () =
   const outlookProblem = useMemo(() => {
     if (!rule || !draft.startDate || ruleProblem(draft.startDate, rule)) return null;
     const mapped = toGraphRecurrence(draft.startDate, rule);
-    return mapped.ok ? null : mapped.reason;
+    return mapped.ok ? null : outlookReasonText(mapped.reason);
   }, [rule, draft.startDate]);
   const teamsLocked = target.mode === "edit" && Boolean(target.series.teamsJoinUrl);
   const presets = useMemo(() => repeatPresets(draft.startDate || "2026-01-01"), [draft.startDate]);
@@ -243,14 +250,14 @@ function EditorDialog({ target, onClose }: { target: EditorTarget; onClose: () =
     };
     save.mutate(input, {
       onSuccess: () => {
-        toast(target.mode === "new" ? `Added “${input.title}”` : "Saved");
+        toast(target.mode === "new" ? t("Added “{title}”", { title: input.title }) : t("Saved"));
         onClose();
       },
-      onError: (e) => setError(errorMessage(e, "Couldn't save the event. Try again.")),
+      onError: (e) => setError(errorMessage(e, t("Couldn't save the event. Try again."))),
     });
   }
 
-  const title = target.mode === "new" ? "New event" : single ? "Edit this event" : scope === "following" ? "Edit this and following" : "Edit event";
+  const title = target.mode === "new" ? t("New event") : single ? t("Edit this event") : scope === "following" ? t("Edit this and following") : t("Edit event");
 
   return (
     <ResponsiveDialog
@@ -262,9 +269,9 @@ function EditorDialog({ target, onClose }: { target: EditorTarget; onClose: () =
       footer={
         <>
           {(error || (touched && problem)) && <p className="mr-auto hidden text-label font-semibold text-status-redText md:block">{error ?? problem}</p>}
-          <Button variant="secondary" onClick={onClose} className="min-h-[48px] flex-1 md:min-h-0 md:flex-none">Cancel</Button>
+          <Button variant="secondary" onClick={onClose} className="min-h-[48px] flex-1 md:min-h-0 md:flex-none">{t("Cancel")}</Button>
           <Button onClick={submit} disabled={save.isPending} className="min-h-[48px] flex-1 md:min-h-0 md:flex-none">
-            {save.isPending ? "Saving…" : target.mode === "new" ? "Add event" : "Save"}
+            {save.isPending ? t("Saving…") : target.mode === "new" ? t("Add event") : t("Save")}
           </Button>
         </>
       }
@@ -272,11 +279,11 @@ function EditorDialog({ target, onClose }: { target: EditorTarget; onClose: () =
       <div className="space-y-5 pb-2">
         {(error || (touched && problem)) && <p className="rounded-input bg-status-redBg px-3 py-2 text-label font-semibold text-status-redText md:hidden">{error ?? problem}</p>}
 
-        <Field label="Title">
+        <Field label={t("Title")}>
           <Input
             value={draft.title}
             onChange={(e) => set({ title: e.target.value })}
-            placeholder="What's happening"
+            placeholder={t("What's happening")}
             maxLength={160}
             autoFocus={target.mode === "new"}
             className="min-h-[44px] text-body-lg font-semibold md:min-h-10"
@@ -286,14 +293,14 @@ function EditorDialog({ target, onClose }: { target: EditorTarget; onClose: () =
         {/* When */}
         <section className="space-y-3">
           <div className="flex items-center justify-between gap-3">
-            <Label className="mb-0">When</Label>
+            <Label className="mb-0">{t("When")}</Label>
             <label className="flex items-center gap-2 text-body font-semibold text-ink">
-              All day <Switch checked={draft.allDay} onCheckedChange={(allDay) => set({ allDay })} />
+              {t("All day")} <Switch checked={draft.allDay} onCheckedChange={(allDay) => set({ allDay })} />
             </label>
           </div>
           <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-            <WhenField label="Starts" date={draft.startDate} time={draft.startTime} allDay={draft.allDay} onDate={setStartDate} onTime={setStartTime} />
-            <WhenField label="Ends" date={draft.endDate} time={draft.endTime} allDay={draft.allDay} min={draft.startDate} onDate={(endDate) => set({ endDate })} onTime={(endTime) => set({ endTime })} />
+            <WhenField label={t("Starts")} dayLabel={t("Starts day")} timeLabel={t("Starts time")} date={draft.startDate} time={draft.startTime} allDay={draft.allDay} onDate={setStartDate} onTime={setStartTime} />
+            <WhenField label={t("Ends")} dayLabel={t("Ends day")} timeLabel={t("Ends time")} date={draft.endDate} time={draft.endTime} allDay={draft.allDay} min={draft.startDate} onDate={(endDate) => set({ endDate })} onTime={(endTime) => set({ endTime })} />
           </div>
         </section>
 
@@ -302,12 +309,19 @@ function EditorDialog({ target, onClose }: { target: EditorTarget; onClose: () =
           <p className="flex items-start gap-2 rounded-input bg-navsel/50 px-3 py-2.5 text-label text-ink">
             <Repeat className="mt-0.5 h-4 w-4 shrink-0" />
             <span>
-              Part of a series ({target.series.repeatText}). These changes are for {target.occ ? longDay(target.occ.date) : "this day"} only. To change how it repeats, who it's for or its category, edit all events.
+              {target.occ
+                ? t("Part of a series ({repeat}). These changes are for {day} only. To change how it repeats, who it's for or its category, edit all events.", {
+                    repeat: seriesRepeat,
+                    day: longDay(target.occ.date),
+                  })
+                : t("Part of a series ({repeat}). These changes are for this day only. To change how it repeats, who it's for or its category, edit all events.", {
+                    repeat: seriesRepeat,
+                  })}
             </span>
           </p>
         ) : (
           <section className="space-y-3">
-            <Field label="Repeat">
+            <Field label={t("Repeat")}>
               <Select
                 value={draft.repeatKey}
                 onChange={(e) => {
@@ -319,19 +333,19 @@ function EditorDialog({ target, onClose }: { target: EditorTarget; onClose: () =
                 className="min-h-[44px] md:min-h-9"
               >
                 {presets.map((p) => (
-                  <option key={p.key} value={p.key}>{p.label}</option>
+                  <option key={p.key} value={p.key}>{presetText(draft.startDate || "2026-01-01", p)}</option>
                 ))}
-                <option value="custom">Custom…</option>
+                <option value="custom">{t("Custom…")}</option>
               </Select>
             </Field>
             {draft.repeatKey === "custom" && <CustomRepeat value={draft.custom} start={draft.startDate} onChange={(custom) => set({ custom })} />}
             {rule && (
               <>
                 <EndFields value={draft.end} start={draft.startDate} onChange={(end) => set({ end })} />
-                <RepeatSummary rule={rule} start={draft.startDate} problem={draft.startDate ? ruleProblem(draft.startDate, rule) : null} />
+                <RepeatSummary rule={rule} start={draft.startDate} problem={draft.startDate ? ruleProblemText(draft.startDate, rule) : null} />
                 {outlookProblem && (
                   <p className="rounded-input bg-status-amberBg px-3 py-2 text-label text-status-amberText">
-                    {outlookProblem} So this event will stay on this calendar and won't be sent to people's Outlook.
+                    {t("{problem} So this event will stay on this calendar and won't be sent to people's Outlook.", { problem: outlookProblem })}
                   </p>
                 )}
               </>
@@ -343,14 +357,19 @@ function EditorDialog({ target, onClose }: { target: EditorTarget; onClose: () =
           <>
             {/* Who sees it */}
             <section className="space-y-2">
-              <Label>{everySite ? "Who it's for" : "Sites"}</Label>
+              <Label>{everySite ? t("Who it's for") : t("Sites")}</Label>
               {everySite ? (
                 <div role="radiogroup" className="grid grid-cols-2 gap-2">
-                  <Choice on={draft.allSites} onClick={() => set({ allSites: true })} title="Every site" hint="Everyone sees it" />
-                  <Choice on={!draft.allSites} onClick={() => set({ allSites: false })} title="Chosen sites" hint={draft.allSites ? "Only people at those sites" : `${draft.siteIds.length} chosen`} />
+                  <Choice on={draft.allSites} onClick={() => set({ allSites: true })} title={t("Every site")} hint={t("Everyone sees it")} />
+                  <Choice
+                    on={!draft.allSites}
+                    onClick={() => set({ allSites: false })}
+                    title={t("Chosen sites")}
+                    hint={draft.allSites ? t("Only people at those sites") : t("{n} chosen", { n: draft.siteIds.length })}
+                  />
                 </div>
               ) : (
-                <p className="text-label text-muted">Only people at these sites see it. Events for every site are added by an Admin.</p>
+                <p className="text-label text-muted">{t("Only people at these sites see it. Events for every site are added by an Admin.")}</p>
               )}
               {!draft.allSites && (
                 <CheckboxList
@@ -364,9 +383,9 @@ function EditorDialog({ target, onClose }: { target: EditorTarget; onClose: () =
 
             {/* Category */}
             <section>
-              <Label>Category</Label>
+              <Label>{t("Category")}</Label>
               <div className="flex flex-wrap gap-1.5">
-                <CategoryChip on={draft.categoryId === null} color={categoryColor(null)} label="None" onClick={() => set({ categoryId: null })} />
+                <CategoryChip on={draft.categoryId === null} color={categoryColor(null)} label={t("None")} onClick={() => set({ categoryId: null })} />
                 {(categories ?? []).map((c) => (
                   <CategoryChip key={c.id} on={draft.categoryId === c.id} color={categoryColor(c.colorSlot)} label={c.name} onClick={() => set({ categoryId: c.id })} />
                 ))}
@@ -383,9 +402,11 @@ function EditorDialog({ target, onClose }: { target: EditorTarget; onClose: () =
             <span className="flex gap-2.5">
               <Video className="mt-0.5 h-4 w-4 shrink-0 text-muted" />
               <span>
-                <span className="block text-body font-semibold text-ink">Teams meeting</span>
+                <span className="block text-body font-semibold text-ink">{t("Teams meeting")}</span>
                 <span className="block text-micro text-muted">
-                  {teamsLocked ? "This event's Outlook invite has a Teams link. Outlook can't take it away." : "The Outlook invite gets a link to join on Teams. Once it's sent, it can't be removed."}
+                  {teamsLocked
+                    ? t("This event's Outlook invite has a Teams link. Outlook can't take it away.")
+                    : t("The Outlook invite gets a link to join on Teams. Once it's sent, it can't be removed.")}
                 </span>
               </span>
             </span>
@@ -397,11 +418,11 @@ function EditorDialog({ target, onClose }: { target: EditorTarget; onClose: () =
           <RoomField rooms={roomsHere} choice={roomChoice} availability={availability} optional={draft.allSites} onChange={(room) => set({ room })} />
         )}
 
-        <Field label={roomChoice && roomChoice !== "other" ? "Location (optional)" : "Location"}>
-          <Input value={draft.location} onChange={(e) => set({ location: e.target.value })} placeholder="Room, building or address" maxLength={200} className="min-h-[44px] md:min-h-9" />
+        <Field label={roomChoice && roomChoice !== "other" ? t("Location (optional)") : t("Location")}>
+          <Input value={draft.location} onChange={(e) => set({ location: e.target.value })} placeholder={t("Room, building or address")} maxLength={200} className="min-h-[44px] md:min-h-9" />
         </Field>
-        <Field label="Notes">
-          <Textarea value={draft.description} onChange={(e) => set({ description: e.target.value })} placeholder="Anything people should know" maxLength={4000} rows={4} />
+        <Field label={t("Notes")}>
+          <Textarea value={draft.description} onChange={(e) => set({ description: e.target.value })} placeholder={t("Anything people should know")} maxLength={4000} rows={4} />
         </Field>
       </div>
     </ResponsiveDialog>
@@ -421,8 +442,8 @@ function useRoomAvailability(enabled: boolean, d: Draft, rule: Recurrence | null
   });
   const [settled, setSettled] = useState(key);
   useEffect(() => {
-    const t = setTimeout(() => setSettled(key), 350);
-    return () => clearTimeout(t);
+    const timer = setTimeout(() => setSettled(key), 350);
+    return () => clearTimeout(timer);
   }, [key]);
   const { data } = useQuery({
     queryKey: ["calendar", "rooms", "availability", settled],
@@ -450,20 +471,34 @@ function RoomField({
 }) {
   const oneSite = new Set(rooms.map((r) => r.site.id)).size === 1;
   return (
-    <section className="space-y-2" aria-label="Room">
+    <section className="space-y-2" aria-label={t("Room")}>
       <Label className="mb-0">
-        {oneSite ? `Room at ${rooms[0].site.name}` : "Room"}
-        {optional ? " (optional)" : ""}
+        {oneSite
+          ? optional
+            ? t("Room at {site} (optional)", { site: rooms[0].site.name })
+            : t("Room at {site}", { site: rooms[0].site.name })
+          : optional
+            ? t("Room (optional)")
+            : t("Room")}
       </Label>
       <div role="radiogroup" className="grid grid-cols-1 gap-2 sm:grid-cols-3">
         {rooms.map((r) => {
           const a = availability?.find((x) => x.id === r.id);
           const booked = a?.free === false;
-          const by = a?.booked?.outlook
-            ? `${a.booked.title ? `${a.booked.title}, ` : ""}in Outlook, `
-            : a?.booked?.title
-              ? `${a.booked.title}${a.booked.pending ? " (waiting on approval)" : ""}, `
-              : "";
+          const b = a?.booked;
+          // The server sends the clash's days and times along with its English text (services/calendarRooms.ts clashView).
+          const when = b ? clashText(b as typeof b & { allDay?: boolean; startDate?: string; startTime?: string | null; endDate?: string; endTime?: string | null }) : "";
+          const bookedText = !b
+            ? t("Booked: {when}", { when })
+            : b.outlook
+              ? b.title
+                ? t("Booked: {title}, in Outlook, {when}", { title: b.title, when })
+                : t("Booked: in Outlook, {when}", { when })
+              : b.title
+                ? b.pending
+                  ? t("Booked: {title} (waiting on approval), {when}", { title: b.title, when })
+                  : t("Booked: {title}, {when}", { title: b.title, when })
+                : t("Booked: {when}", { when });
           return (
             <button
               key={r.id}
@@ -489,7 +524,7 @@ function RoomField({
                 {!oneSite && <span className="font-normal text-muted">· {r.site.name}</span>}
               </span>
               <span className={cn("mt-0.5 block text-micro", booked ? "text-status-redText" : a?.free ? "text-status-greenText" : "text-muted")}>
-                {booked ? `Booked: ${by}${a?.booked?.text ?? ""}` : a?.free ? "Free then" : "Checking…"}
+                {booked ? bookedText : a?.free ? t("Free then") : t("Checking…")}
               </span>
             </button>
           );
@@ -501,8 +536,8 @@ function RoomField({
           onClick={() => onChange("other")}
           className={cn("rounded-input border px-3 py-2 text-left transition-colors", choice === "other" ? "border-navy bg-navsel/60 dark:border-white/60" : "border-hairline hover:bg-rowhover")}
         >
-          <span className="block text-body font-semibold text-ink">{optional ? "No room" : "Other"}</span>
-          <span className="mt-0.5 block text-micro text-muted">{optional ? "Doesn't book a room" : "Not in a conference room"}</span>
+          <span className="block text-body font-semibold text-ink">{optional ? t("No room") : t("Other")}</span>
+          <span className="mt-0.5 block text-micro text-muted">{optional ? t("Doesn't book a room") : t("Not in a conference room")}</span>
         </button>
       </div>
     </section>
@@ -510,9 +545,11 @@ function RoomField({
 }
 
 function WhenField({
-  label, date, time, allDay, min, onDate, onTime,
+  label, dayLabel, timeLabel, date, time, allDay, min, onDate, onTime,
 }: {
   label: string;
+  dayLabel: string;
+  timeLabel: string;
   date: string;
   time: string;
   allDay: boolean;
@@ -524,8 +561,8 @@ function WhenField({
     <div>
       <p className="mb-1 text-caption font-semibold text-muted">{label}</p>
       <div className="flex gap-2">
-        <Input type="date" value={date} min={min} onChange={(e) => onDate(e.target.value)} aria-label={`${label} day`} className="min-h-[44px] min-w-0 flex-1 md:min-h-9" />
-        {!allDay && <Input type="time" step={300} value={time} onChange={(e) => onTime(e.target.value)} aria-label={`${label} time`} className="min-h-[44px] w-[128px] md:min-h-9" />}
+        <Input type="date" value={date} min={min} onChange={(e) => onDate(e.target.value)} aria-label={dayLabel} className="min-h-[44px] min-w-0 flex-1 md:min-h-9" />
+        {!allDay && <Input type="time" step={300} value={time} onChange={(e) => onTime(e.target.value)} aria-label={timeLabel} className="min-h-[44px] w-[128px] md:min-h-9" />}
       </div>
     </div>
   );
