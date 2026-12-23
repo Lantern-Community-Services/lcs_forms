@@ -14,7 +14,7 @@ import { useToast } from "@/components/ui/toast";
 import { MoveInDialog } from "@/components/residency/Dialogs";
 import { SitePicker, useSiteSelection } from "@/lib/site";
 import { useAuth } from "@/lib/auth";
-import { fmtDay, residencyApi, shortRelation, useResidencyFor, useResidencyMeta, useResidencyRefresh, useUnits, type UnitRow } from "@/lib/residency";
+import { fmtDay, optionLabel, residencyApi, shortRelation, useResidencyFor, useResidencyMeta, useResidencyRefresh, useUnits, type UnitRow } from "@/lib/residency";
 import { useVacancyMatches, type VacancyMatch } from "@/lib/applicants";
 import { cn, errorMessage } from "@/lib/utils";
 import { t } from "@/lib/i18n";
@@ -287,18 +287,18 @@ function BulkDialog({ siteCode, onClose }: { siteCode: string; onClose: () => vo
 /** Who fits a vacant unit: people ready to move in by name, then how many applicants. */
 function MatchLine({ m }: { m?: VacancyMatch }) {
   if (!m || (!m.ready.length && !m.applicants.length)) return null;
-  const type = m.unitType?.toLowerCase() ?? "unit";
+  const type = m.unitType ? optionLabel(m.unitType).toLowerCase() : t("unit");
   return (
     <span className="block text-micro text-ink">
       {m.ready.length > 0 && (
         <>
-          <span className="font-semibold">Ready for this {type}:</span> {m.ready.map((r) => r.name).join(", ")}
+          <span className="font-semibold">{t("Ready for this {type}:", { type })}</span> {m.ready.map((r) => r.name).join(", ")}
         </>
       )}
       {m.ready.length > 0 && m.applicants.length > 0 && " · "}
       {m.applicants.length > 0 && (
         <Link to="/roster/applicants" className="text-accent hover:underline">
-          {m.applicants.length} {m.applicants.length === 1 ? "applicant needs" : "applicants need"} a {type}
+          {m.applicants.length === 1 ? t("1 applicant needs a {type}", { type }) : t("{n} applicants need a {type}", { n: m.applicants.length, type })}
         </Link>
       )}
     </span>

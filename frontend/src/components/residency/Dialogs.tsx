@@ -208,7 +208,7 @@ export function MoveInDialog({
                       }
                     >
                       {r.name}
-                      {r.moveInPlanned && <span className="font-normal text-muted"> · planned {fmtDay(r.moveInPlanned)}</span>}
+                      {r.moveInPlanned && <span className="font-normal text-muted"> · {t("planned {date}", { date: fmtDay(r.moveInPlanned) })}</span>}
                     </Button>
                   ))}
                 </div>

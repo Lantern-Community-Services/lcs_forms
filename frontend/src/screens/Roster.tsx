@@ -568,8 +568,8 @@ export function RosterPage() {
             <DropdownMenuItem onSelect={() => setAdding(true)} className="min-h-[44px] items-start">
               <UserPlus className="mt-0.5 h-4 w-4 shrink-0 text-muted" />
               <span>
-                <span className="block font-semibold">Resident</span>
-                <span className="block text-micro text-muted">Someone living here now</span>
+                <span className="block font-semibold">{t("Resident")}</span>
+                <span className="block text-micro text-muted">{t("Someone living here now")}</span>
               </span>
             </DropdownMenuItem>
           )}
@@ -1186,7 +1186,7 @@ const ApplicantRow = memo(function ApplicantRow({
         {/* Move in takes the Status column too. */}
         {!canMoveIn && (
           <span className="hidden min-w-0 lg:flex lg:items-center">
-            <span className="truncate rounded-pill bg-navsel px-2 py-0.5 text-micro font-bold text-accent dark:text-white" title={accepted ? "Accepted" : stage}>
+            <span className="truncate rounded-pill bg-navsel px-2 py-0.5 text-micro font-bold text-accent dark:text-white" title={accepted ? t("Accepted") : stage}>
               {accepted ? "Accepted" : stage}
             </span>
           </span>
