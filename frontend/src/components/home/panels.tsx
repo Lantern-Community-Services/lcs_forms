@@ -5,6 +5,7 @@ import { formIcon } from "@/lib/formIcons";
 import type { HomeActivityItem, HomeAppTile, HomeAttentionItem, HomeData } from "@/lib/types";
 import { cn } from "@/lib/utils";
 import { reloadHint } from "@/lib/device";
+import { dateFormat, t } from "@/lib/i18n";
 
 /**
  * The Forms home's panels: what needs the person, what happened lately, code
@@ -90,22 +91,22 @@ export function AttentionPanel({ home, loading, failed, checking = false, unchec
   const warn = items.some((a) => a.tone === "warn");
   return (
     <section id="attention" data-tour="home-attention" className={cn("enter-up flex min-w-0 flex-col rounded-card border border-hairline bg-surface shadow-card", className)}>
-      <PanelHeader title="Needs your attention" count={items.length} tone={warn ? "warn" : undefined}>
-        {!compact && items.some((a) => a.kind === "roster") && <PanelLink to="/roster/review">Open Review</PanelLink>}
+      <PanelHeader title={t("Needs your attention")} count={items.length} tone={warn ? "warn" : undefined}>
+        {!compact && items.some((a) => a.kind === "roster") && <PanelLink to="/roster/review">{t("Open Review")}</PanelLink>}
       </PanelHeader>
       {loading ? (
-        <PanelNote>Checking…</PanelNote>
+        <PanelNote>{t("Checking…")}</PanelNote>
       ) : failed ? (
-        <PanelNote>This didn't load. {reloadHint()}</PanelNote>
+        <PanelNote>{t("This didn't load.")} {reloadHint()}</PanelNote>
       ) : items.length === 0 && checking && toCome === 0 ? (
-        <PanelNote>Checking your forms…</PanelNote>
+        <PanelNote>{t("Checking your forms…")}</PanelNote>
       ) : items.length === 0 && unchecked ? (
-        <PanelNote>Your forms couldn't be checked. Trying again shortly.</PanelNote>
+        <PanelNote>{t("Your forms couldn't be checked. Trying again shortly.")}</PanelNote>
       ) : items.length === 0 && toCome === 0 ? (
         <div className="flex flex-1 flex-col items-center justify-center gap-1.5 px-5 py-7 text-center">
           <CheckCircle2 className="h-6 w-6 text-status-greenDot" />
-          <p className="text-body font-bold text-ink">You're all caught up</p>
-          <p className="text-label text-muted">Anything that needs you will show up here.</p>
+          <p className="text-body font-bold text-ink">{t("You're all caught up")}</p>
+          <p className="text-label text-muted">{t("Anything that needs you will show up here.")}</p>
         </div>
       ) : (
         <ul>
@@ -152,9 +153,9 @@ export function AttentionPanel({ home, loading, failed, checking = false, unchec
 export function dayLabel(d: Date) {
   const start = (x: Date) => new Date(x.getFullYear(), x.getMonth(), x.getDate()).getTime();
   const diff = Math.round((start(new Date()) - start(d)) / 86400_000);
-  if (diff === 0) return "Today";
-  if (diff === 1) return "Yesterday";
-  return d.toLocaleDateString("en-US", { weekday: "short", month: "short", day: "numeric" });
+  if (diff === 0) return t("Today");
+  if (diff === 1) return t("Yesterday");
+  return dateFormat({ weekday: "short", month: "short", day: "numeric" }).format(d);
 }
 
 export function initials(name: string) {
@@ -180,9 +181,9 @@ export function ActivityPanel({ home, loading, failed, limit, wideLimit, classNa
   let lastDay = "";
   return (
     <section className={cn("enter-up flex min-w-0 flex-col rounded-card border border-hairline bg-surface shadow-card", className)}>
-      <PanelHeader title="Recent activity">
+      <PanelHeader title={t("Recent activity")}>
         {canFilter && (
-          <div className="flex rounded-input bg-subtle p-[3px]" role="group" aria-label="Whose activity">
+          <div className="flex rounded-input bg-subtle p-[3px]" role="group" aria-label={t("Whose activity")}>
             {[false, true].map((mine) => (
               <button
                 key={String(mine)}
@@ -194,20 +195,20 @@ export function ActivityPanel({ home, loading, failed, limit, wideLimit, classNa
                   justMe === mine ? "bg-surface font-bold text-ink shadow-card" : "font-semibold text-muted hover:text-ink"
                 )}
               >
-                {mine ? "Just me" : "My sites"}
+                {mine ? t("Just me") : t("My sites")}
               </button>
             ))}
           </div>
         )}
       </PanelHeader>
       {loading ? (
-        <PanelNote>Loading…</PanelNote>
+        <PanelNote>{t("Loading…")}</PanelNote>
       ) : failed ? (
-        <PanelNote>This didn't load. {reloadHint()}</PanelNote>
+        <PanelNote>{t("This didn't load.")} {reloadHint()}</PanelNote>
       ) : items.length === 0 ? (
         <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-3 px-4 py-5 xl:px-5">
-          <p className="text-label text-muted">Nothing yet. Forms you submit will show up here.</p>
-          <Link to="/forms" className="inline-flex min-h-[36px] shrink-0 items-center rounded-input border border-strongline bg-surface px-3.5 text-label font-bold text-ink hover:bg-rowhover touch:min-h-11">Find a form</Link>
+          <p className="text-label text-muted">{t("Nothing yet. Forms you submit will show up here.")}</p>
+          <Link to="/forms" className="inline-flex min-h-[36px] shrink-0 items-center rounded-input border border-strongline bg-surface px-3.5 text-label font-bold text-ink hover:bg-rowhover touch:min-h-11">{t("Find a form")}</Link>
         </div>
       ) : (
         <ul className="py-1">
@@ -231,7 +232,7 @@ export function ActivityPanel({ home, loading, failed, limit, wideLimit, classNa
 }
 
 function ActivityRow({ item, at }: { item: HomeActivityItem; at: Date }) {
-  const time = at.toLocaleTimeString("en-US", { hour: "numeric", minute: "2-digit" });
+  const time = dateFormat({ hour: "numeric", minute: "2-digit" }).format(at);
   const body = (
     <>
       <span
@@ -264,20 +265,20 @@ export function AppTiles({ tiles, className }: { tiles: HomeAppTile[]; className
   if (!tiles.length) return null;
   return (
     <div className={cn("grid gap-3 xl:gap-4", tiles.length === 1 ? "grid-cols-1" : "md:grid-cols-2", className)}>
-      {tiles.map((t) => {
-        const Icon = formIcon(t.icon ?? "clipboard");
+      {tiles.map((tile) => {
+        const Icon = formIcon(tile.icon ?? "clipboard");
         // The label usually names the form already ("Petty cash to hand over"); otherwise lead with the form.
-        const label = t.label.toLowerCase().includes(t.formTitle.toLowerCase()) ? t.label : `${t.formTitle} · ${t.label}`;
+        const label = tile.label.toLowerCase().includes(tile.formTitle.toLowerCase()) ? tile.label : `${tile.formTitle} · ${tile.label}`;
         return (
-          <Link key={t.id} to={t.href} className="enter-up flex min-h-[72px] min-w-0 items-center gap-3.5 rounded-card border border-hairline bg-surface px-4 py-3 shadow-card hover:border-strongline xl:px-5">
+          <Link key={tile.id} to={tile.href} className="enter-up flex min-h-[72px] min-w-0 items-center gap-3.5 rounded-card border border-hairline bg-surface px-4 py-3 shadow-card hover:border-strongline xl:px-5">
             <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-[10px] bg-subtle text-ink">
               <Icon className="h-5 w-5" aria-hidden />
             </span>
             <span className="min-w-0 flex-1">
               <span className="line-clamp-2 text-label leading-snug text-muted">{label}</span>
               <span className="flex min-w-0 items-baseline gap-1.5">
-                <span className="text-title-sm font-heading font-extrabold leading-tight text-ink">{t.value}</span>
-                {t.hint && <span className="truncate text-label text-muted">{t.hint}</span>}
+                <span className="text-title-sm font-heading font-extrabold leading-tight text-ink">{tile.value}</span>
+                {tile.hint && <span className="truncate text-label text-muted">{tile.hint}</span>}
               </span>
             </span>
             <ChevronRight className="h-4 w-4 shrink-0 text-muted" aria-hidden />
@@ -300,11 +301,10 @@ export function PhoneAttention({ home }: { home?: HomeData }) {
         <AttentionIcon item={items[0]} size="sm" />
         <span className="min-w-0 flex-1">
           <span className="block text-body-lg font-bold text-ink">
-            {items.length === 1 ? "1 thing needs your attention" : `${items.length} things need your attention`}
+            {items.length === 1 ? t("1 thing needs your attention") : t("{n} things need your attention", { n: items.length })}
           </span>
           <span className="block truncate text-label text-muted">
-            {items[0].title}
-            {items.length > 1 ? `, and ${items.length - 1} more` : ""}
+            {items.length > 1 ? t("{title}, and {n} more", { title: items[0].title, n: items.length - 1 }) : items[0].title}
           </span>
         </span>
         <ChevronDown className={cn("h-4 w-4 shrink-0 text-muted transition-transform", open && "rotate-180")} aria-hidden />

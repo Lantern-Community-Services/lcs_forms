@@ -29,6 +29,7 @@ import { fmtDay, useResidencyRefresh } from "@/lib/residency";
 import { SitePicker, useSiteSelection } from "@/lib/site";
 import { useSearchParam } from "@/lib/useSearchParam";
 import { cn, errorMessage, formatDate } from "@/lib/utils";
+import { t, tKey } from "@/lib/i18n";
 
 /**
  * Caseload (PlanStreet's "My Activities"): the residents you're case lead for,
@@ -52,11 +53,12 @@ export function CaseloadSection() {
   const qs = lead ? `?${new URLSearchParams({ lead })}` : "";
   return (
     <SectionTabsLayout
-      title="Caseload"
+      title={t("Caseload")}
+      // tour: the English names guided tours look for (data-tour="tab-…"), whatever the language.
       tabs={[
-        { to: `/caseload${qs}`, label: "Residents", end: true },
-        { to: `/caseload/tasks${qs}`, label: "To do", count: data?.totals.overdue },
-        ...(can("roster.archive") ? [{ to: "/caseload/unassigned", label: "Unassigned" }] : []),
+        { to: `/caseload${qs}`, label: t("Residents"), tour: "residents", end: true },
+        { to: `/caseload/tasks${qs}`, label: t("To do"), tour: "to do", count: data?.totals.overdue },
+        ...(can("roster.archive") ? [{ to: "/caseload/unassigned", label: t("Unassigned"), tour: "unassigned" }] : []),
       ]}
     />
   );
@@ -74,17 +76,17 @@ function LeadPicker({ lead }: { lead: CaseloadLead | undefined }) {
     <Select
       value={lead && !lead.self ? lead.id : ""}
       onChange={(e) => setLead(e.target.value || null)}
-      aria-label="Whose caseload"
+      aria-label={t("Whose caseload")}
       className="w-full md:w-[260px]"
-      options={[{ value: "", label: "My caseload" }, ...others.map((u) => ({ value: u.id, label: u.residents ? `${u.name} (${u.residents})` : u.name }))]}
+      options={[{ value: "", label: t("My caseload") }, ...others.map((u) => ({ value: u.id, label: u.residents ? `${u.name} (${u.residents})` : u.name }))]}
     />
   );
 }
 
 const SORTS = [
-  ["name", "Name"],
-  ["overdue", "Most overdue first"],
-  ["contact", "Longest since contact"],
+  ["name", tKey("Name")],
+  ["overdue", tKey("Most overdue first")],
+  ["contact", tKey("Longest since contact")],
 ] as const;
 
 function sorted(rows: CaseloadResident[], sort: string) {
@@ -105,34 +107,34 @@ export function CaseloadPage() {
   return (
     <Page className="max-w-[1000px]">
       <PageHeader
-        title="Caseload"
-        subtitle={who && !who.self ? `Residents ${who.name} is case lead for, at your sites.` : "The residents you're case lead for: where they live, what paperwork is due, and their last contact note."}
+        title={t("Caseload")}
+        subtitle={who && !who.self ? t("Residents {name} is case lead for, at your sites.", { name: who.name }) : t("The residents you're case lead for: where they live, what paperwork is due, and their last contact note.")}
         actions={data?.can.pickLead ? <LeadPicker lead={who} /> : undefined}
       />
       {error ? (
-        <EmptyState title="Couldn't load the caseload" hint={errorMessage(error, "Try again in a moment.")} />
+        <EmptyState title={t("Couldn't load the caseload")} hint={errorMessage(error, t("Try again in a moment."))} />
       ) : isLoading || !data ? (
         <LoadingState />
       ) : data.residents.length === 0 ? (
         <EmptyState
           icon={<Users className="h-8 w-8" />}
-          title={who?.self ? "Nobody on your caseload yet" : `${who?.name} has nobody here`}
-          hint={who?.self ? "Residents show here once their client information names you as case lead." : "Nobody at your sites names them as case lead."}
+          title={who?.self ? t("Nobody on your caseload yet") : t("{name} has nobody here", { name: who?.name })}
+          hint={who?.self ? t("Residents show here once their client information names you as case lead.") : t("Nobody at your sites names them as case lead.")}
         />
       ) : (
         <>
           <div className="mb-2 flex flex-wrap items-center gap-3">
             <p className="flex-1 text-micro text-muted">
               {[
-                `${data.totals.residents} ${data.totals.residents === 1 ? "resident" : "residents"}`,
-                data.totals.overdue ? `${data.totals.overdue} ${data.totals.overdue === 1 ? "task" : "tasks"} overdue` : null,
-                data.totals.away ? `${data.totals.away} away` : null,
-                data.totals.noRecentContact ? `${data.totals.noRecentContact} with no contact note in 30 days` : null,
+                data.totals.residents === 1 ? t("1 resident") : t("{n} residents", { n: data.totals.residents }),
+                data.totals.overdue ? (data.totals.overdue === 1 ? t("1 task overdue") : t("{n} tasks overdue", { n: data.totals.overdue })) : null,
+                data.totals.away ? t("{n} away", { n: data.totals.away }) : null,
+                data.totals.noRecentContact ? t("{n} with no contact note in 30 days", { n: data.totals.noRecentContact }) : null,
               ]
                 .filter(Boolean)
                 .join(" · ")}
             </p>
-            <Select value={sort} onChange={(e) => setSort(e.target.value === "name" ? null : e.target.value)} aria-label="Sort" className="w-[200px]" options={SORTS.map(([value, label]) => ({ value, label }))} />
+            <Select value={sort} onChange={(e) => setSort(e.target.value === "name" ? null : e.target.value)} aria-label={t("Sort")} className="w-[200px]" options={SORTS.map(([value, label]) => ({ value, label: t(label) }))} />
           </div>
           <Card className="px-4">
             <ul className="divide-y divide-hairline">
@@ -154,39 +156,40 @@ function ResidentRow({ r }: { r: CaseloadResident }) {
       <div className="min-w-0">
         <span className="flex flex-wrap items-center gap-1.5">
           <Link to={`/tenants/${r.id}`} className="text-body font-semibold text-accent hover:underline dark:text-white">{r.displayName}</Link>
-          {r.away && <Tag tone="amber" title={r.away.reason ?? undefined}>Away</Tag>}
-          {r.highAcuity && <Tag tone="red">High acuity</Tag>}
-          {!r.movedIn && <Tag tone="neutral">Not moved in</Tag>}
+          {r.away && <Tag tone="amber" title={r.away.reason ?? undefined}>{t("Away")}</Tag>}
+          {r.highAcuity && <Tag tone="red">{t("High acuity")}</Tag>}
+          {!r.movedIn && <Tag tone="neutral">{t("Not moved in")}</Tag>}
         </span>
         <span className="block text-micro text-muted">
-          {[r.site.name, r.unit && `Unit ${r.unit}`, r.movedInOn && `Moved in ${fmtDay(r.movedInOn)}`].filter(Boolean).join(" · ")}
+          {[r.site.name, r.unit && t("Unit {unit}", { unit: r.unit }), r.movedInOn && t("Moved in {date}", { date: fmtDay(r.movedInOn) })].filter(Boolean).join(" · ")}
         </span>
         {r.away && (
           <span className="block text-micro text-status-amberText">
-            Away since {fmtDay(r.away.since)}{r.away.reason ? ` · ${r.away.reason}` : ""}
+            {t("Away since {date}", { date: fmtDay(r.away.since) })}{r.away.reason ? ` · ${r.away.reason}` : ""}
           </span>
         )}
       </div>
       <div className="text-label leading-[17px]">
         {overdue > 0 ? (
           <span className="font-semibold text-status-redText">
-            {overdue} overdue{oldestOverdue ? ` · ${oldestOverdue.label} was due ${fmtDay(oldestOverdue.dueOn)}` : ""}
+            {t("{n} overdue", { n: overdue })}
+            {oldestOverdue ? ` · ${t("{task} was due {date}", { task: oldestOverdue.label, date: fmtDay(oldestOverdue.dueOn) })}` : ""}
           </span>
         ) : next ? (
-          <span className="text-ink">Next: {next.label}, {fmtDay(next.dueOn)}</span>
+          <span className="text-ink">{t("Next: {task}, {date}", { task: next.label, date: fmtDay(next.dueOn) })}</span>
         ) : (
-          <span className="text-muted">No paperwork open</span>
+          <span className="text-muted">{t("No paperwork open")}</span>
         )}
-        {overdue > 0 && next && <span className="block text-muted">Next: {next.label}, {fmtDay(next.dueOn)}</span>}
+        {overdue > 0 && next && <span className="block text-muted">{t("Next: {task}, {date}", { task: next.label, date: fmtDay(next.dueOn) })}</span>}
       </div>
       <div className="text-label leading-[17px]">
         {r.lastContact ? (
           <Link to={`/f/${r.lastContact.formSlug}/entries/${r.lastContact.entryId}`} className="hover:underline">
-            <span className="text-ink">Last contact {formatDate(r.lastContact.at)}</span>
+            <span className="text-ink">{t("Last contact {date}", { date: formatDate(r.lastContact.at) })}</span>
             <span className="block text-muted">{r.lastContact.byName}</span>
           </Link>
         ) : (
-          <span className="text-muted">No contact notes yet</span>
+          <span className="text-muted">{t("No contact notes yet")}</span>
         )}
       </div>
     </li>
@@ -194,9 +197,9 @@ function ResidentRow({ r }: { r: CaseloadResident }) {
 }
 
 const GROUPS: [TaskWhen, string, string][] = [
-  ["overdue", "Overdue", "Past their due date."],
-  ["week", "This week", "Due in the next 7 days."],
-  ["later", "Later", "Coming up after that."],
+  ["overdue", tKey("Overdue"), tKey("Past their due date.")],
+  ["week", tKey("This week"), tKey("Due in the next 7 days.")],
+  ["later", tKey("Later"), tKey("Coming up after that.")],
 ];
 
 /** The to-do list: every open checklist task for the caseload, overdue first. */
@@ -212,30 +215,30 @@ export function CaseloadTasksPage() {
   return (
     <Page className="max-w-[860px]">
       <PageHeader
-        title="To do"
-        subtitle={who && !who.self ? `Paperwork owed by the residents ${who.name} is case lead for.` : "Paperwork owed by the residents you're case lead for. Open the form to do it; it ticks itself off when filed."}
+        title={t("To do")}
+        subtitle={who && !who.self ? t("Paperwork owed by the residents {name} is case lead for.", { name: who.name }) : t("Paperwork owed by the residents you're case lead for. Open the form to do it; it ticks itself off when filed.")}
         actions={caseload?.can.pickLead ? <LeadPicker lead={caseload.lead} /> : undefined}
       />
       {error ? (
-        <EmptyState title="Couldn't load the to-do list" hint={errorMessage(error, "Try again in a moment.")} />
+        <EmptyState title={t("Couldn't load the to-do list")} hint={errorMessage(error, t("Try again in a moment."))} />
       ) : isLoading || !data ? (
         <LoadingState />
       ) : items.length === 0 ? (
-        <EmptyState icon={<ClipboardList className="h-8 w-8" />} title="Nothing to do" hint="No paperwork is open for this caseload." />
+        <EmptyState icon={<ClipboardList className="h-8 w-8" />} title={t("Nothing to do")} hint={t("No paperwork is open for this caseload.")} />
       ) : (
         GROUPS.map(([when, title, hint]) => {
-          const rows = items.filter((t) => t.when === when);
+          const rows = items.filter((task) => task.when === when);
           if (!rows.length) return null;
           return (
             <section key={when} className="mb-5">
               <h2 className={cn("mb-1 font-heading text-[16px] font-extrabold", when === "overdue" ? "text-status-redText" : "text-ink")}>
-                {title} <span className="text-label font-semibold text-muted">· {rows.length}</span>
+                {t(title)} <span className="text-label font-semibold text-muted">· {rows.length}</span>
               </h2>
-              <p className="mb-2 text-micro text-muted">{hint}</p>
+              <p className="mb-2 text-micro text-muted">{t(hint)}</p>
               <Card className="px-4">
                 <ul className="divide-y divide-hairline">
-                  {rows.map((t) => (
-                    <TaskLine key={t.id} task={t} canTick={tick} showResident formLink />
+                  {rows.map((task) => (
+                    <TaskLine key={task.id} task={task} canTick={tick} showResident formLink />
                   ))}
                 </ul>
               </Card>
@@ -259,18 +262,18 @@ export function UnassignedPage() {
   return (
     <Page className="max-w-[860px]">
       <PageHeader
-        title="Unassigned"
-        subtitle="Residents nobody is case lead for yet. Tick them, pick who leads them, and assign."
+        title={t("Unassigned")}
+        subtitle={t("Residents nobody is case lead for yet. Tick them, pick who leads them, and assign.")}
         actions={<SitePicker codes={codes} onChange={setCodes} className="w-full md:w-[260px]" />}
       />
       {error ? (
-        <EmptyState title="Couldn't load the list" hint={errorMessage(error, "Try again in a moment.")} />
+        <EmptyState title={t("Couldn't load the list")} hint={errorMessage(error, t("Try again in a moment."))} />
       ) : isLoading || !data ? (
         <LoadingState />
       ) : data.sites.length === 0 ? (
-        <EmptyState title="No supportive sites here" hint="Case leads are assigned at supportive sites. Pick one above." />
+        <EmptyState title={t("No supportive sites here")} hint={t("Case leads are assigned at supportive sites. Pick one above.")} />
       ) : sites.length === 0 ? (
-        <EmptyState icon={<UserRoundCheck className="h-8 w-8" />} title="Everyone has a case lead" />
+        <EmptyState icon={<UserRoundCheck className="h-8 w-8" />} title={t("Everyone has a case lead")} />
       ) : (
         sites.map((s) => <UnassignedSiteCard key={s.id} site={s} />)
       )}
@@ -295,11 +298,16 @@ function UnassignedSiteCard({ site }: { site: UnassignedSite }) {
       const r = await caseloadApi.assign(leadId, chosen);
       await refresh();
       setPicked([]);
-      const done = `${r.lead.name} is now case lead for ${r.assigned.length} ${r.assigned.length === 1 ? "resident" : "residents"}.`;
-      if (r.skipped.length) toast(`${done} Not changed: ${r.skipped.map((x) => `${x.name ?? "someone"} (${x.reason})`).join("; ")}`, r.assigned.length ? undefined : "error");
-      else toast(done);
+      const done =
+        r.assigned.length === 1
+          ? t("{name} is now case lead for 1 resident.", { name: r.lead.name })
+          : t("{name} is now case lead for {n} residents.", { name: r.lead.name, n: r.assigned.length });
+      if (r.skipped.length) {
+        const list = r.skipped.map((x) => `${x.name ?? t("someone")} (${x.reason})`).join("; ");
+        toast(`${done} ${t("Not changed: {list}", { list })}`, r.assigned.length ? undefined : "error");
+      } else toast(done);
     } catch (e) {
-      toast(errorMessage(e, "Couldn't assign."), "error");
+      toast(errorMessage(e, t("Couldn't assign.")), "error");
     } finally {
       setBusy(false);
     }
@@ -311,10 +319,10 @@ function UnassignedSiteCard({ site }: { site: UnassignedSite }) {
         <Checkbox
           checked={all ? true : chosen.length ? "indeterminate" : false}
           onCheckedChange={(v) => setPicked(v === true ? site.residents.map((r) => r.id) : [])}
-          aria-label={`Select everyone at ${site.name}`}
+          aria-label={t("Select everyone at {site}", { site: site.name })}
         />
         <h2 className="flex-1 font-heading text-body-lg font-extrabold text-ink">{site.name}</h2>
-        <span className="text-micro text-muted">{site.residents.length} without a case lead</span>
+        <span className="text-micro text-muted">{t("{n} without a case lead", { n: site.residents.length })}</span>
       </div>
       <ul className="divide-y divide-hairline px-4">
         {site.residents.map((r) => (
@@ -323,15 +331,15 @@ function UnassignedSiteCard({ site }: { site: UnassignedSite }) {
               <Checkbox
                 checked={chosen.includes(r.id)}
                 onCheckedChange={(v) => setPicked((p) => (v === true ? [...p, r.id] : p.filter((x) => x !== r.id)))}
-                aria-label={`Select ${r.displayName}`}
+                aria-label={t("Select {name}", { name: r.displayName })}
               />
               <span className="min-w-0 flex-1">
                 <span className="text-body font-semibold text-ink">{r.displayName}</span>
-                {r.away && <Tag tone="amber" className="ml-1.5">Away</Tag>}
-                {!r.movedIn && <Tag tone="neutral" className="ml-1.5">Not moved in</Tag>}
-                <span className="block text-micro text-muted">{[r.unit && `Unit ${r.unit}`, r.movedInOn && `Moved in ${fmtDay(r.movedInOn)}`].filter(Boolean).join(" · ") || "No unit"}</span>
+                {r.away && <Tag tone="amber" className="ml-1.5">{t("Away")}</Tag>}
+                {!r.movedIn && <Tag tone="neutral" className="ml-1.5">{t("Not moved in")}</Tag>}
+                <span className="block text-micro text-muted">{[r.unit && t("Unit {unit}", { unit: r.unit }), r.movedInOn && t("Moved in {date}", { date: fmtDay(r.movedInOn) })].filter(Boolean).join(" · ") || t("No unit")}</span>
               </span>
-              <Link to={`/tenants/${r.id}`} className="text-label font-semibold text-accent hover:underline dark:text-white" onClick={(e) => e.stopPropagation()}>Open</Link>
+              <Link to={`/tenants/${r.id}`} className="text-label font-semibold text-accent hover:underline dark:text-white" onClick={(e) => e.stopPropagation()}>{t("Open")}</Link>
             </label>
           </li>
         ))}
@@ -339,16 +347,16 @@ function UnassignedSiteCard({ site }: { site: UnassignedSite }) {
       {/* Stays in view at the bottom of the screen while a long list is scrolled. */}
       {chosen.length > 0 && (
         <div className="sticky bottom-0 z-10 flex flex-wrap items-center gap-2 rounded-b-card border-t border-hairline bg-subtle px-4 py-3">
-          <span className="text-label font-semibold text-ink">{chosen.length} selected</span>
+          <span className="text-label font-semibold text-ink">{t("{n} selected", { n: chosen.length })}</span>
           <Select
             value={leadId}
             onChange={(e) => setLeadId(e.target.value)}
-            placeholder="Pick a case lead"
-            aria-label="Case lead"
+            placeholder={t("Pick a case lead")}
+            aria-label={t("Case lead")}
             className="w-[240px]"
             options={site.leads.map((u) => ({ value: u.id, label: u.title ? `${u.name} · ${u.title}` : u.name }))}
           />
-          <Button size="sm" onClick={() => void assign()} disabled={!leadId || busy}>{busy ? "Assigning…" : "Assign"}</Button>
+          <Button size="sm" onClick={() => void assign()} disabled={!leadId || busy}>{busy ? t("Assigning…") : t("Assign")}</Button>
         </div>
       )}
     </Card>

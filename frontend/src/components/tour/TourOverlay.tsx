@@ -2,6 +2,7 @@ import { Fragment, useCallback, useEffect, useLayoutEffect, useRef, useState } f
 import { useNavigate } from "react-router-dom";
 import { ArrowLeft, ArrowRight, Check, Loader2, MousePointerClick, PencilLine } from "lucide-react";
 import { Button } from "@/components/ui/button";
+import { t } from "@/lib/i18n";
 import { cn } from "@/lib/utils";
 import { currentDeviceKind } from "@/lib/device";
 import { frameElement, onFrameReport, tellFrame, type FrameRect } from "@/lib/tour/frameBridge";
@@ -358,14 +359,14 @@ export function TourOverlay({ tour, index, onIndex, onEnd }: {
   useEffect(() => {
     if (action !== "fill" || step.target?.in !== "page") return;
     const check = () => setFilled(step.filled ? step.filled() : spot.current ? domFilled(spot.current) : false);
-    const t = window.setInterval(check, 250);
-    return () => window.clearInterval(t);
+    const timer = window.setInterval(check, 250);
+    return () => window.clearInterval(timer);
   }, [index]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // A dialog opened from the spot pauses the tour until it closes.
   useEffect(() => {
-    const t = window.setInterval(() => setPaused(Boolean(blockingDialog(spot.current))), 200);
-    return () => window.clearInterval(t);
+    const timer = window.setInterval(() => setPaused(Boolean(blockingDialog(spot.current))), 200);
+    return () => window.clearInterval(timer);
   }, []);
 
   // The lock.
@@ -436,7 +437,7 @@ export function TourOverlay({ tour, index, onIndex, onEnd }: {
   // Where the keyboard goes when a step shows: its field (on a computer), its button, or the card's Next.
   useEffect(() => {
     if (!shown || paused) return;
-    const t = window.setTimeout(() => {
+    const timer = window.setTimeout(() => {
       const el = spot.current as HTMLElement | null;
       const inPage = step.target?.in === "page";
       if (inPage && action === "fill" && el && !touch) {
@@ -446,7 +447,7 @@ export function TourOverlay({ tour, index, onIndex, onEnd }: {
       if (inPage && action === "click" && el?.matches("a[href], button, [tabindex]")) return el.focus({ preventScroll: true });
       (cardRef.current?.querySelector<HTMLElement>("[data-tour-primary]") ?? cardRef.current)?.focus({ preventScroll: true });
     }, 80);
-    return () => window.clearTimeout(t);
+    return () => window.clearTimeout(timer);
   }, [shown, paused, index]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // The card's place: measured after it renders at its width.
@@ -461,8 +462,8 @@ export function TourOverlay({ tour, index, onIndex, onEnd }: {
   const [glide, setGlide] = useState(false);
   useEffect(() => {
     setGlide(true);
-    const t = window.setTimeout(() => setGlide(false), 700);
-    return () => window.clearTimeout(t);
+    const timer = window.setTimeout(() => setGlide(false), 700);
+    return () => window.clearTimeout(timer);
   }, [index]);
 
   // Nudged: a tap outside the spot shakes the card.
@@ -470,8 +471,8 @@ export function TourOverlay({ tour, index, onIndex, onEnd }: {
   useEffect(() => {
     if (!nudge) return;
     setShaking(true);
-    const t = window.setTimeout(() => setShaking(false), 420);
-    return () => window.clearTimeout(t);
+    const timer = window.setTimeout(() => setShaking(false), 420);
+    return () => window.clearTimeout(timer);
   }, [nudge]);
 
   if (paused) return null;
@@ -486,8 +487,9 @@ export function TourOverlay({ tour, index, onIndex, onEnd }: {
   const holeOk = hole && hole.right - hole.left > 4 && hole.bottom - hole.top > 4;
   // Phones: the card sits at the top or bottom edge, away from the spot.
   const phoneEdge = !rect ? "middle" : rect.y + rect.height / 2 > vp.h / 2 ? "top" : "bottom";
-  const kind = tour.key.startsWith("site:") ? "tour" : "tutorial";
-  const counter = `${index + 1} of ${tour.steps.length}`;
+  // The welcome tour or a form's tutorial, for "Skip the tour" / "End the tutorial".
+  const siteTour = tour.key.startsWith("site:");
+  const counter = t("{n} of {total}", { n: index + 1, total: tour.steps.length });
 
   return (
     <>
@@ -514,13 +516,13 @@ export function TourOverlay({ tour, index, onIndex, onEnd }: {
 
       {!shown && slow && (
         <div ref={pillRef} className="fixed left-1/2 top-1/2 z-[210] flex -translate-x-1/2 -translate-y-1/2 items-center gap-2 rounded-pill bg-surface px-3 py-2 shadow-panel" role="status">
-          <Loader2 className="h-4 w-4 animate-spin text-muted" aria-label="Loading the next step" />
+          <Loader2 className="h-4 w-4 animate-spin text-muted" aria-label={t("Loading the next step")} />
           {/* Taking a while: never leave someone with a spinner and no way out (no Escape key on an iPad). */}
           {stuck && (
             <>
-              <span className="text-label text-muted">Still loading…</span>
+              <span className="text-label text-muted">{t("Still loading…")}</span>
               <button type="button" onClick={() => live.current.skip()} className="min-h-[32px] rounded-input px-2 text-label font-semibold text-accent hover:bg-rowhover dark:text-white">
-                End the {kind}
+                {siteTour ? t("End the tour") : t("End the tutorial")}
               </button>
             </>
           )}
@@ -563,35 +565,35 @@ export function TourOverlay({ tour, index, onIndex, onEnd }: {
           )}
           {lost && (
             <p className="mt-3 rounded-input bg-subtle px-3 py-2 text-label text-muted">
-              This part of the page didn&apos;t show up. Press Next to go on.
+              {t("This part of the page didn't show up. Press Next to go on.")}
             </p>
           )}
           {action === "click" && (
             <p className="mt-3 flex items-center gap-2 rounded-input bg-navsel px-3 py-2 text-label font-semibold text-accent dark:text-white">
-              <MousePointerClick className="h-4 w-4 shrink-0" /> {touch ? "Tap" : "Click"} the highlighted spot to go on.
+              <MousePointerClick className="h-4 w-4 shrink-0" /> {touch ? t("Tap the highlighted spot to go on.") : t("Click the highlighted spot to go on.")}
             </p>
           )}
           {action === "fill" && (
             <p className={cn("mt-3 flex items-center gap-2 rounded-input px-3 py-2 text-label font-semibold", filled ? "bg-status-greenBg text-status-greenText" : "bg-navsel text-accent dark:text-white")}>
               {filled ? <Check className="h-4 w-4 shrink-0" /> : <PencilLine className="h-4 w-4 shrink-0" />}
-              {filled ? (last ? "That's it. Press Done." : "Got it. Press Next.") : "Fill this in to go on."}
+              {filled ? (last ? t("That's it. Press Done.") : t("Got it. Press Next.")) : t("Fill this in to go on.")}
             </p>
           )}
           <div className="mt-4 flex items-center gap-2">
             {!last && (
-              <button type="button" onClick={() => live.current.skip()} className="-ml-1 rounded-input px-1 py-1 text-label font-semibold text-muted hover:text-ink" aria-label={`Skip the ${kind}`}>
-                Skip
+              <button type="button" onClick={() => live.current.skip()} className="-ml-1 rounded-input px-1 py-1 text-label font-semibold text-muted hover:text-ink" aria-label={siteTour ? t("Skip the tour") : t("Skip the tutorial")}>
+                {t("Skip")}
               </button>
             )}
             <div className="flex-1" />
             {index > 0 && (
-              <Button variant="secondary" size="sm" onClick={() => go(index - 1)} aria-label="Back">
-                <ArrowLeft className="h-4 w-4" /> <span className="hidden sm:inline">Back</span>
+              <Button variant="secondary" size="sm" onClick={() => go(index - 1)} aria-label={t("Back")}>
+                <ArrowLeft className="h-4 w-4" /> <span className="hidden sm:inline">{t("Back")}</span>
               </Button>
             )}
             {action !== "click" && (
               <Button size="sm" data-tour-primary onClick={() => live.current.next()} disabled={action === "fill" && !filled}>
-                {last ? "Done" : "Next"} {!last && <ArrowRight className="h-4 w-4" />}
+                {last ? t("Done") : t("Next")} {!last && <ArrowRight className="h-4 w-4" />}
               </Button>
             )}
           </div>

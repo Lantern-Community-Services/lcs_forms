@@ -1,3 +1,4 @@
+import { t } from "./i18n";
 import { useMediaQuery } from "./useMediaQuery";
 
 /**
@@ -89,5 +90,5 @@ export function useDeviceKind(): DeviceKind {
  * home screen there's no reload button, only pull-to-refresh (PullToRefresh).
  */
 export function reloadHint(): string {
-  return currentDeviceKind() === "desktop" ? "Refresh the page to try again." : "Pull down to try again.";
+  return currentDeviceKind() === "desktop" ? t("Refresh the page to try again.") : t("Pull down to try again.");
 }

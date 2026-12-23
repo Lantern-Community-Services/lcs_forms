@@ -1,8 +1,8 @@
 import { useEffect, useRef, useState } from "react";
 import { Repeat } from "lucide-react";
 import { cn } from "@/lib/utils";
-import { DAY_SHORT } from "@/lib/recurrence";
-import { formatTime, inMonth, isSpanning, layoutWeek, longDay, monthGrid, type Segment } from "@/lib/calendar";
+import { dayName, formatTime, inMonth, isSpanning, layoutWeek, longDay, monthGrid, monthName, type Segment } from "@/lib/calendar";
+import { t } from "@/lib/i18n";
 import type { CalendarOccurrence } from "@/lib/types";
 import { AgendaDay } from "./AgendaList";
 import { colorOf, type ColorOf } from "./colors";
@@ -51,8 +51,8 @@ export function MonthGrid({
   return (
     <div className="flex h-full min-h-0 flex-col">
       <div className="grid flex-none grid-cols-7 border-b border-hairline">
-        {DAY_SHORT.map((d) => (
-          <div key={d} className="px-2 py-1.5 text-micro font-bold uppercase tracking-[0.04em] text-muted">{d}</div>
+        {[0, 1, 2, 3, 4, 5, 6].map((i) => (
+          <div key={i} className="px-2 py-1.5 text-micro font-bold uppercase tracking-[0.04em] text-muted">{dayName(i, "short")}</div>
         ))}
       </div>
       <div
@@ -105,13 +105,13 @@ function WeekRow({
                   e.stopPropagation();
                   onDay(day);
                 }}
-                aria-label={`Show ${longDay(day)}`}
+                aria-label={t("Show {day}", { day: longDay(day) })}
                 className={cn(
                   "flex h-6 min-w-6 items-center justify-center rounded-full px-1 text-label font-bold tabular hover:bg-navsel",
                   day === today ? "bg-navy text-navy-fg hover:bg-navy dark:bg-white dark:text-navy" : out ? "text-muted" : "text-ink"
                 )}
               >
-                {+day.slice(8, 10) === 1 ? `${monthShort(day)} 1` : +day.slice(8, 10)}
+                {+day.slice(8, 10) === 1 ? t("{month} 1", { month: monthName(+day.slice(5, 7), "short") }) : +day.slice(8, 10)}
               </button>
             </div>
           </div>
@@ -133,7 +133,7 @@ function WeekRow({
               style={{ gridColumn: `${i + 1} / span 1`, gridRow: lanes }}
               className="pointer-events-auto mx-[2px] truncate rounded-[4px] px-1.5 text-left text-caption font-bold text-muted hover:bg-navsel hover:text-ink"
             >
-              +{n} more
+              {t("+{n} more", { n })}
             </button>
           ) : null
         )}
@@ -142,14 +142,12 @@ function WeekRow({
   );
 }
 
-const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
-const monthShort = (day: string) => MONTHS[+day.slice(5, 7) - 1];
-
 function MonthBar({ seg, colors, onOpen }: { seg: Segment; colors: ColorOf; onOpen: (o: CalendarOccurrence) => void }) {
   const { occ } = seg;
   const color = colorOf(colors, occ.categoryId);
   const place = { gridColumn: `${seg.start + 1} / ${seg.end + 2}`, gridRow: seg.lane + 1 };
-  const label = `${occ.title}${occ.allDay ? "" : `, ${formatTime(occ.startTime!)}`}${occ.pending ? " (needs approval)" : ""}`;
+  const named = occ.allDay ? occ.title : `${occ.title}, ${formatTime(occ.startTime!)}`;
+  const label = occ.pending ? t("{event} (needs approval)", { event: named }) : named;
   if (isSpanning(occ)) {
     return (
       <button
@@ -167,7 +165,7 @@ function MonthBar({ seg, colors, onOpen }: { seg: Segment; colors: ColorOf; onOp
         {/* In a narrow month (a phone, an iPad upright) the name gets the cell; the time is in the day's list and the tooltip. */}
         {!occ.allDay && !seg.fromBefore && <span className="hidden shrink-0 font-bold tabular text-muted min-[1000px]:inline">{formatTime(occ.startTime!)}</span>}
         <span className="truncate">{occ.title}</span>
-        {occ.repeats && <Repeat className="h-3 w-3 shrink-0 opacity-50" aria-label="Repeats" />}
+        {occ.repeats && <Repeat className="h-3 w-3 shrink-0 opacity-50" aria-label={t("Repeats")} />}
       </button>
     );
   }
@@ -225,8 +223,8 @@ export function MonthCompact({
         }}
       >
         <div className="grid grid-cols-7">
-          {DAY_SHORT.map((d) => (
-            <div key={d} className="py-1.5 text-center text-micro font-bold uppercase text-muted">{d.slice(0, 1)}</div>
+          {[0, 1, 2, 3, 4, 5, 6].map((i) => (
+            <div key={i} className="py-1.5 text-center text-micro font-bold uppercase text-muted">{dayName(i, "narrow")}</div>
           ))}
         </div>
         <div className="grid grid-cols-7 gap-y-0.5">
@@ -239,7 +237,7 @@ export function MonthCompact({
                 key={day}
                 type="button"
                 onClick={() => onPick(day)}
-                aria-label={`${longDay(day)}, ${dayItems.length} ${dayItems.length === 1 ? "event" : "events"}`}
+                aria-label={dayItems.length === 1 ? t("{day}, 1 event", { day: longDay(day) }) : t("{day}, {n} events", { day: longDay(day), n: dayItems.length })}
                 aria-pressed={picked}
                 className="flex h-[50px] flex-col items-center justify-start gap-1 rounded-[12px] pt-1.5"
               >

@@ -23,6 +23,7 @@ import { usePrefs, type ThemeName } from "@/lib/prefs";
 import type { LandingPage } from "@/lib/types";
 import { errorMessage } from "@/lib/utils";
 import { useSiteLanguages } from "@/lib/languages";
+import { t, tKey } from "@/lib/i18n";
 
 const AVATAR_COLORS = [
   "#1d4ed8", "#7c3aed", "#be123c", "#c2410c",
@@ -32,10 +33,10 @@ const AVATAR_COLORS = [
 /** Each theme's thumbnail colours, light and dark (the dark ones match index.css). */
 /** Each theme: its button colour and the three colours of its field (index.css sets the real ones). */
 const THEMES: { id: ThemeName; label: string; color: string; darkColor: string; field: [string, string, string] }[] = [
-  { id: "lantern", label: "Lantern", color: "#2c3454", darkColor: "#3d6a9a", field: ["#6baac4", "#27728c", "#9cba5c"] },
-  { id: "ocean", label: "Ocean", color: "#0e627c", darkColor: "#14809e", field: ["#5ec4de", "#0e7490", "#78cec4"] },
-  { id: "plum", label: "Plum", color: "#6d2873", darkColor: "#96429e", field: ["#cda0e0", "#9646a0", "#f4b2c4"] },
-  { id: "forest", label: "Forest", color: "#166534", darkColor: "#1e8044", field: ["#96cea0", "#167846", "#ced678"] },
+  { id: "lantern", label: tKey("Lantern"), color: "#2c3454", darkColor: "#3d6a9a", field: ["#6baac4", "#27728c", "#9cba5c"] },
+  { id: "ocean", label: tKey("Ocean"), color: "#0e627c", darkColor: "#14809e", field: ["#5ec4de", "#0e7490", "#78cec4"] },
+  { id: "plum", label: tKey("Plum"), color: "#6d2873", darkColor: "#96429e", field: ["#cda0e0", "#9646a0", "#f4b2c4"] },
+  { id: "forest", label: tKey("Forest"), color: "#166534", darkColor: "#1e8044", field: ["#96cea0", "#167846", "#ced678"] },
 ];
 
 /** A landing page saved before the roster screens became tabs, in today's terms. */
@@ -50,7 +51,7 @@ export function ProfilePage() {
   const toast = useToast();
   const [avatarColor, setAvatarColor] = useState(user?.avatarColor ?? "#2c3453");
   const [landing, setLanding] = useState<LandingPage>(currentLanding(user?.defaultLandingPage));
-  const [formLanguage, setFormLanguage] = useState(user?.language ?? "en");
+  const [language, setLanguage] = useState(user?.language ?? "en");
   const { data: languages } = useSiteLanguages();
   const [preferenceStatus, setPreferenceStatus] = useState<"idle" | "saving" | "saved" | "error">("idle");
 
@@ -60,9 +61,9 @@ export function ProfilePage() {
     try {
       await api.patch("/users/me/profile", { avatarColor });
       await refresh();
-      toast("Profile color saved.");
+      toast(t("Profile color saved."));
     } catch (error) {
-      toast(errorMessage(error, "Could not save your profile color."), "error");
+      toast(errorMessage(error, t("Could not save your profile color.")), "error");
     }
   }
 
@@ -78,7 +79,7 @@ export function ProfilePage() {
     } catch (error) {
       rollback();
       setPreferenceStatus("error");
-      toast(errorMessage(error, "Could not save preferences."), "error");
+      toast(errorMessage(error, t("Could not save preferences.")), "error");
     }
   }
 
@@ -91,9 +92,9 @@ export function ProfilePage() {
     setResetting(true);
     try {
       await resetTours(qc, user.id, "forms");
-      toast("Done. Each form's tutorial will run again the next time you open it.");
+      toast(t("Done. Each form's tutorial will run again the next time you open it."));
     } catch (error) {
-      toast(errorMessage(error, "Couldn't reset the tutorials. Try again."), "error");
+      toast(errorMessage(error, t("Couldn't reset the tutorials. Try again.")), "error");
     } finally {
       setResetting(false);
     }
@@ -106,16 +107,17 @@ export function ProfilePage() {
     void savePreferences({ defaultLandingPage: next }, () => setLanding(previous));
   }
 
-  function changeFormLanguage(value: string) {
-    const previous = formLanguage;
-    setFormLanguage(value);
-    void savePreferences({ language: value === "en" ? null : value }, () => setFormLanguage(previous));
+  // The whole site switches to it once saved (lib/i18n.tsx remounts the app); forms open in it when they have it.
+  function changeLanguage(value: string) {
+    const previous = language;
+    setLanguage(value);
+    void savePreferences({ language: value === "en" ? null : value }, () => setLanguage(previous));
   }
 
   const themeSwatch = (option: (typeof THEMES)[number]) => (
     <ThemeSwatch
       key={option.id}
-      label={option.label}
+      label={t(option.label)}
       color={dark ? option.darkColor : option.color}
       field={option.field}
       dark={dark}
@@ -125,16 +127,16 @@ export function ProfilePage() {
   );
 
   const landingOptions = [
-    { value: "/home", label: "Home" },
-    { value: "/forms/all", label: "All forms" },
-    ...(can("calendar.view") ? [{ value: "/calendar", label: "Calendar" }] : []),
+    { value: "/home", label: t("Home") },
+    { value: "/forms/all", label: t("All forms") },
+    ...(can("calendar.view") ? [{ value: "/calendar", label: t("Calendar") }] : []),
     ...(can("roster.view")
       ? [
-          { value: "/roster", label: "Roster · Residents" },
-          ...(can("roster.archive") ? [{ value: "/roster/review", label: "Roster · Review" }] : []),
-          { value: "/roster/attendance", label: "Roster · Attendance" },
-          { value: "/roster/overview", label: "Roster · Reports" },
-          { value: "/roster/activity", label: "Roster · Reports · Activity" },
+          { value: "/roster", label: t("Roster · Residents") },
+          ...(can("roster.archive") ? [{ value: "/roster/review", label: t("Roster · Review") }] : []),
+          { value: "/roster/attendance", label: t("Roster · Attendance") },
+          { value: "/roster/overview", label: t("Roster · Reports") },
+          { value: "/roster/activity", label: t("Roster · Reports · Activity") },
         ]
       : []),
   ];
@@ -144,17 +146,17 @@ export function ProfilePage() {
       {/* Artboard 1i. Reached through More on a phone, so it carries the way
           back; the desktop sidebar is always on screen and needs none. */}
       <div className="page-list-item-enter">
-        <MobileBackLink to="/home" label="Home" />
-        <PageHeader title="Profile &amp; settings" help={{ article: "your-notifications", text: "Your details, how the site looks, what you're told and how, and the tour." }} />
+        <MobileBackLink to="/home" label={t("Home")} />
+        <PageHeader title={t("Profile & settings")} help={{ article: "your-notifications", text: t("Your details, how the site looks, what you're told and how, and the tour.") }} />
       </div>
 
       <Card className="page-list-item-enter mb-4 p-5" style={{ animationDelay: "35ms" }}>
-        <p className="kicker mb-4">Account</p>
+        <p className="kicker mb-4">{t("Account")}</p>
         <div className="flex items-center gap-4">
           <Avatar name={user?.name || "?"} color={avatarColor} size={56} />
           <div>
             <p className="text-[16px] font-heading font-extrabold text-ink">{user?.name}</p>
-            <p className="text-label text-muted">{user?.role?.name} · {user?.allSites ? "all sites" : (user?.sites ?? []).map((x) => x.name).join(", ") || "no sites yet"}</p>
+            <p className="text-label text-muted">{user?.role?.name} · {user?.allSites ? t("all sites") : (user?.sites ?? []).map((x) => x.name).join(", ") || t("no sites yet")}</p>
           </div>
         </div>
 
@@ -164,65 +166,65 @@ export function ProfilePage() {
             so nothing looks as if it can be edited. */}
         <div className="mt-4 border-t border-hairline pt-4">
           <dl className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-            <div><dt className="text-caption font-semibold text-muted">Name</dt><dd className="mt-0.5 text-body font-semibold text-ink">{user?.name ?? ""}</dd></div>
-            <div><dt className="text-caption font-semibold text-muted">Title</dt><dd className="mt-0.5 text-body font-semibold text-ink">{user?.title || "Not set"}</dd></div>
-            <div className="sm:col-span-2"><dt className="text-caption font-semibold text-muted">Email</dt><dd className="mt-0.5 truncate text-body font-semibold text-ink">{user?.email ?? ""}</dd></div>
+            <div><dt className="text-caption font-semibold text-muted">{t("Name")}</dt><dd className="mt-0.5 text-body font-semibold text-ink">{user?.name ?? ""}</dd></div>
+            <div><dt className="text-caption font-semibold text-muted">{t("[job] Title")}</dt><dd className="mt-0.5 text-body font-semibold text-ink">{user?.title || t("Not set")}</dd></div>
+            <div className="sm:col-span-2"><dt className="text-caption font-semibold text-muted">{t("Email")}</dt><dd className="mt-0.5 truncate text-body font-semibold text-ink">{user?.email ?? ""}</dd></div>
           </dl>
-          <p className="mt-3 text-caption text-muted">From your Microsoft account. To change them, ask the IT Team to update the directory.</p>
+          <p className="mt-3 text-caption text-muted">{t("From your Microsoft account. To change them, ask the IT Team to update the directory.")}</p>
         </div>
 
         <div className="mt-4 border-t border-hairline pt-4">
-          <p className="text-label font-semibold text-ink">Profile color</p>
-          <p className="mt-0.5 text-caption text-muted">Choose the background color for your initials.</p>
+          <p className="text-label font-semibold text-ink">{t("Profile color")}</p>
+          <p className="mt-0.5 text-caption text-muted">{t("Choose the background color for your initials.")}</p>
           <div className="mt-3 flex flex-wrap gap-2">
             {AVATAR_COLORS.map((color) => (
-              <button key={color} type="button" onClick={() => setAvatarColor(color)} title={`Use ${color}`}
+              <button key={color} type="button" onClick={() => setAvatarColor(color)} title={t("Use {color}", { color })}
                 className={`flex h-8 w-8 items-center justify-center rounded-full ring-offset-2 touch:h-11 touch:w-11 transition focus-visible:outline focus-visible:outline-2 focus-visible:outline-navy ${avatarColor === color ? "ring-2 ring-navy" : ""}`}
-                style={{ backgroundColor: color }} aria-label={`Use profile color ${color}`}>
+                style={{ backgroundColor: color }} aria-label={t("Use profile color {color}", { color })}>
                 {avatarColor === color && <span className="text-sm font-bold leading-none text-white">✓</span>}
               </button>
             ))}
             <label
-              title="Choose a custom profile color"
+              title={t("Choose a custom profile color")}
               className={`relative flex h-8 w-8 cursor-pointer items-center justify-center overflow-hidden rounded-full ring-offset-2 touch:h-11 touch:w-11 transition focus-within:outline focus-within:outline-2 focus-within:outline-navy ${AVATAR_COLORS.includes(avatarColor) ? "" : "ring-2 ring-navy"}`}
               style={{ background: `linear-gradient(135deg, #ef4444, #f59e0b 30%, #22c55e 50%, #3b82f6 70%, #a855f7)` }}
             >
-              <input type="color" value={avatarColor} onChange={(event) => setAvatarColor(event.target.value)} className="absolute inset-0 h-full w-full cursor-pointer opacity-0" aria-label="Choose a custom profile color" />
+              <input type="color" value={avatarColor} onChange={(event) => setAvatarColor(event.target.value)} className="absolute inset-0 h-full w-full cursor-pointer opacity-0" aria-label={t("Choose a custom profile color")} />
               <span className="h-4 w-4 rounded-full border border-white/80" style={{ backgroundColor: avatarColor }} />
             </label>
           </div>
         </div>
         <div className="mt-4 flex justify-end">
-          <Button onClick={save}>Save</Button>
+          <Button onClick={save}>{t("Save")}</Button>
         </div>
       </Card>
 
       <Card className="page-list-item-enter mb-4 p-5" style={{ animationDelay: "52ms" }}>
-        <p className="kicker">Appearance</p>
-        <p className="mt-1 text-label text-muted">Themes change the application chrome and accent colors only. Your profile color stays personal.</p>
+        <p className="kicker">{t("Appearance")}</p>
+        <p className="mt-1 text-label text-muted">{t("Themes change the application chrome and accent colors only. Your profile color stays personal.")}</p>
         <div className="mt-4 flex items-center justify-between gap-3 rounded-card border border-hairline p-3">
           <label htmlFor="dark-mode" className="cursor-pointer">
             <span className="flex items-center gap-2 text-label font-semibold text-ink">
               {dark ? <Moon className="h-4 w-4" /> : <Sun className="h-4 w-4" />}
-              Dark mode
+              {t("Dark mode")}
             </span>
-            <span className="block text-caption text-muted">Works with any theme below.</span>
+            <span className="block text-caption text-muted">{t("Works with any theme below.")}</span>
           </label>
-          <Switch id="dark-mode" checked={dark} onCheckedChange={setDark} aria-label="Dark mode" />
+          <Switch id="dark-mode" checked={dark} onCheckedChange={setDark} aria-label={t("Dark mode")} />
         </div>
         <div className="mt-3 flex items-center justify-between gap-3 rounded-card border border-hairline p-3">
           <label htmlFor="field-drift" className="cursor-pointer">
             <span className="flex items-center gap-2 text-label font-semibold text-ink">
               <Waves className="h-4 w-4" />
-              Moving background
+              {t("Moving background")}
             </span>
             <span className="block text-caption text-muted">
               {driftPaused
-                ? "Paused: this device is set to reduce motion."
-                : "The colours behind the page drift, very slowly. On a phone or iPad it uses a little more battery."}
+                ? t("Paused: this device is set to reduce motion.")
+                : t("The colours behind the page drift, very slowly. On a phone or iPad it uses a little more battery.")}
             </span>
           </label>
-          <Switch id="field-drift" checked={drift} onCheckedChange={setDrift} aria-label="Moving background" />
+          <Switch id="field-drift" checked={drift} onCheckedChange={setDrift} aria-label={t("Moving background")} />
         </div>
         <div className="mt-3 grid grid-cols-2 gap-2 sm:grid-cols-4">
           {THEMES.map(themeSwatch)}
@@ -235,70 +237,71 @@ export function ProfilePage() {
           onKeyDown={(event) => { if (event.key === "Enter" || event.key === " ") { event.preventDefault(); setTheme("custom"); } }}
         >
           <div className="cursor-pointer">
-            <p className="text-label font-semibold text-ink">Custom theme</p>
-            <p className="text-caption text-muted">Choose the navigation and accent color.</p>
+            <p className="text-label font-semibold text-ink">{t("Custom theme")}</p>
+            <p className="text-caption text-muted">{t("Choose the navigation and accent color.")}</p>
           </div>
-          <label className="relative flex h-9 w-9 cursor-pointer items-center justify-center rounded-input border border-hairline touch:h-11 touch:w-11" style={{ backgroundColor: customThemeColor }} title="Choose custom theme color">
-            <input type="color" value={customThemeColor} onChange={(event) => { setCustomThemeColor(event.target.value); setTheme("custom"); }} className="absolute inset-0 h-full w-full cursor-pointer opacity-0" aria-label="Choose custom theme color" />
-            <span className="sr-only">Choose custom theme color</span>
+          <label className="relative flex h-9 w-9 cursor-pointer items-center justify-center rounded-input border border-hairline touch:h-11 touch:w-11" style={{ backgroundColor: customThemeColor }} title={t("Choose custom theme color")}>
+            <input type="color" value={customThemeColor} onChange={(event) => { setCustomThemeColor(event.target.value); setTheme("custom"); }} className="absolute inset-0 h-full w-full cursor-pointer opacity-0" aria-label={t("Choose custom theme color")} />
+            <span className="sr-only">{t("Choose custom theme color")}</span>
           </label>
         </div>
       </Card>
 
+      {/* Only once the site has a language besides English switched on (services/languages.ts). */}
+      {languages && languages.length > 1 && (
+        <Card className="page-list-item-enter mb-4 p-5" style={{ animationDelay: "65ms" }}>
+          <p className="kicker">{t("Language")}</p>
+          <p className="mt-1 text-label text-muted">{t("Lantern Forms is shown in this language. Forms open in it when they have it, and you can switch any form from its header.")}</p>
+          <div className="mt-3">
+            <Select
+              value={language}
+              onChange={(e) => changeLanguage(e.target.value)}
+              options={languages.map((l) => ({ value: l.code, label: l.native === l.name ? l.native : `${l.native} (${l.name})` }))}
+              disabled={preferenceStatus === "saving"}
+              aria-label={t("Language")}
+            />
+          </div>
+        </Card>
+      )}
+
       <Card className="page-list-item-enter mb-4 p-5" style={{ animationDelay: "70ms" }}>
         <div className="flex min-h-4 items-center justify-between gap-3">
-          <p className="kicker">Default landing page</p>
+          <p className="kicker">{t("Default landing page")}</p>
           <p className={`text-caption ${preferenceStatus === "error" ? "text-danger" : "text-muted"}`} aria-live="polite">
-            {preferenceStatus === "saving" ? "Saving…" : preferenceStatus === "saved" ? "Saved" : preferenceStatus === "error" ? "Save failed" : "Changes save automatically"}
+            {preferenceStatus === "saving" ? t("Saving…") : preferenceStatus === "saved" ? t("Saved") : preferenceStatus === "error" ? t("Save failed") : t("Changes save automatically")}
           </p>
         </div>
-        <p className="mt-1 text-label text-muted">The page Lantern Forms opens on.</p>
+        <p className="mt-1 text-label text-muted">{t("The page Lantern Forms opens on.")}</p>
         <div className="mt-3">
-          <Select value={landing} onChange={(e) => changeLanding(e.target.value)} options={landingOptions} disabled={preferenceStatus === "saving"} aria-label="Default landing page" />
+          <Select value={landing} onChange={(e) => changeLanding(e.target.value)} options={landingOptions} disabled={preferenceStatus === "saving"} aria-label={t("Default landing page")} />
         </div>
-        {/* Only once the site has a language besides English (services/languages.ts). */}
-        {languages && languages.length > 1 && (
-          <div className="mt-5 border-t border-hairline pt-4">
-            <p className="kicker">Forms open in</p>
-            <p className="mt-1 text-label text-muted">The language forms open in when they have it. The rest open in English. You can still switch on any form.</p>
-            <div className="mt-3">
-              <Select
-                value={formLanguage}
-                onChange={(e) => changeFormLanguage(e.target.value)}
-                options={languages.map((l) => ({ value: l.code, label: l.native === l.name ? l.name : `${l.native} (${l.name})` }))}
-                disabled={preferenceStatus === "saving"}
-                aria-label="Forms open in"
-              />
-            </div>
-          </div>
-        )}
       </Card>
 
       <NotificationSettings delay="80ms" />
 
       <Card className="page-list-item-enter mb-4 p-5" style={{ animationDelay: "82ms" }}>
-        <p className="kicker">Tutorials</p>
+        <p className="kicker">{t("Tutorials")}</p>
         <p className="mt-1 text-label text-muted">
-          The welcome tour shows you around the site. Forms can have their own tutorial too, the first time you open them.
+          {t("The welcome tour shows you around the site. Forms can have their own tutorial too, the first time you open them.")}
         </p>
         <div className="mt-4 flex flex-wrap gap-2">
           <Button onClick={() => navigate("/home?tour=site")}>
-            <Compass className="h-4 w-4" /> Take the tour
+            <Compass className="h-4 w-4" /> {t("Take the tour")}
           </Button>
           <Button variant="secondary" onClick={() => void showFormTutorialsAgain()} disabled={resetting}>
-            <RotateCcw className="h-4 w-4" /> Show form tutorials again
+            <RotateCcw className="h-4 w-4" /> {t("Show form tutorials again")}
           </Button>
         </div>
       </Card>
 
       <Card className="page-list-item-enter mb-4 p-5" style={{ animationDelay: "84ms" }}>
-        <p className="kicker">Offline</p>
+        <p className="kicker">{t("Offline")}</p>
         <SnapshotSummary className="mt-2" />
         {canAddToHomeScreen() && (
           <div className="mt-4">
-            <p className="mb-3 text-label text-muted">You're using Lantern Forms in a browser tab. Added to your Home Screen, it keeps offline work safer.</p>
+            <p className="mb-3 text-label text-muted">{t("You're using Lantern Forms in a browser tab. Added to your Home Screen, it keeps offline work safer.")}</p>
             <Button variant="secondary" onClick={openHomeScreenHelp}>
-              <SquarePlus className="h-4 w-4" /> Add to Home Screen
+              <SquarePlus className="h-4 w-4" /> {t("Add to Home Screen")}
             </Button>
           </div>
         )}
@@ -317,12 +320,13 @@ export function ProfilePage() {
       >
         {/* No password to change — identity is managed in Microsoft Entra ID. */}
         <p className="text-caption text-muted">
-          Signed in as {user?.email}
-          {user?.identityProvider && user.identityProvider !== "microsoft" ? ` through your organisation's sign-in (${user.identityProvider}), via Lantern's Microsoft Entra` : " with your Microsoft account"}.
-          Passwords are managed by your organisation, not by Lantern Forms.
+          {user?.identityProvider && user.identityProvider !== "microsoft"
+            ? t("Signed in as {email} through your organisation's sign-in ({provider}), via Lantern's Microsoft Entra.", { email: user.email, provider: user.identityProvider })
+            : t("Signed in as {email} with your Microsoft account.", { email: user?.email ?? "" })}{" "}
+          {t("Passwords are managed by your organisation, not by Lantern Forms.")}
         </p>
         <Button variant="outlineDanger" onClick={() => logout()} className="min-h-[48px] w-full md:h-9 md:min-h-0 md:w-auto">
-          <LogOut className="h-4 w-4" /> Sign out
+          <LogOut className="h-4 w-4" /> {t("Sign out")}
         </Button>
       </div>
 

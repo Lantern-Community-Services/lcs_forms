@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import { Camera, ImageUp, RefreshCw, SwitchCamera } from "lucide-react";
 import { Dialog, DialogBody, DialogContent, DialogFooter, DialogHeader } from "@/components/ui/dialog";
 import { Button } from "@/components/ui/button";
+import { t } from "@/lib/i18n";
 
 /**
  * The camera, for a code form's device.takePhoto(). It runs here in the app
@@ -40,7 +41,7 @@ export function CameraCapture({ request, onDone }: { request: CameraRequest | nu
   useEffect(() => {
     if (!open || shot) return;
     if (!navigator.mediaDevices?.getUserMedia) {
-      setFailed("This browser can't show the camera here.");
+      setFailed(t("This browser can't show the camera here."));
       return;
     }
     let live = true;
@@ -48,15 +49,15 @@ export function CameraCapture({ request, onDone }: { request: CameraRequest | nu
     navigator.mediaDevices
       .getUserMedia({ video: { facingMode: { ideal: facing }, width: { ideal: 1920 }, height: { ideal: 1440 } }, audio: false })
       .then((st) => {
-        if (!live) return st.getTracks().forEach((t) => t.stop());
+        if (!live) return st.getTracks().forEach((tr) => tr.stop());
         s = st;
         setStream(st);
         setFailed(null);
       })
-      .catch((e: Error) => live && setFailed(e.name === "NotAllowedError" ? "Camera access is turned off for this site." : "No camera was found."));
+      .catch((e: Error) => live && setFailed(e.name === "NotAllowedError" ? t("Camera access is turned off for this site.") : t("No camera was found.")));
     return () => {
       live = false;
-      s?.getTracks().forEach((t) => t.stop());
+      s?.getTracks().forEach((tr) => tr.stop());
       setStream(null);
     };
   }, [open, shot, facing]);
@@ -98,16 +99,16 @@ export function CameraCapture({ request, onDone }: { request: CameraRequest | nu
       <input ref={picker} type="file" accept="image/*" capture={facing} className="hidden" onChange={(e) => picked(e.target.files)} />
       <Dialog open={open} onOpenChange={(o) => !o && onDone(null)}>
         <DialogContent aria-describedby={undefined} className="w-[min(720px,calc(100vw-1rem))]">
-          <DialogHeader title={request?.title || "Take a photo"} />
+          <DialogHeader title={request?.title || t("Take a photo")} />
           <DialogBody>
             <div className="relative overflow-hidden rounded-input bg-black" style={{ aspectRatio: "4 / 3" }}>
               {shot ? (
-                <img src={shot.url} alt="The photo you took" className="h-full w-full object-contain" />
+                <img src={shot.url} alt={t("The photo you took")} className="h-full w-full object-contain" />
               ) : failed ? (
                 <div className="flex h-full flex-col items-center justify-center gap-2 p-6 text-center text-body text-white/80">
                   <Camera className="h-8 w-8" />
                   <p>{failed}</p>
-                  <p className="text-label text-white/60">You can still choose a photo, or take one with the device's camera app.</p>
+                  <p className="text-label text-white/60">{t("You can still choose a photo, or take one with the device's camera app.")}</p>
                 </div>
               ) : (
                 <video ref={video} playsInline muted autoPlay className="h-full w-full object-contain" />
@@ -117,24 +118,24 @@ export function CameraCapture({ request, onDone }: { request: CameraRequest | nu
           <DialogFooter>
             <div className="flex w-full flex-wrap items-center justify-between gap-2">
               <Button variant="ghost" onClick={() => picker.current?.click()}>
-                <ImageUp className="h-4 w-4" /> Choose a photo
+                <ImageUp className="h-4 w-4" /> {t("Choose a photo")}
               </Button>
               {shot ? (
                 <div className="flex gap-2">
                   <Button variant="secondary" onClick={() => setShot(null)}>
-                    <RefreshCw className="h-4 w-4" /> Retake
+                    <RefreshCw className="h-4 w-4" /> {t("Retake")}
                   </Button>
-                  <Button onClick={() => onDone(shot.file)}>Use photo</Button>
+                  <Button onClick={() => onDone(shot.file)}>{t("Use photo")}</Button>
                 </div>
               ) : (
                 <div className="flex gap-2">
                   {stream && (
-                    <Button variant="secondary" size="icon" aria-label="Switch camera" onClick={() => setFacing((f) => (f === "environment" ? "user" : "environment"))}>
+                    <Button variant="secondary" size="icon" aria-label={t("Switch camera")} onClick={() => setFacing((f) => (f === "environment" ? "user" : "environment"))}>
                       <SwitchCamera className="h-4 w-4" />
                     </Button>
                   )}
                   <Button onClick={snap} disabled={!stream}>
-                    <Camera className="h-4 w-4" /> Take photo
+                    <Camera className="h-4 w-4" /> {t("Take photo")}
                   </Button>
                 </div>
               )}

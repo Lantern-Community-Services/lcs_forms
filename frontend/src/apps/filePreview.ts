@@ -4,6 +4,7 @@
  * image: a photo as it is, a PDF page drawn with PDF.js. PDF.js loads the first time a PDF is previewed,
  * so pages that never show one don't pay for it.
  */
+import { t } from "@/lib/i18n";
 
 export interface FilePreview {
   /** An image data: URL to put in <img src>. */
@@ -74,8 +75,8 @@ export function previewFile(key: string, load: () => Promise<Blob>, opts: { page
       const type = (blob.type || "").toLowerCase();
       if (IMAGE.test(type)) return { url: await dataUrl(blob), page: 1, pages: 1, kind: "image" as const };
       if (type === "application/pdf") return renderPdf(blob, page, width);
-      if (/^image\/hei[cf]$/.test(type)) throw new Error("iPhone HEIC photos can't be shown here. Take the photo in the app, or save it as JPEG.");
-      throw new Error("There's no preview for this kind of file. Download it to open it.");
+      if (/^image\/hei[cf]$/.test(type)) throw new Error(t("iPhone HEIC photos can't be shown here. Take the photo in the app, or save it as JPEG."));
+      throw new Error(t("There's no preview for this kind of file. Download it to open it."));
     })();
     p.catch(() => cache.delete(id));
     cache.set(id, p);

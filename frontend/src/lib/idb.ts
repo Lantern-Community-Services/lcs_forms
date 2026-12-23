@@ -1,3 +1,5 @@
+import { t } from "./i18n";
+
 /**
  * Opens an IndexedDB database, giving up after `timeoutMs`.
  *
@@ -22,7 +24,7 @@ export function openDatabase(
       clearTimeout(timer);
       finish();
     };
-    const timer = setTimeout(() => settle(() => reject(new Error("This device's storage didn't answer."))), timeoutMs);
+    const timer = setTimeout(() => settle(() => reject(new Error(t("This device's storage didn't answer.")))), timeoutMs);
     let req: IDBOpenDBRequest;
     try {
       req = indexedDB.open(name, version);
@@ -35,7 +37,7 @@ export function openDatabase(
       if (settled) req.result.close();
       else settle(() => resolve(req.result));
     };
-    req.onerror = () => settle(() => reject(req.error ?? new Error("This device's storage failed.")));
-    req.onblocked = () => settle(() => reject(new Error("Storage is blocked.")));
+    req.onerror = () => settle(() => reject(req.error ?? new Error(t("This device's storage failed."))));
+    req.onblocked = () => settle(() => reject(new Error(t("Storage is blocked."))));
   });
 }

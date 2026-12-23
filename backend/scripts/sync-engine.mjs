@@ -4,11 +4,13 @@
 //   frontend/tailwind.theme.ts       → backend/src/apps/tailwindTheme.ts (design tokens for code forms' CSS)
 //   backend/src/apps/sdk.d.ts        → frontend/public/app-runtime/lcs-sdk.d.ts (code-form SDK types)
 //                                    → backend/src/apps/sdkText.ts (the same, as a string the server serves)
+//   frontend/src (every t("…") / tx("…") / tKey("…") in files that import lib/i18n)
+//                                    → backend/src/services/siteText.ts (the site's words a language can translate)
 // `--check` exits 1 when a copy is out of date (for CI).
 //   npm run sync:engine      write the copies
 //   npm run check:engine     verify they match
-import { readFileSync, writeFileSync, existsSync, mkdirSync } from "node:fs";
-import { dirname, resolve } from "node:path";
+import { readFileSync, writeFileSync, existsSync, mkdirSync, readdirSync, statSync } from "node:fs";
+import { dirname, resolve, join } from "node:path";
 import { fileURLToPath } from "node:url";
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), "../..");
@@ -25,6 +27,38 @@ const COPIES = [
   ["backend/src/apps/sdk.d.ts", "backend/src/apps/sdkText.ts", (from, text) => banner(from) + "export const SDK_TYPES = " + JSON.stringify(text) + ";" + NL],
 ];
 
+// The site's own words: the first argument of t() / tKey() in every frontend file that imports
+// lib/i18n. Only plain literals count ("…", '…', or `…` with no ${}), which is why pages pass literals.
+function siteText() {
+  const dir = resolve(root, "frontend/src");
+  const files = [];
+  const walk = (d) => {
+    for (const name of readdirSync(d)) {
+      const p = join(d, name);
+      if (statSync(p).isDirectory()) walk(p);
+      else if (/\.(tsx?)$/.test(name)) files.push(p);
+    }
+  };
+  if (existsSync(dir)) walk(dir);
+  const found = new Set();
+  const call = /\b(?:t|tx|tKey)\(\s*("(?:[^"\\\n]|\\.)*"|'(?:[^'\\\n]|\\.)*'|`(?:[^`\\$]|\\.)*`)/g;
+  for (const f of files) {
+    const text = readFileSync(f, "utf8");
+    if (!/from\s+["'](?:@\/lib\/i18n|(?:\.\.?\/)+(?:lib\/)?i18n)["']/.test(text)) continue;
+    for (const m of text.matchAll(call)) {
+      const lit = m[1];
+      let value;
+      if (lit[0] === '"') value = JSON.parse(lit);
+      else if (lit[0] === "'") value = JSON.parse('"' + lit.slice(1, -1).replace(/\\'/g, "'").replace(/"/g, '\\"') + '"');
+      else value = lit.slice(1, -1).replace(/\\`/g, "`");
+      if (value.trim()) found.add(value);
+    }
+  }
+  const list = [...found].sort((a, b) => (a < b ? -1 : a > b ? 1 : 0));
+  return "// GENERATED from frontend/src (every t(\"…\") and tKey(\"…\") in files that import lib/i18n) by `npm run sync:engine` (backend). Do not edit here." + NL +
+    "export const SITE_TEXT: readonly string[] = [" + NL + list.map((w) => "  " + JSON.stringify(w) + "," + NL).join("") + "];" + NL;
+}
+
 const check = process.argv.includes("--check");
 let stale = 0;
 for (const [from, to, make] of COPIES) {
@@ -40,6 +74,21 @@ for (const [from, to, make] of COPIES) {
     }
   } else {
     mkdirSync(dirname(dest), { recursive: true });
+    writeFileSync(dest, want);
+    console.log("Wrote " + to);
+  }
+}
+{
+  const to = "backend/src/services/siteText.ts";
+  const want = siteText();
+  const dest = resolve(root, to);
+  if (check) {
+    const have = existsSync(dest) ? unix(readFileSync(dest, "utf8")) : "";
+    if (have !== want) {
+      console.error(to + " is out of date. Run: npm run sync:engine (in backend/)");
+      stale++;
+    }
+  } else {
     writeFileSync(dest, want);
     console.log("Wrote " + to);
   }

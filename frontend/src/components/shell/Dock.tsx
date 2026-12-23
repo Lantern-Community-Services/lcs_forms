@@ -12,6 +12,7 @@ import type { FormLink } from "@/lib/types";
 import { useUnreadCount, useUrgentCount } from "@/lib/notifications";
 import { MAX_NAV_PINS, ROSTER_URL, searchForms, shortFormName, useIsLit, useNavCatalog, usePinToggle, useReviewCount, type NavForm } from "./navData";
 import { StatusPill } from "./StatusPill";
+import { t } from "@/lib/i18n";
 
 /**
  * Phone and tablet navigation: a floating dock at the bottom, within thumb
@@ -75,19 +76,19 @@ export function Dock({ device, launcherOpen, onToggleLauncher, onCloseLauncher }
   const pinLit = pins.some((p) => isInternalForm(p.form.url) && lit(p.form.url));
 
   // With the launcher or the account menu open, that is the lit item: the page under it steps back.
-  const home = <DockLink key="home" tour="dock-home" to="/home" end label="Home" Icon={Home} active={!launcherOpen && !menuOpen && pathname === "/home"} phone={phone} onClick={onCloseLauncher} />;
+  const home = <DockLink key="home" tour="dock-home" to="/home" end label={t("Home")} Icon={Home} active={!launcherOpen && !menuOpen && pathname === "/home"} phone={phone} onClick={onCloseLauncher} />;
   const rosterItem = roster && (
-    <DockLink key="roster" tour="dock-roster" to={ROSTER_URL} label="Roster" Icon={Contact} active={!launcherOpen && !menuOpen && lit(ROSTER_URL)} count={reviewCount} phone={phone} onClick={onCloseLauncher} />
+    <DockLink key="roster" tour="dock-roster" to={ROSTER_URL} label={t("Roster")} Icon={Contact} active={!launcherOpen && !menuOpen && lit(ROSTER_URL)} count={reviewCount} phone={phone} onClick={onCloseLauncher} />
   );
   const caseloadItem = caseload && (
-    <DockLink key="caseload" to={caseNav.to} label={caseNav.board ? "Cases" : "Caseload"} Icon={ClipboardList} active={!launcherOpen && !menuOpen && lit(caseNav.to)} phone={phone} onClick={onCloseLauncher} />
+    <DockLink key="caseload" to={caseNav.to} label={caseNav.board ? t("Cases") : t("Caseload")} Icon={ClipboardList} active={!launcherOpen && !menuOpen && lit(caseNav.to)} phone={phone} onClick={onCloseLauncher} />
   );
   const calendarItem = calendar && (
-    <DockLink key="calendar" tour="dock-calendar" to="/calendar" label="Calendar" Icon={CalendarDays} active={!launcherOpen && !menuOpen && pathname.startsWith("/calendar")} phone={phone} onClick={onCloseLauncher} />
+    <DockLink key="calendar" tour="dock-calendar" to="/calendar" label={t("Calendar")} Icon={CalendarDays} active={!launcherOpen && !menuOpen && pathname.startsWith("/calendar")} phone={phone} onClick={onCloseLauncher} />
   );
   const all = (
     // In a form (or on Forms) "All forms" is where you are, unless that form has its own pin.
-    <DockButton key="all" tour="dock-all" label="All forms" Icon={LayoutGrid} active={launcherOpen || (inForms && !pinLit)} onClick={onToggleLauncher} phone={phone} expanded={launcherOpen} />
+    <DockButton key="all" tour="dock-all" label={t("All forms")} Icon={LayoutGrid} active={launcherOpen || (inForms && !pinLit)} onClick={onToggleLauncher} phone={phone} expanded={launcherOpen} />
   );
   const account = (
     <DockAccount key="account" active={menuOpen || (!launcherOpen && (pathname === "/profile" || ["/notifications", "/help", "/admin"].some((p) => pathname.startsWith(p))))} open={menuOpen} phone={phone} onClick={() => { onCloseLauncher(); setMenuOpen((o) => !o); }} />
@@ -97,7 +98,7 @@ export function Dock({ device, launcherOpen, onToggleLauncher, onCloseLauncher }
   return (
     <nav
       ref={navRef}
-      aria-label="Main"
+      aria-label={t("Main")}
       data-tour="dock"
       data-ui="dock"
       // While the launcher is open its scrim covers the whole screen and the dock
@@ -181,10 +182,26 @@ const itemClass = (active: boolean, phone: boolean) =>
     active ? "glass-sel text-accent dark:text-white" : "text-ink/70 hover:bg-[rgb(var(--glass-hover))] hover:text-ink dark:text-ink"
   );
 
+/**
+ * A dock item's own name (Home, Roster, All forms, Profile): up to two lines, so a longer word in
+ * another language ("Lista de residentes") wraps instead of being cut off. Pinned forms keep one line.
+ */
+const DOCK_LABEL = "line-clamp-2 max-w-full break-words text-center";
+
+/**
+ * On a phone a dock item is about 9 letters wide: a longer single word ("Calendario", "formularios")
+ * is set a little smaller so it isn't broken in the middle. English names are all short enough.
+ */
+function dockLabelClass(label: string, phone: boolean) {
+  if (!phone) return DOCK_LABEL;
+  const longest = Math.max(...label.split(/\s+/).map((w) => w.length));
+  return cn(DOCK_LABEL, longest > 10 ? "text-[10px]" : longest > 8 ? "text-[11px]" : null);
+}
+
 function Badge({ count }: { count: number }) {
   return (
     <span
-      aria-label={`${count} to review`}
+      aria-label={t("{n} to review", { n: count })}
       // Off the icon's shoulder, not on top of it: "99+" used to hide half the glyph.
       className="absolute left-[calc(50%+5px)] top-0.5 flex h-[17px] min-w-[17px] items-center justify-center rounded-pill bg-status-amberBg px-1 text-micro font-bold text-status-amberText"
     >
@@ -198,7 +215,7 @@ function DockLink({ to, end, label, Icon, active, count = 0, phone, onClick, tou
   return (
     <NavLink to={to} end={end} onClick={onClick} data-tour={tour} data-ui="dock-item" data-active={active ? "" : undefined} className={itemClass(active, phone)}>
       <Icon className="h-[22px] w-[22px]" />
-      <span className="max-w-full truncate">{label}</span>
+      <span className={dockLabelClass(label, phone)}>{label}</span>
       {count > 0 && <Badge count={count} />}
     </NavLink>
   );
@@ -208,7 +225,7 @@ function DockButton({ label, Icon, active, onClick, phone, expanded, tour }: { l
   return (
     <button type="button" onClick={onClick} aria-expanded={expanded} aria-haspopup="dialog" data-tour={tour} data-ui="dock-item" data-active={active ? "" : undefined} className={itemClass(active, phone)}>
       <Icon className="h-[22px] w-[22px]" />
-      <span className="max-w-full truncate">{label}</span>
+      <span className={dockLabelClass(label, phone)}>{label}</span>
     </button>
   );
 }
@@ -224,7 +241,7 @@ function DockAccount({ active, open, onClick, phone }: { active: boolean; open: 
         <Avatar name={user?.name ?? "?"} color={user?.avatarColor} size={26} />
         <UnreadBubble count={unread} urgent={urgent} className="-right-3.5 -top-2" />
       </span>
-      <span className="max-w-full truncate">Profile</span>
+      <span className={DOCK_LABEL}>{t("Profile")}</span>
     </button>
   );
 }
@@ -241,10 +258,10 @@ function AccountMenu({ phone, onClose }: { phone: boolean; onClose: () => void }
   const people = can("users.manage") || can("users.manageSite");
   return (
     <>
-      <button type="button" tabIndex={-1} aria-label="Close" onClick={onClose} className="fixed inset-0 z-40 cursor-default" />
+      <button type="button" tabIndex={-1} aria-label={t("Close")} onClick={onClose} className="fixed inset-0 z-40 cursor-default" />
       <div
         role="dialog"
-        aria-label="Account"
+        aria-label={t("Account")}
         className={cn(
           "glass-sheet absolute bottom-full z-50 mb-2 w-[min(300px,calc(100vw-24px))] overflow-hidden rounded-panel",
           phone ? "right-3" : "right-6"
@@ -258,26 +275,26 @@ function AccountMenu({ phone, onClose }: { phone: boolean; onClose: () => void }
           </span>
         </div>
         <NavLink to="/notifications" onClick={onClose} className="flex min-h-[50px] items-center gap-3 border-b border-hairline px-4 text-body font-semibold text-ink active:bg-rowhover">
-          <span className="flex-1">Notifications</span>
-          {unread > 0 && <CountBadge count={unread} max={99} label={`${unread} unread`} />}
+          <span className="flex-1">{t("Notifications")}</span>
+          {unread > 0 && <CountBadge count={unread} max={99} label={t("{n} unread", { n: unread })} />}
           <ChevronRight className="h-4 w-4 text-muted" />
         </NavLink>
         <NavLink to="/help" onClick={onClose} className="flex min-h-[50px] items-center gap-3 border-b border-hairline px-4 text-body font-semibold text-ink active:bg-rowhover">
-          <span className="flex-1">Help</span>
+          <span className="flex-1">{t("Help")}</span>
           <ChevronRight className="h-4 w-4 text-muted" />
         </NavLink>
         {people && (
           <NavLink to="/admin/people" onClick={onClose} className="flex min-h-[50px] items-center gap-3 border-b border-hairline px-4 text-body font-semibold text-ink active:bg-rowhover">
-            <span className="flex-1">{isSiteSettingsOnly(can) ? "Site settings" : "People & roles"}</span>
+            <span className="flex-1">{isSiteSettingsOnly(can) ? t("Site settings") : t("People & roles")}</span>
             <ChevronRight className="h-4 w-4 text-muted" />
           </NavLink>
         )}
         <NavLink to="/profile" onClick={onClose} className="flex min-h-[50px] items-center gap-3 border-b border-hairline px-4 text-body font-semibold text-ink active:bg-rowhover">
-          <span className="flex-1">Profile &amp; settings</span>
+          <span className="flex-1">{t("Profile & settings")}</span>
           <ChevronRight className="h-4 w-4 text-muted" />
         </NavLink>
         <button type="button" onClick={() => void logout()} className="flex min-h-[50px] w-full items-center gap-3 px-4 text-left text-body font-semibold text-status-redText active:bg-rowhover">
-          <LogOut className="h-[18px] w-[18px]" /> Sign out
+          <LogOut className="h-[18px] w-[18px]" /> {t("Sign out")}
         </button>
       </div>
     </>
@@ -295,7 +312,7 @@ function DockPin({ pin, active, phone, onClick }: { pin: NavForm; active: boolea
   return isInternalForm(form.url) ? (
     <NavLink to={form.url} onClick={onClick} title={form.title} data-ui="dock-item" data-active={active ? "" : undefined} className={itemClass(active, phone)}>{body}</NavLink>
   ) : (
-    <a href={form.url} target="_blank" rel="noopener noreferrer" onClick={onClick} title={`${form.title} (opens in a new tab)`} data-ui="dock-item" className={itemClass(false, phone)}>{body}</a>
+    <a href={form.url} target="_blank" rel="noopener noreferrer" onClick={onClick} title={t("{title} (opens in a new tab)", { title: form.title })} data-ui="dock-item" className={itemClass(false, phone)}>{body}</a>
   );
 }
 
@@ -319,8 +336,8 @@ export function Launcher({ device, open, onClose }: { device: "phone" | "tablet"
       setMounted(true);
       return;
     }
-    const t = window.setTimeout(() => setMounted(false), LAUNCHER_MS);
-    return () => window.clearTimeout(t);
+    const timer = window.setTimeout(() => setMounted(false), LAUNCHER_MS);
+    return () => window.clearTimeout(timer);
   }, [open]);
   return mounted ? <LauncherPanel device={device} open={open} onClose={onClose} /> : null;
 }
@@ -340,7 +357,7 @@ function LauncherPanel({ device, open, onClose }: { device: "phone" | "tablet"; 
   const phone = device === "phone";
   const showCaseload = useShowCaseload();
   const caseNav = useCaseManagementNav();
-  const caseTile: FormLink = { ...CASELOAD_TILE, title: caseNav.label, url: caseNav.to };
+  const caseTile: FormLink = { ...CASELOAD_TILE, title: caseNav.board ? t("Case Management") : t("Caseload"), url: caseNav.to };
   const swipe = useSwipeDown(dialogRef, listRef, onClose);
 
   // Focus moves into the sheet (not the search: on a phone that would throw
@@ -393,7 +410,7 @@ function LauncherPanel({ device, open, onClose }: { device: "phone" | "tablet"; 
       <button
         type="button"
         tabIndex={-1}
-        aria-label="Close"
+        aria-label={t("Close")}
         onClick={onClose}
         className={cn("glass-scrim absolute inset-0 transition-opacity duration-[280ms] motion-reduce:transition-none", shown ? "opacity-100" : "opacity-0")}
       />
@@ -401,7 +418,7 @@ function LauncherPanel({ device, open, onClose }: { device: "phone" | "tablet"; 
         ref={dialogRef}
         role="dialog"
         aria-modal="true"
-        aria-label="All forms"
+        aria-label={t("All forms")}
         tabIndex={-1}
         {...swipe.handlers}
         style={{
@@ -420,7 +437,7 @@ function LauncherPanel({ device, open, onClose }: { device: "phone" | "tablet"; 
         <div className={cn("flex-none px-4 pb-3", phone ? "pt-2.5" : "pt-5 md:px-6")}>
           {phone && <span className="mx-auto mb-2.5 block h-[5px] w-10 rounded-pill bg-hairline" aria-hidden />}
           <div className="mb-3 flex items-center gap-2">
-            <h2 className="flex-1 font-heading text-title-sm font-extrabold text-ink">All forms</h2>
+            <h2 className="flex-1 font-heading text-title-sm font-extrabold text-ink">{t("All forms")}</h2>
             <button
               type="button"
               onClick={() => setEditing((e) => !e)}
@@ -430,13 +447,13 @@ function LauncherPanel({ device, open, onClose }: { device: "phone" | "tablet"; 
                 editing ? "bg-navy text-navy-fg" : "bg-ink/[0.06] text-ink hover:bg-ink/10"
               )}
             >
-              {editing ? "Done" : <><Pin className="h-4 w-4" /> Edit pins</>}
+              {editing ? t("Done") : <><Pin className="h-4 w-4" /> {t("Edit pins")}</>}
             </button>
-            <button type="button" onClick={onClose} aria-label="Close" className="flex h-10 w-10 items-center justify-center rounded-input bg-ink/[0.06] text-ink hover:bg-ink/10 touch:h-11 touch:w-11">
+            <button type="button" onClick={onClose} aria-label={t("Close")} className="flex h-10 w-10 items-center justify-center rounded-input bg-ink/[0.06] text-ink hover:bg-ink/10 touch:h-11 touch:w-11">
               <X className="h-[18px] w-[18px]" />
             </button>
           </div>
-          <SearchInput value={q} onChange={(e) => setQ(e.target.value)} placeholder="Find a form" aria-label="Find a form" />
+          <SearchInput value={q} onChange={(e) => setQ(e.target.value)} placeholder={t("Find a form")} aria-label={t("Find a form")} />
         </div>
 
         <div ref={listRef} className={cn("min-h-0 flex-1 overflow-y-auto overscroll-contain px-4 pb-4 scroll-thin", !phone && "md:px-6")}>
@@ -444,13 +461,13 @@ function LauncherPanel({ device, open, onClose }: { device: "phone" | "tablet"; 
             results.length > 0 ? (
               <div className={cn(TILE_GRID, "pt-1")}>{results.map((r) => tile(r.form, r.Icon, r.form.id))}</div>
             ) : (
-              <p className="py-2 text-body text-muted">No forms match. Try a shorter word.</p>
+              <p className="py-2 text-body text-muted">{t("No forms match. Try a shorter word.")}</p>
             )
           ) : (
             <div className="grid gap-y-6 pt-1">
               {/* The phone's dock has no room for Caseload, so it's the first tile here. */}
               {phone && showCaseload && (
-                <Group title="Case management" Icon={ClipboardList}>
+                <Group title={t("Case management")} Icon={ClipboardList}>
                   <AppTile
                     form={caseTile}
                     Icon={ClipboardList}
@@ -568,11 +585,11 @@ function PinRow({ count, editing, phone, children }: { count: number; editing: b
     <section className="rounded-card bg-[rgb(var(--glass-hover))] px-2 pb-2 pt-2.5 ring-1 ring-inset ring-ink/[0.06]">
       <h3 className="mb-2 flex items-center gap-1.5 px-1 text-body font-extrabold text-ink">
         <Pin className="h-3.5 w-3.5" />
-        <span className="flex-1">Pinned</span>
-        <span className="font-bold normal-case tracking-normal">{count} of {MAX_NAV_PINS}</span>
+        <span className="flex-1">{t("Pinned")}</span>
+        <span className="font-bold normal-case tracking-normal">{t("{n} of {max}", { n: count, max: MAX_NAV_PINS })}</span>
       </h3>
       {count === 0 && !editing ? (
-        <p className="px-1 pb-1.5 text-label text-muted">Tap Edit pins, or press and hold a form, to keep it here and in the dock.</p>
+        <p className="px-1 pb-1.5 text-label text-muted">{t("Tap Edit pins, or press and hold a form, to keep it here and in the dock.")}</p>
       ) : (
         // A phone's five fill the width; a tablet's line up with the tiles below.
         <div className={phone ? "grid grid-cols-5 gap-x-1 gap-y-4" : TILE_GRID}>
@@ -630,7 +647,7 @@ function AppTile({ form, Icon, lit, count, onPick, editing, pinned, markPinned, 
         <Icon className="h-[26px] w-[26px]" />
         {count > 0 && (
           <span className="absolute -right-1.5 -top-1.5">
-            <CountBadge count={count} max={99} label={`${count} to review`} />
+            <CountBadge count={count} max={99} label={t("{n} to review", { n: count })} />
           </span>
         )}
         {!internal && !editing && (
@@ -665,7 +682,7 @@ function AppTile({ form, Icon, lit, count, onPick, editing, pinned, markPinned, 
           if (!(await onTogglePin())) setRefused(true);
         }}
         aria-pressed={pinned}
-        aria-label={pinned ? `Unpin ${form.title}` : `Pin ${form.title}`}
+        aria-label={pinned ? t("Unpin {title}", { title: form.title }) : t("Pin {title}", { title: form.title })}
         className={className}
       >
         {body}
@@ -675,7 +692,7 @@ function AppTile({ form, Icon, lit, count, onPick, editing, pinned, markPinned, 
   return internal ? (
     <NavLink to={form.url} onClick={press.guard(onPick)} {...press.handlers} title={form.title} className={className}>{body}</NavLink>
   ) : (
-    <a href={form.url} target="_blank" rel="noopener noreferrer" onClick={press.guard(onPick)} {...press.handlers} title={`${form.title} (opens in a new tab)`} className={className}>{body}</a>
+    <a href={form.url} target="_blank" rel="noopener noreferrer" onClick={press.guard(onPick)} {...press.handlers} title={t("{title} (opens in a new tab)", { title: form.title })} className={className}>{body}</a>
   );
 }
 

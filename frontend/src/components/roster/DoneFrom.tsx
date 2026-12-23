@@ -1,4 +1,5 @@
 import { MapPin } from "lucide-react";
+import { t } from "@/lib/i18n";
 
 /**
  * Where an audit event was done from: the place, the device and the IP. The
@@ -12,7 +13,7 @@ export function DoneFrom({ e }: { e: { ip?: string | null; location?: string | n
   return (
     <p className="flex items-center gap-1 text-micro text-muted">
       <MapPin className="h-3 w-3 shrink-0" aria-hidden />
-      <span className="sr-only">From </span>
+      <span className="sr-only">{t("From")} </span>
       {parts.join(" · ")}
     </p>
   );
@@ -21,7 +22,7 @@ export function DoneFrom({ e }: { e: { ip?: string | null; location?: string | n
 export function DbIpCredit({ className }: { className?: string }) {
   return (
     <p className={className ?? "mt-3 px-1 text-micro text-muted"}>
-      Places are approximate, from the IP address. <a href="https://db-ip.com" target="_blank" rel="noreferrer" className="underline">IP Geolocation by DB-IP</a>.
+      {t("Places are approximate, from the IP address.")} <a href="https://db-ip.com" target="_blank" rel="noreferrer" className="underline">IP Geolocation by DB-IP</a>.
     </p>
   );
 }

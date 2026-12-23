@@ -7,6 +7,7 @@ import { keepAllSites, keptResidentIds } from "./rosterStore";
 import { rememberedSiteParam } from "./site";
 import { readStoredJson, writeStorage } from "./storage";
 import type { FormCatalog, Site, User } from "./types";
+import { tKey } from "@/lib/i18n";
 
 /**
  * A copy of the whole site on the device, built a little at a time while it's
@@ -62,7 +63,7 @@ export interface SnapshotStatus {
   fresh: number;
   /** When everything was last up to date (ms), or null. */
   completeAt: number | null;
-  /** What's being saved right now ("Residents", "Forms", …). */
+  /** What's being saved right now ("Residents", "Forms", …): English marked with tKey, shown through t(). */
   current: string | null;
 }
 
@@ -116,8 +117,8 @@ const siteQs = (site: string | undefined) => (site ? `site=${encodeURIComponent(
 async function buildTargets(user: User): Promise<Target[]> {
   const can = (p: string) => user.permissions.includes(p as never);
   const targets: Target[] = [
-    { key: "me", label: "Your account", tier: 0, ttlMs: 30 * MIN, run: get("/auth/me") },
-    { key: "home", label: "Home", tier: 0, ttlMs: 30 * MIN, run: get("/home") },
+    { key: "me", label: tKey("Your account"), tier: 0, ttlMs: 30 * MIN, run: get("/auth/me") },
+    { key: "home", label: tKey("Home"), tier: 0, ttlMs: 30 * MIN, run: get("/home") },
   ];
 
   const [catalog, sites] = await Promise.all([
@@ -130,9 +131,9 @@ async function buildTargets(user: User): Promise<Target[]> {
   // ── Filling in forms ──
   // Residents first: every form that names someone needs them. All of the
   // person's sites (lib/rosterStore.ts keeps them current from then on).
-  if (can("roster.view")) targets.push({ key: "roster:all", label: "Residents", tier: 0, ttlMs: 12 * HOUR, run: () => keepAllSites() });
-  for (const slug of [...slugs("/f/"), ...slugs("/p/")]) targets.push({ key: `form:${slug}`, label: "Forms", tier: 0, ttlMs: HOUR, run: get(`/f/${slug}`) });
-  for (const slug of slugs("/apps/")) targets.push({ key: `app:${slug}`, label: "Forms", tier: 0, ttlMs: HOUR, run: get(`/apps/${slug}/runtime`) });
+  if (can("roster.view")) targets.push({ key: "roster:all", label: tKey("Residents"), tier: 0, ttlMs: 12 * HOUR, run: () => keepAllSites() });
+  for (const slug of [...slugs("/f/"), ...slugs("/p/")]) targets.push({ key: `form:${slug}`, label: tKey("Forms"), tier: 0, ttlMs: HOUR, run: get(`/f/${slug}`) });
+  for (const slug of slugs("/apps/")) targets.push({ key: `app:${slug}`, label: tKey("Forms"), tier: 0, ttlMs: HOUR, run: get(`/apps/${slug}/runtime`) });
 
   // The sites this device is used at: the person's default, (unless they have every site) their
   // own, and those picked on the roster screens here.
@@ -147,29 +148,29 @@ async function buildTargets(user: User): Promise<Target[]> {
   const selection = rememberedSiteParam(sites);
   if (can("roster.view")) {
     targets.push(
-      { key: "meta:reasons", label: "Roster", tier: 1, ttlMs: 24 * HOUR, run: get("/tenants/meta/archive-reasons") },
-      { key: `review:${selection ?? "all"}`, label: "Review", tier: 1, ttlMs: 30 * MIN, run: get(`/tenants/review?${siteQs(selection)}`) },
-      { key: `dashboard:${selection ?? "all"}`, label: "Overview", tier: 1, ttlMs: HOUR, run: get(`/activity/dashboard?${siteQs(selection)}`) },
-      { key: `audit:${selection ?? "all"}`, label: "Activity", tier: 1, ttlMs: HOUR, run: get(`/activity/audit?limit=100&${siteQs(selection)}`) },
-      { key: `attendance:${selection ?? "all"}`, label: "Attendance", tier: 1, ttlMs: HOUR, run: get(`/attendance?${new URLSearchParams(selection ? { site: selection } : {})}`) }
+      { key: "meta:reasons", label: tKey("Roster"), tier: 1, ttlMs: 24 * HOUR, run: get("/tenants/meta/archive-reasons") },
+      { key: `review:${selection ?? "all"}`, label: tKey("Review"), tier: 1, ttlMs: 30 * MIN, run: get(`/tenants/review?${siteQs(selection)}`) },
+      { key: `dashboard:${selection ?? "all"}`, label: tKey("Overview"), tier: 1, ttlMs: HOUR, run: get(`/activity/dashboard?${siteQs(selection)}`) },
+      { key: `audit:${selection ?? "all"}`, label: tKey("Activity"), tier: 1, ttlMs: HOUR, run: get(`/activity/audit?limit=100&${siteQs(selection)}`) },
+      { key: `attendance:${selection ?? "all"}`, label: tKey("Attendance"), tier: 1, ttlMs: HOUR, run: get(`/attendance?${new URLSearchParams(selection ? { site: selection } : {})}`) }
     );
     const detailSites = mine.slice(0, MAX_DETAIL_SITES);
-    for (const id of await keptResidentIds(detailSites)) targets.push({ key: `tenant:${id}`, label: "Residents' pages", tier: 1, ttlMs: 24 * HOUR, run: get(`/tenants/${id}`) });
+    for (const id of await keptResidentIds(detailSites)) targets.push({ key: `tenant:${id}`, label: tKey("Residents' pages"), tier: 1, ttlMs: 24 * HOUR, run: get(`/tenants/${id}`) });
   }
 
   // ── The calendar ── this month and next, as the screen reads them (its site selection is the roster's).
   // Not for a role without the calendar (Arete Staff).
   if (can("calendar.view")) {
-    targets.push({ key: "cal:categories", label: "Calendar", tier: 1, ttlMs: 24 * HOUR, run: get("/calendar/categories") });
+    targets.push({ key: "cal:categories", label: tKey("Calendar"), tier: 1, ttlMs: 24 * HOUR, run: get("/calendar/categories") });
     for (const day of [nyToday(), addMonths(nyToday(), 1)]) {
       const { from, to } = fetchRange(day);
-      targets.push({ key: `cal:${from}:${selection ?? "all"}`, label: "Calendar", tier: 1, ttlMs: HOUR, run: get(calendarPath(from, to, selection)) });
+      targets.push({ key: `cal:${from}:${selection ?? "all"}`, label: tKey("Calendar"), tier: 1, ttlMs: HOUR, run: get(calendarPath(from, to, selection)) });
     }
   }
 
   // ── Reading entries back ──
   if (can("entries.view")) {
-    for (const slug of slugs("/f/")) targets.push({ key: `entries:${slug}`, label: "Form entries", tier: 2, ttlMs: 30 * MIN, run: get(`/f/${slug}/entries?status=active&take=50&skip=0`) });
+    for (const slug of slugs("/f/")) targets.push({ key: `entries:${slug}`, label: tKey("Form entries"), tier: 2, ttlMs: 30 * MIN, run: get(`/f/${slug}/entries?status=active&take=50&skip=0`) });
   }
 
   // Low Data Mode: only what's needed to fill in forms.

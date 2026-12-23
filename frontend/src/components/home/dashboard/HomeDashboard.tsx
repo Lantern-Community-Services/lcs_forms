@@ -29,7 +29,8 @@ import {
   type WidgetSize,
   type Zone,
 } from "./layout";
-import { WIDGETS, formCountsWidget, type WidgetCtx, type WidgetDef } from "./widgets";
+import { WIDGETS, formCountsWidget, widgetDescription, widgetTitle, type WidgetCtx, type WidgetDef } from "./widgets";
+import { t } from "@/lib/i18n";
 
 /**
  * Home's dashboard on tablet and desktop, which each person can arrange for
@@ -81,7 +82,7 @@ export function HomeDashboard({ heading, ctx }: { heading: React.ReactNode; ctx:
     setSaved(draft);
     setDraft(null);
     setPaletteOpen(false);
-    toast("Dashboard saved on this device.", "success");
+    toast(t("Dashboard saved on this device."), "success");
   };
 
   // Escape closes the panel, then leaves the editor.
@@ -179,7 +180,7 @@ export function HomeDashboard({ heading, ctx }: { heading: React.ReactNode; ctx:
             </div>
             {covered && (
               <p className="pointer-events-none absolute inset-x-2 bottom-2 rounded-[6px] bg-surface/95 px-2 py-1 text-caption font-semibold leading-snug text-ink shadow-card">
-                Hidden while {covered.title} is on the page
+                {t("Hidden while {widget} is on the page", { widget: widgetTitle(covered) })}
               </p>
             )}
           </div>
@@ -192,11 +193,11 @@ export function HomeDashboard({ heading, ctx }: { heading: React.ReactNode; ctx:
     if (!editing && list.length === 0) return null;
     return (
       <div key={zone} ref={zoneRef(zone)} data-zone={zone} className="flex min-w-0 flex-col gap-4 xl:gap-5">
-        {editing && !twoCols && <p className="-mb-1 text-caption font-semibold text-muted">{ZONE_LABEL[zone]}</p>}
+        {editing && !twoCols && <p className="-mb-1 text-caption font-semibold text-muted">{t(ZONE_LABEL[zone])}</p>}
         {list.map((it, i) => slot(it, i, list))}
         {editing && list.length === 0 && (
           <div className="rounded-card bg-subtle/70 px-4 py-8 text-center text-label text-muted ring-1 ring-inset ring-hairline">
-            Drag a list here, or add one from the panel.
+            {t("Drag a list here, or add one from the panel.")}
           </div>
         )}
       </div>
@@ -213,15 +214,15 @@ export function HomeDashboard({ heading, ctx }: { heading: React.ReactNode; ctx:
             !paletteOpen && (
               <>
                 <Button variant="secondary" onClick={() => setPaletteOpen(true)}>
-                  <Plus className="h-4 w-4" /> Widgets and layouts
+                  <Plus className="h-4 w-4" /> {t("Widgets and layouts")}
                 </Button>
-                <Button variant="secondary" onClick={cancel}>Cancel</Button>
-                <Button onClick={save} disabled={unchanged}>Save</Button>
+                <Button variant="secondary" onClick={cancel}>{t("Cancel")}</Button>
+                <Button onClick={save} disabled={unchanged}>{t("Save")}</Button>
               </>
             )
           ) : (
             <Button variant="secondary" size="sm" onClick={() => start()} data-tour="home-edit">
-              <PencilLine className="h-4 w-4" /> Customize
+              <PencilLine className="h-4 w-4" /> {t("Customize")}
             </Button>
           )}
         </div>
@@ -230,7 +231,7 @@ export function HomeDashboard({ heading, ctx }: { heading: React.ReactNode; ctx:
       {editing && !blank && (
         <p className="enter-up mb-4 flex items-start gap-2 text-label text-muted" role="status">
           <Move className="mt-0.5 h-4 w-4 shrink-0" aria-hidden />
-          <span>Drag a widget to move it (on an iPad, press and hold it first), or use the arrows on it. Counts sit in the top row; lists go in the wide or the narrow column. Saved on this device only.</span>
+          <span>{t("Drag a widget to move it (on an iPad, press and hold it first), or use the arrows on it. Counts sit in the top row; lists go in the wide or the narrow column. Saved on this device only.")}</span>
         </p>
       )}
 
@@ -366,7 +367,7 @@ interface Drag {
 }
 
 const reducedMotion = () => window.matchMedia?.("(prefers-reduced-motion: reduce)").matches ?? false;
-const easeOut = (t: number) => 1 - (1 - t) ** 3;
+const easeOut = (x: number) => 1 - (1 - x) ** 3;
 
 /** An element's box against `root`, by layout offsets: glides in progress (transforms) don't move it. */
 function boxIn(el: HTMLElement, root: HTMLElement) {
@@ -491,13 +492,13 @@ function useDragSort(items: LayoutItem[], editing: boolean, onChange: (next: Lay
     card.style.transform = `translate3d(${d.x - d.grabX - s.left}px, ${d.y - d.grabY - s.top}px, 0) scale(${1 + 0.035 * lift})`;
 
     const g = grid.getBoundingClientRect();
-    const t = target(d, d.x - g.left, d.y - g.top, grid);
-    if (!t) {
+    const to = target(d, d.x - g.left, d.y - g.top, grid);
+    if (!to) {
       d.lastTarget = null;
-    } else if (t.key !== d.lastTarget && now - d.lastSwapAt > 90 && t.next !== latest.current) {
-      d.lastTarget = t.key;
+    } else if (to.key !== d.lastTarget && now - d.lastSwapAt > 90 && to.next !== latest.current) {
+      d.lastTarget = to.key;
       d.lastSwapAt = now;
-      animated(t.next);
+      animated(to.next);
     }
     d.raf = requestAnimationFrame(frame);
   };
@@ -576,10 +577,10 @@ function useDragSort(items: LayoutItem[], editing: boolean, onChange: (next: Lay
       ? {
           onPointerDown: (e: React.PointerEvent<HTMLElement>) => {
             if (drag.current || (e.pointerType === "mouse" && e.button !== 0)) return;
-            const t = e.target as HTMLElement;
-            const handle = Boolean(t.closest("[data-drag-handle]"));
+            const el = e.target as HTMLElement;
+            const handle = Boolean(el.closest("[data-drag-handle]"));
             // The controls' own buttons (move, column, remove) are for tapping.
-            if (!handle && t.closest("button")) return;
+            if (!handle && el.closest("button")) return;
             const r = e.currentTarget.getBoundingClientRect();
             const touch = e.pointerType === "touch";
             drag.current = {
@@ -652,35 +653,42 @@ function CardControls({ def, zone, first, last, onNudge, onSwap, onRemove }: {
 }) {
   const btn = "flex h-8 w-8 items-center justify-center rounded-[7px] text-muted hover:bg-subtle hover:text-ink disabled:opacity-35 disabled:hover:bg-transparent touch:h-10 touch:w-10";
   const row = zone === "top";
-  const other = zone === "main" ? "narrow" : "wide";
+  const toNarrow = zone === "main";
+  const title = widgetTitle(def);
   return (
     <div
       role="group"
-      aria-label={`${def.title}: move or remove`}
+      aria-label={t("{widget}: move or remove", { widget: title })}
       // In the strip above the card (the card's slot is padded for it), right-aligned like a tab.
       className="absolute right-2 top-0 z-10 flex items-center gap-0.5 rounded-[10px] border border-hairline bg-surface/95 p-0.5 shadow-panel backdrop-blur-md"
     >
       <button
         type="button"
         data-drag-handle
-        aria-label={`Drag ${def.title} to move it`}
-        title="Drag to move"
+        aria-label={t("Drag {widget} to move it", { widget: title })}
+        title={t("Drag to move")}
         className={cn(btn, "cursor-grab touch-none active:cursor-grabbing")}
       >
         <GripVertical className="h-4 w-4" />
       </button>
-      <button type="button" className={btn} disabled={first} onClick={() => onNudge(-1)} aria-label={row ? `Move ${def.title} left` : `Move ${def.title} up`} title={row ? "Move left" : "Move up"}>
+      <button type="button" className={btn} disabled={first} onClick={() => onNudge(-1)} aria-label={row ? t("Move {widget} left", { widget: title }) : t("Move {widget} up", { widget: title })} title={row ? t("Move left") : t("Move up")}>
         {row ? <ArrowLeft className="h-4 w-4" /> : <ArrowUp className="h-4 w-4" />}
       </button>
-      <button type="button" className={btn} disabled={last} onClick={() => onNudge(1)} aria-label={row ? `Move ${def.title} right` : `Move ${def.title} down`} title={row ? "Move right" : "Move down"}>
+      <button type="button" className={btn} disabled={last} onClick={() => onNudge(1)} aria-label={row ? t("Move {widget} right", { widget: title }) : t("Move {widget} down", { widget: title })} title={row ? t("Move right") : t("Move down")}>
         {row ? <ArrowRight className="h-4 w-4" /> : <ArrowDown className="h-4 w-4" />}
       </button>
       {!row && (
-        <button type="button" className={btn} onClick={onSwap} aria-label={`Move ${def.title} to the ${other} column`} title={`To the ${other} column`}>
+        <button
+          type="button"
+          className={btn}
+          onClick={onSwap}
+          aria-label={toNarrow ? t("Move {widget} to the narrow column", { widget: title }) : t("Move {widget} to the wide column", { widget: title })}
+          title={toNarrow ? t("To the narrow column") : t("To the wide column")}
+        >
           <ArrowLeftRight className="h-4 w-4" />
         </button>
       )}
-      <button type="button" className={cn(btn, "hover:bg-status-redBg hover:text-status-redText")} onClick={onRemove} aria-label={`Remove ${def.title}`} title="Remove">
+      <button type="button" className={cn(btn, "hover:bg-status-redBg hover:text-status-redText")} onClick={onRemove} aria-label={t("Remove {widget}", { widget: title })} title={t("Remove")}>
         <Trash2 className="h-4 w-4" />
       </button>
     </div>
@@ -724,8 +732,8 @@ function PresetCards({ presetList, suggestedId, current, onPick, big = false }: 
         <span className="flex min-w-0 flex-col gap-0.5">
           <span className="flex flex-wrap items-center gap-x-2 gap-y-1">
             <span className={cn("font-bold text-ink", big ? "text-body-lg" : "text-label")}>{p.title}</span>
-            {mine && big && <Tag className="text-caption">Suggested for you</Tag>}
-            {on && !big && <span className="text-caption font-semibold text-accent dark:text-white">On now</span>}
+            {mine && big && <Tag className="text-caption">{t("Suggested for you")}</Tag>}
+            {on && !big && <span className="text-caption font-semibold text-accent dark:text-white">{t("On now")}</span>}
           </span>
           <span className="text-caption font-semibold text-muted">{p.who}</span>
           <span className={cn("leading-snug text-muted", big ? "text-label" : "text-caption")}>{p.description}</span>
@@ -740,7 +748,7 @@ function PresetCards({ presetList, suggestedId, current, onPick, big = false }: 
     <>
       {suggested && (
         <>
-          <h4 className="mb-2 text-caption font-semibold text-muted">Suggested for you</h4>
+          <h4 className="mb-2 text-caption font-semibold text-muted">{t("Suggested for you")}</h4>
           <div className="mb-2 flex flex-col">{card(suggested)}</div>
           <button
             type="button"
@@ -749,13 +757,13 @@ function PresetCards({ presetList, suggestedId, current, onPick, big = false }: 
             className="-mx-1 flex min-h-[36px] items-center gap-1 rounded-[6px] px-1 text-label font-semibold text-accent hover:underline dark:text-white touch:min-h-11"
           >
             <ChevronDown className={cn("h-4 w-4 transition-transform", more && "rotate-180")} aria-hidden />
-            {more ? "Fewer layouts" : `More layouts (${rest.length})`}
+            {more ? t("Fewer layouts") : t("More layouts ({n})", { n: rest.length })}
           </button>
         </>
       )}
       {(!suggested || more) && (
         <div className={cn("flex flex-col gap-2", suggested && "mt-2")}>
-          {!suggested && <h4 className="text-caption font-semibold text-muted">Layouts</h4>}
+          {!suggested && <h4 className="text-caption font-semibold text-muted">{t("Layouts")}</h4>}
           {rest.map(card)}
         </div>
       )}
@@ -777,11 +785,11 @@ function EmptyDashboard({ editing, presetList, suggestedId, onPreset, onBuild }:
           <LayoutDashboard className="h-5 w-5" />
         </span>
         <div className="min-w-0 flex-1">
-          <h2 className="text-[16px] font-heading font-extrabold text-ink">{editing ? "Your dashboard is empty" : "Nothing on your dashboard"}</h2>
-          <p className="text-label text-muted">Start from a layout made for your kind of work, or build your own from the widget list. You can change it any time.</p>
+          <h2 className="text-[16px] font-heading font-extrabold text-ink">{editing ? t("Your dashboard is empty") : t("Nothing on your dashboard")}</h2>
+          <p className="text-label text-muted">{t("Start from a layout made for your kind of work, or build your own from the widget list. You can change it any time.")}</p>
         </div>
         <Button variant="secondary" onClick={onBuild}>
-          <Plus className="h-4 w-4" /> Build my own
+          <Plus className="h-4 w-4" /> {t("Build my own")}
         </Button>
       </div>
       <PresetCards presetList={presetList} suggestedId={suggestedId} onPick={onPreset} big />
@@ -838,11 +846,11 @@ function WidgetPalette({ available, placed, ctx, presetList, suggestedId, curren
               <div className="flex items-center gap-3 border-t border-hairline px-3 py-2.5">
                 <w.icon className="h-[18px] w-[18px] shrink-0 text-muted" aria-hidden />
                 <span className="min-w-0 flex-1">
-                  <span className="block text-body font-bold text-ink">{w.title}</span>
-                  <span className="block text-caption leading-snug text-muted">{w.description}</span>
+                  <span className="block text-body font-bold text-ink">{widgetTitle(w)}</span>
+                  <span className="block text-caption leading-snug text-muted">{widgetDescription(w)}</span>
                 </span>
-                <Button size="sm" variant="secondary" onClick={() => onAdd(w)} aria-label={`Add ${w.title}`}>
-                  <Plus className="h-3.5 w-3.5" /> Add
+                <Button size="sm" variant="secondary" onClick={() => onAdd(w)} aria-label={t("Add {widget}", { widget: widgetTitle(w) })}>
+                  <Plus className="h-3.5 w-3.5" /> {t("Add")}
                 </Button>
               </div>
             </li>
@@ -852,50 +860,50 @@ function WidgetPalette({ available, placed, ctx, presetList, suggestedId, curren
     );
   return (
     <aside
-      aria-label="Widgets"
+      aria-label={t("Widgets")}
       // A floating glass panel with a gap all round, like the sidebar; clear of the dock on a tablet.
       style={{ bottom: dock + 12 }}
       className="dashboard-palette glass-sheet fixed right-3 top-3 z-40 flex w-[380px] max-w-[calc(100vw-1.5rem)] flex-col overflow-hidden rounded-sheet"
     >
       <div className="flex items-center gap-2 border-b border-hairline px-4 py-3 pt-safe-top">
         <div className="min-w-0 flex-1">
-          <h2 className="text-lead font-heading font-extrabold text-ink">Customize Home</h2>
-          <p className="text-caption leading-snug text-muted">Drag widgets on the page to move them. Hide this panel to see the whole page.</p>
+          <h2 className="text-lead font-heading font-extrabold text-ink">{t("Customize Home")}</h2>
+          <p className="text-caption leading-snug text-muted">{t("Drag widgets on the page to move them. Hide this panel to see the whole page.")}</p>
         </div>
-        <button type="button" onClick={onClose} aria-label="Hide the panel" title="Hide the panel (your changes stay)" className="flex h-9 w-9 shrink-0 items-center justify-center rounded-input text-muted hover:bg-subtle hover:text-ink">
+        <button type="button" onClick={onClose} aria-label={t("Hide the panel")} title={t("Hide the panel (your changes stay)")} className="flex h-9 w-9 shrink-0 items-center justify-center rounded-input text-muted hover:bg-subtle hover:text-ink">
           <X className="h-[18px] w-[18px]" />
         </button>
       </div>
       <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain px-4 py-4 scroll-thin">
-        <h3 className="mb-2 text-label font-bold text-ink">Start from a layout</h3>
+        <h3 className="mb-2 text-label font-bold text-ink">{t("Start from a layout")}</h3>
         <div data-tour="home-presets" className="mb-5">
           <PresetCards presetList={presetList} suggestedId={suggestedId} current={current} onPick={onApply} />
         </div>
 
-        <h3 className="mb-2 text-label font-bold text-ink">Add widgets</h3>
+        <h3 className="mb-2 text-label font-bold text-ink">{t("Add widgets")}</h3>
         {toAdd.length === 0 ? (
-          <p className="rounded-input bg-subtle px-3 py-4 text-center text-label text-muted">Every widget is on your dashboard.</p>
+          <p className="rounded-input bg-subtle px-3 py-4 text-center text-label text-muted">{t("Every widget is on your dashboard.")}</p>
         ) : (
           <>
-            {group("Lists (go in a column)", lists)}
-            {group("Counts (go in the top row)", counts)}
-            {group("Counts from your forms (top row; each shows when there's something to count)", forms)}
+            {group(t("Lists (go in a column)"), lists)}
+            {group(t("Counts (go in the top row)"), counts)}
+            {group(t("Counts from your forms (top row; each shows when there's something to count)"), forms)}
           </>
         )}
       </div>
       {/* Above the dock, the dock has already cleared the home indicator. */}
       <div className={cn("flex items-center gap-2 border-t border-hairline px-4 py-3", dock === 0 && "pb-safe-bottom")}>
         <Button variant="ghost" size="sm" className="text-status-redText" onClick={onClear} disabled={current.length === 0}>
-          Clear all
+          {t("Clear all")}
         </Button>
-        <Button variant="ghost" size="sm" onClick={onReset} disabled={atSuggested} title="Back to the layout suggested for your work">
-          Reset
+        <Button variant="ghost" size="sm" onClick={onReset} disabled={atSuggested} title={t("Back to the layout suggested for your work")}>
+          {t("Reset")}
         </Button>
         <span className="flex-1" />
         {/* Cancel and Save live here: the panel covers the page's own buttons. */}
-        <Button variant="secondary" onClick={onCancel}>Cancel</Button>
+        <Button variant="secondary" onClick={onCancel}>{t("Cancel")}</Button>
         <Button onClick={onSave} disabled={unchanged} data-tour="home-save">
-          Save
+          {t("Save")}
         </Button>
       </div>
     </aside>

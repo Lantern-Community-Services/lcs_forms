@@ -22,7 +22,7 @@ import { MoveOutDialog } from "@/components/residency/Dialogs";
 import { applyingWords, VacantUnitDialog, vacancyWords } from "@/components/residency/VacantUnit";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
 import { ApplicantDialog, DetailsDialog as ApplicantDetailsDialog } from "@/screens/residency/Applicants";
-import { useApplicants, useApplicantsMeta, useVacancyMatches, type Applicant, type VacancyMatch } from "@/lib/applicants";
+import { useApplicants, useApplicantsMeta, useVacancyMatches, type Applicant, type PacketKey, type VacancyMatch } from "@/lib/applicants";
 import { useTenants } from "@/lib/queries";
 import { SitePicker, useSiteSelection } from "@/lib/site";
 import { useAuth, useCaseManagement } from "@/lib/auth";
@@ -31,6 +31,7 @@ import { readStoredJson, writeStorage } from "@/lib/storage";
 import { useSearchParam } from "@/lib/useSearchParam";
 import { cn, formatDate, formatDay, relativeTime, tintFor, toggled } from "@/lib/utils";
 import type { Tenant } from "@/lib/types";
+import { numberFormat, t } from "@/lib/i18n";
 
 /**
  * The Residents tab's filter row (?tab=), one at a time: Active ("active", "On
@@ -45,46 +46,65 @@ type Tab = "active" | "applicants" | "vacant" | "archived";
 
 /** A line of the list: a resident, a unit nobody lives in, or someone referred for one. */
 type Row =
-  | { kind: "tenant"; key: string; siteId: string; siteName: string; t: Tenant }
+  | { kind: "tenant"; key: string; siteId: string; siteName: string; tenant: Tenant }
   | { kind: "vacant"; key: string; siteId: string; siteName: string; u: UnitRow }
   | { kind: "applicant"; key: string; siteId: string; siteName: string; a: Applicant };
 
 type SiteGroup = { count: number; attention: number };
 
-/** left: "removed", or "discharged" with case management on (components/ui/badge.tsx rosterWords). */
-const placeholderFor = (tab: Tab, left: string) =>
-  ({
-    active: "Search or filter residents",
-    applicants: "Search or filter applicants",
-    vacant: "Search or filter vacant units",
-    archived: `Search or filter ${left} residents`,
-  })[tab];
+/*
+ * The helpers below are called while rendering, so t() gives the person's language. Who has left is
+ * "discharged" with case management on, else "removed" (components/ui/badge.tsx rosterWords): whole
+ * sentences for each, so every language can word them.
+ */
+const placeholderFor = (tab: Tab, caseManagement: boolean) =>
+  tab === "active"
+    ? t("Search or filter residents")
+    : tab === "applicants"
+      ? t("Search or filter applicants")
+      : tab === "vacant"
+        ? t("Search or filter vacant units")
+        : caseManagement
+          ? t("Search or filter discharged residents")
+          : t("Search or filter removed residents");
 
 /** What a site's heading counts, by filter. */
-const NOUNS: Record<Tab, [string, string]> = {
-  active: ["resident", "residents"],
-  applicants: ["applicant", "applicants"],
-  vacant: ["vacant", "vacant"],
-  archived: ["resident", "residents"],
-};
+const countWords = (tab: Tab, n: number) =>
+  tab === "applicants"
+    ? n === 1 ? t("1 applicant") : t("{n} applicants", { n: numberFormat().format(n) })
+    : tab === "vacant"
+      ? n === 1 ? t("1 vacant") : t("{n} vacant", { n: numberFormat().format(n) })
+      : n === 1 ? t("1 resident") : t("{n} residents", { n: numberFormat().format(n) });
 
 /** The list's empty state, by filter. */
-const emptyFor = (tab: Tab, left: string) =>
-  ({
-    active: "Nobody on this roster",
-    applicants: "No open applicants",
-    vacant: "No vacant units",
-    archived: `Nobody ${left} yet`,
-  })[tab];
+const emptyFor = (tab: Tab, caseManagement: boolean) =>
+  tab === "active"
+    ? t("Nobody on this roster")
+    : tab === "applicants"
+      ? t("No open applicants")
+      : tab === "vacant"
+        ? t("No vacant units")
+        : caseManagement
+          ? t("Nobody discharged yet")
+          : t("Nobody removed yet");
 
-/** The desktop table's third and fourth columns, by filter. */
+/** The desktop table's third and fourth columns, by filter. off: "Removed" or "Discharged", already translated. */
 const columnsFor = (tab: Tab, off: string): [string, string] =>
-  ({
-    active: ["Last on a form", "Moved in"],
-    applicants: ["Referred", "At this status"],
-    vacant: ["Unit type", "Vacant since"],
-    archived: [off, "Reason"],
-  } satisfies Record<Tab, [string, string]>)[tab];
+  tab === "active"
+    ? [t("Last on a form"), t("Moved in")]
+    : tab === "applicants"
+      ? [t("Referred"), t("At this status")]
+      : tab === "vacant"
+        ? [t("Unit type"), t("Vacant since")]
+        : [off, t("Reason")];
+
+/** What an applicant's papers still lack: the two packets (lib/applicants.ts PacketKey), whole sentences. */
+const missingWords = (keys: PacketKey[]) =>
+  keys.includes("intake") && keys.includes("lease")
+    ? t("Missing intake packet and lease packet")
+    : keys.includes("intake")
+      ? t("Missing intake packet")
+      : t("Missing lease packet");
 
 /** Due to move in (or on the roster already, from before everyone moved in as an applicant). */
 const movingSoon = (a: Applicant) => a.stage === "move_in_scheduled" || a.stage === "accepted";
@@ -203,7 +223,7 @@ function nextTask(fn: () => void): () => void {
 /** Placeholder rows while the roster downloads — the shape of the list, shimmering. */
 function RosterSkeleton() {
   return (
-    <div className="border-y border-hairline bg-surface lg:rounded-card lg:border-x" aria-busy="true" aria-label="Loading roster">
+    <div className="border-y border-hairline bg-surface lg:rounded-card lg:border-x" aria-busy="true" aria-label={t("Loading roster")}>
       {Array.from({ length: 9 }, (_, i) => (
         <div
           key={i}
@@ -246,7 +266,9 @@ export function RosterPage() {
   // Case management at supportive sites: units, vacancies, move-ins.
   const residencyFor = useResidencyFor();
   const unitsMode = selected.some((s) => residencyFor(s));
-  const words = rosterWords(useCaseManagement());
+  const caseManagement = useCaseManagement();
+  // English, marked with tKey: shown through t(), and given as it is to the search suggestions (lib/rosterSuggest.ts reads them as words).
+  const words = rosterWords(caseManagement);
   const left = words.off.toLowerCase();
   const [tabParam, setTab] = useSearchParam("tab");
   // Applicants, at supportive sites (case management): roster managers add and move
@@ -276,20 +298,20 @@ export function RosterPage() {
   // a fresh function per render would re-render every row on every batch.
   const restoreRef = useRef(restore);
   restoreRef.current = restore;
-  const onRestore = useCallback((t: Tenant) => void restoreRef.current(t), []);
+  const onRestore = useCallback((tenant: Tenant) => void restoreRef.current(tenant), []);
   const keepRef = useRef(keep);
   keepRef.current = keep;
   // "Still here" straight from the row, for someone who needs a check-in.
-  const onKeep = useCallback((t: Tenant) => void keepRef.current(t), []);
+  const onKeep = useCallback((tenant: Tenant) => void keepRef.current(tenant), []);
   const { collapsed, setCollapsed, toggle: toggleSite } = useCollapsedSites();
   const siteById = useMemo(() => new Map(selected.map((s) => [s.id, s])), [selected]);
   // Someone living in a unit moves out; anyone else is removed (a duplicate, a mistake).
   const unitsRef = useRef({ residencyFor, siteById });
   unitsRef.current = { residencyFor, siteById };
-  const onRemove = useCallback((t: Tenant) => {
+  const onRemove = useCallback((tenant: Tenant) => {
     const { residencyFor: on, siteById: by } = unitsRef.current;
-    if (t.unitId && on(by.get(t.siteId))) setMovingOut(t);
-    else setRemoving(t);
+    if (tenant.unitId && on(by.get(tenant.siteId))) setMovingOut(tenant);
+    else setRemoving(tenant);
   }, []);
 
   // The roster itself always loads (it's the device's own copy): every filter's count comes from it.
@@ -320,7 +342,7 @@ export function RosterPage() {
   // The search, read as plain language (lib/rosterSearch.ts): a name or unit as ever, and
   // phrases about what the roster knows. Words naming a filter pick it.
   const programs = useMemo(
-    () => [...new Set([...active.map((t) => t.program), ...(unitData?.units ?? []).map((u) => u.program), ...applicants.map((a) => a.program)].filter((p): p is string => Boolean(p)))],
+    () => [...new Set([...active.map((tenant) => tenant.program), ...(unitData?.units ?? []).map((u) => u.program), ...applicants.map((a) => a.program)].filter((p): p is string => Boolean(p)))],
     [active, unitData, applicants]
   );
   const searchViews = useMemo<SearchView[]>(
@@ -335,7 +357,7 @@ export function RosterPage() {
     lastSearchView.current = search.view;
   }, [search.view, tab, setTab]);
   const unitTypeById = useMemo(() => new Map((unitData?.units ?? []).map((u) => [u.id, u.unitType])), [unitData]);
-  const headIds = useMemo(() => new Set(active.map((t) => t.householdHeadId).filter((id): id is string => Boolean(id))), [active]);
+  const headIds = useMemo(() => new Set(active.map((tenant) => tenant.householdHeadId).filter((id): id is string => Boolean(id))), [active]);
   const matchEnv = useMemo(
     () => ({
       siteName: (id: string) => siteById.get(id)?.name ?? "",
@@ -351,10 +373,10 @@ export function RosterPage() {
     (s: RosterSearch): Tally | null => {
       const view = s.view ?? tab;
       const name = (id: string, fallback?: string | null) => siteById.get(id)?.name ?? fallback ?? "";
-      if (view === "archived") return tab === "archived" ? tally(removed, (t) => tenantMatches(t, s, matchEnv)) : null;
+      if (view === "archived") return tab === "archived" ? tally(removed, (tenant) => tenantMatches(tenant, s, matchEnv)) : null;
       if (view === "applicants") return tally(applicants, (a) => applicantMatches(a, s, name(a.siteId, a.siteName)));
       if (view === "vacant") return tally(vacantUnits, (u) => unitMatches(u, s, name(u.siteId)));
-      return tally(active, (t) => tenantMatches(t, s, matchEnv));
+      return tally(active, (tenant) => tenantMatches(tenant, s, matchEnv));
     },
     [tab, removed, applicants, vacantUnits, active, siteById, matchEnv]
   );
@@ -364,7 +386,7 @@ export function RosterPage() {
       view: tab,
       sites: multiSite ? selected.map((s) => s.name) : [],
       unitTypes: (tab === "vacant" ? vacantUnits : occupied).map((u) => u.unitType),
-      floors: (tab === "vacant" ? vacantUnits.map((u) => u.label) : active.map((t) => t.unit)).map(floorOf).filter((f): f is string => Boolean(f)),
+      floors: (tab === "vacant" ? vacantUnits.map((u) => u.label) : active.map((tenant) => tenant.unit)).map(floorOf).filter((f): f is string => Boolean(f)),
       programs,
       agencies: [...new Set(applicants.map((a) => a.referralAgency).filter((a): a is string => Boolean(a)))],
       units: unitsMode,
@@ -398,9 +420,9 @@ export function RosterPage() {
       } else if (view !== "vacant") {
         // Removed people load only on Removed.
         const list = view === "archived" ? (tab === "archived" ? removed : []) : active;
-        const found = list.filter((t) => tenantMatches(t, s, matchEnv));
-        for (const t of best(found, (x) => x.displayName))
-          people.push({ query: "", label: t.displayName, person: { id: t.id, kind: "tenant", detail: detail(t.unit ?? t.bed, siteName(t.siteId, t.site?.name)) } });
+        const found = list.filter((tenant) => tenantMatches(tenant, s, matchEnv));
+        for (const tenant of best(found, (x) => x.displayName))
+          people.push({ query: "", label: tenant.displayName, person: { id: tenant.id, kind: "tenant", detail: detail(tenant.unit ?? tenant.bed, siteName(tenant.siteId, tenant.site?.name)) } });
       }
     }
     return [...people, ...suggest(typedForSuggestions, candidates, read, countFor, people.length ? 4 : 6)];
@@ -418,8 +440,8 @@ export function RosterPage() {
       list
         // An old name finds them too (formerNames, kept on each rename).
         // So does a shelter resident's CARES number, and their bed.
-        .filter((t) => tenantMatches(t, search, env))
-        .map((t): Row => ({ kind: "tenant", key: t.id, siteId: t.siteId, siteName: t.site?.name ?? siteName(t.siteId), t }));
+        .filter((tenant) => tenantMatches(tenant, search, env))
+        .map((tenant): Row => ({ kind: "tenant", key: tenant.id, siteId: tenant.siteId, siteName: tenant.site?.name ?? siteName(tenant.siteId), tenant }));
     if (tab === "archived") return people(removed);
     if (tab === "active" && !unitsMode) return people(active);
     if (tab === "applicants") {
@@ -436,14 +458,14 @@ export function RosterPage() {
         : people(active);
     // Where people live in units: by site, then unit (anyone without one last),
     // a head of household before their household, then by name.
-    const unitOf = (r: Row) => (r.kind === "vacant" ? r.u.label : r.kind === "tenant" ? r.t.unit : null);
+    const unitOf = (r: Row) => (r.kind === "vacant" ? r.u.label : r.kind === "tenant" ? r.tenant.unit : null);
     return list.sort(
       (a, b) =>
         unitCollator.compare(a.siteName, b.siteName) ||
         Number(!unitOf(a)) - Number(!unitOf(b)) ||
         unitCollator.compare(unitOf(a) ?? "", unitOf(b) ?? "") ||
         (a.kind === "tenant" && b.kind === "tenant"
-          ? Number(Boolean(a.t.householdHeadId)) - Number(Boolean(b.t.householdHeadId)) || a.t.displayName.localeCompare(b.t.displayName)
+          ? Number(Boolean(a.tenant.householdHeadId)) - Number(Boolean(b.tenant.householdHeadId)) || a.tenant.displayName.localeCompare(b.tenant.displayName)
           : Number(a.kind === "tenant") - Number(b.kind === "tenant"))
     );
   }, [active, removed, tab, search, vacantUnits, siteById, unitsMode, applicants, matchEnv]);
@@ -456,7 +478,7 @@ export function RosterPage() {
     for (const r of rows) {
       const g = m.get(r.siteId) ?? { count: 0, attention: 0 };
       g.count++;
-      if (r.kind === "tenant" && r.t.needsAttention) g.attention++;
+      if (r.kind === "tenant" && r.tenant.needsAttention) g.attention++;
       m.set(r.siteId, g);
     }
     return m;
@@ -506,17 +528,17 @@ export function RosterPage() {
 
   // The filter row: one at a time. A count shows once it's known, and only when there's something.
   const filters: { key: Tab; label: string; count?: number }[] = [
-    { key: "active", label: words.on, count: onRoster },
-    ...(applicantsOn ? [{ key: "applicants" as const, label: "Applicants", count: applicantData ? applicants.length : undefined }] : []),
+    { key: "active", label: t(words.on), count: onRoster },
+    ...(applicantsOn ? [{ key: "applicants" as const, label: t("Applicants"), count: applicantData ? applicants.length : undefined }] : []),
     ...(unitsMode
       ? [
-          { key: "vacant" as const, label: "Vacant", count: unitData ? vacantUnits.length : undefined },
+          { key: "vacant" as const, label: t("Vacant"), count: unitData ? vacantUnits.length : undefined },
         ]
       : []),
-    { key: "archived", label: words.off },
+    { key: "archived", label: t(words.off) },
   ];
   const filterRow = (
-    <div role="radiogroup" aria-label="Show" className="flex flex-wrap gap-1.5">
+    <div role="radiogroup" aria-label={t("Show")} className="flex flex-wrap gap-1.5">
       {filters.map((f) => {
         const on = tab === f.key;
         return (
@@ -536,7 +558,7 @@ export function RosterPage() {
             )}
           >
             {f.label}
-            {f.count !== undefined && f.count > 0 && <span className={cn("text-micro tabular", on ? "opacity-75" : "text-muted")}>{f.count.toLocaleString()}</span>}
+            {f.count !== undefined && f.count > 0 && <span className={cn("text-micro tabular", on ? "opacity-75" : "text-muted")}>{numberFormat().format(f.count)}</span>}
           </button>
         );
       })}
@@ -546,7 +568,7 @@ export function RosterPage() {
   // One Add: an applicant where units are kept, a resident elsewhere, a choice with both in view.
   const addLabel = (phone: boolean) => (
     <>
-      <Plus className={phone ? "h-5 w-5" : "h-4 w-4"} /> {phone || (manageApplicants && canAdd) ? "Add" : manageApplicants ? "Add applicant" : "Add resident"}
+      <Plus className={phone ? "h-5 w-5" : "h-4 w-4"} /> {phone || (manageApplicants && canAdd) ? t("Add") : manageApplicants ? t("Add applicant") : t("Add resident")}
     </>
   );
   const addButton = (phone: boolean) => {
@@ -557,7 +579,7 @@ export function RosterPage() {
         <Button
           onClick={() => (manageApplicants ? setAddingApplicant(true) : setAdding(true))}
           className={size}
-          aria-label={phone ? (manageApplicants ? "Add applicant" : "Add resident") : undefined}
+          aria-label={phone ? (manageApplicants ? t("Add applicant") : t("Add resident")) : undefined}
         >
           {addLabel(phone)}
         </Button>
@@ -566,7 +588,7 @@ export function RosterPage() {
     return (
       <DropdownMenu>
         <DropdownMenuTrigger asChild>
-          <Button className={size} aria-label="Add an applicant or a shelter resident">
+          <Button className={size} aria-label={t("Add an applicant or a shelter resident")}>
             {addLabel(phone)}
             <ChevronDown className="h-4 w-4 opacity-80" aria-hidden />
           </Button>
@@ -575,16 +597,16 @@ export function RosterPage() {
           <DropdownMenuItem onSelect={() => setAddingApplicant(true)} className="min-h-[44px] items-start">
             <ClipboardList className="mt-0.5 h-4 w-4 shrink-0 text-muted" />
             <span>
-              <span className="block font-semibold">Applicant</span>
-              <span className="block text-micro text-muted">Someone referred for a unit at a supportive site</span>
+              <span className="block font-semibold">{t("Applicant")}</span>
+              <span className="block text-micro text-muted">{t("Someone referred for a unit at a supportive site")}</span>
             </span>
           </DropdownMenuItem>
           <DropdownMenuItem onSelect={() => setAdding(true)} className="min-h-[44px] items-start">
             <UserPlus className="mt-0.5 h-4 w-4 shrink-0 text-muted" />
             <span>
-              <span className="block font-semibold">{residentSites.every((s) => s.siteType === "shelter") ? "Shelter resident" : "Resident"}</span>
+              <span className="block font-semibold">{residentSites.every((s) => s.siteType === "shelter") ? t("Shelter resident") : t("Resident")}</span>
               <span className="block text-micro text-muted">
-                {residentSites.length === 1 ? `At ${residentSites[0].name}` : "At a site without units"}
+                {residentSites.length === 1 ? t("At {site}", { site: residentSites[0].name }) : t("At a site without units")}
               </span>
             </span>
           </DropdownMenuItem>
@@ -593,12 +615,12 @@ export function RosterPage() {
     );
   };
 
-  const help = { article: "roster", text: "The residents at your sites. Search by name or unit, and open someone for their details." };
+  const help = { article: "roster", text: t("The residents at your sites. Search by name or unit, and open someone for their details.") };
   const searchBox = (className: string) => (
     <RosterSearchBox
       value={q}
       onChange={setQ}
-      placeholder={placeholderFor(tab, left)}
+      placeholder={placeholderFor(tab, caseManagement)}
       suggestions={suggestions}
       onOpenPerson={openPerson}
       className={className}
@@ -607,7 +629,7 @@ export function RosterPage() {
   // Edit units on Vacant: the Units screen, not a tab of its own.
   const editUnits = tab === "vacant" && canEditUnits && (
     <Link to="/roster/units" className={cn(buttonVariants({ variant: "secondary" }), "min-h-[44px] md:min-h-0")}>
-      <Building2 className="h-4 w-4" /> Edit units
+      <Building2 className="h-4 w-4" /> {t("Edit units")}
     </Link>
   );
   const toggleAll = () =>
@@ -621,12 +643,12 @@ export function RosterPage() {
     <button
       type="button"
       onClick={toggleAll}
-      aria-label={allFolded ? "Expand all sites" : "Collapse all sites"}
-      title={allFolded ? "Expand all" : "Collapse all"}
+      aria-label={allFolded ? t("Expand all sites") : t("Collapse all sites")}
+      title={allFolded ? t("Expand all") : t("Collapse all")}
       className="inline-flex min-h-[36px] min-w-[36px] items-center justify-center gap-1.5 rounded-input px-2 text-label font-semibold text-accent hover:bg-subtle2 dark:text-white touch:min-h-11"
     >
       {allFolded ? <ChevronsUpDown className="h-4 w-4" /> : <ChevronsDownUp className="h-4 w-4" />}
-      <span className={iconBelowXl ? "hidden xl:inline" : undefined}>{allFolded ? "Expand all" : "Collapse all"}</span>
+      <span className={iconBelowXl ? "hidden xl:inline" : undefined}>{allFolded ? t("Expand all") : t("Collapse all")}</span>
     </button>
   );
   const showFold = grouped && rows.length > 0;
@@ -634,7 +656,7 @@ export function RosterPage() {
   return (
     <div className="flex min-h-full flex-col">
       <PhoneHeader
-        title="Roster"
+        title={t("Roster")}
         help={help}
         actions={
           <div className="ml-auto flex gap-2">
@@ -678,8 +700,8 @@ export function RosterPage() {
               {editUnits}
               {showFold && (
                 <span className="hidden text-micro text-muted xl:inline">
-                  {groups.size} {groups.size === 1 ? "site" : "sites"}
-                  {query ? " · matches in every site" : ""}
+                  {groups.size === 1 ? t("1 site") : t("{n} sites", { n: groups.size })}
+                  {query ? ` · ${t("matches in every site")}` : ""}
                 </span>
               )}
               {showFold && collapseAll(true)}
@@ -692,19 +714,19 @@ export function RosterPage() {
         (tab === "vacant" ? unitsLoading : tab === "archived" ? removedLoading : tab === "applicants" ? applicantsLoading : activeLoading) ? (
           <RosterSkeleton />
         ) : selected.length === 0 ? (
-          <EmptyState title="No sites assigned" hint="You aren't assigned to any sites yet, so there's no roster to show. Ask an administrator to add you to one." icon={<Users className="h-8 w-8" />} />
+          <EmptyState title={t("No sites assigned")} hint={t("You aren't assigned to any sites yet, so there's no roster to show. Ask an administrator to add you to one.")} icon={<Users className="h-8 w-8" />} />
         ) : rows.length === 0 ? (
           <EmptyState
-            title={query ? "Nobody matches" : emptyFor(tab, left)}
+            title={query ? t("Nobody matches") : emptyFor(tab, caseManagement)}
             hint={
               query
-                ? "Try a unit number or part of a name."
+                ? t("Try a unit number or part of a name.")
                 : tab === "active" && canAdd
-                  ? "Tap Add to put the first person on."
+                  ? t("Tap Add to put the first person on.")
                   : tab === "active" && manageApplicants
-                    ? "People go on it when they move in. Add an applicant when a referral comes in."
+                    ? t("People go on it when they move in. Add an applicant when a referral comes in.")
                     : tab === "applicants" && manageApplicants
-                      ? "Add someone when a referral comes in."
+                      ? t("Add someone when a referral comes in.")
                       : undefined
             }
           />
@@ -714,7 +736,8 @@ export function RosterPage() {
           {grouped && (
             <div className="mb-2 flex items-center justify-between px-4 md:hidden">
               <span className="text-micro text-muted">
-                {groups.size} {groups.size === 1 ? "site" : "sites"}{query ? " · showing matches in every site" : ""}
+                {groups.size === 1 ? t("1 site") : t("{n} sites", { n: groups.size })}
+                {query ? ` · ${t("showing matches in every site")}` : ""}
               </span>
               {collapseAll(false)}
             </div>
@@ -723,11 +746,11 @@ export function RosterPage() {
             {/* The table layout needs ~1000px; below that (phones and iPads in
                 portrait) each row is the stacked list form. */}
             <div className="hidden grid-cols-[88px_minmax(0,1.6fr)_minmax(0,1fr)_minmax(0,1fr)_120px_32px] gap-3 border-b border-hairline px-4 py-2.5 text-caption font-semibold text-muted lg:grid">
-              <span>Unit</span>
-              <span>{tab === "vacant" ? "Status" : "Name"}</span>
-              <span>{columnsFor(tab, words.off)[0]}</span>
-              <span>{columnsFor(tab, words.off)[1]}</span>
-              <span>{tab === "vacant" ? "Weekly update" : "Status"}</span>
+              <span>{t("Unit")}</span>
+              <span>{tab === "vacant" ? t("Status") : t("Name")}</span>
+              <span>{columnsFor(tab, t(words.off))[0]}</span>
+              <span>{columnsFor(tab, t(words.off))[1]}</span>
+              <span>{tab === "vacant" ? t("Weekly update") : t("Status")}</span>
               <span />
             </div>
             <ul>
@@ -746,7 +769,7 @@ export function RosterPage() {
                   onRemove={onRemove}
                   onRestore={onRestore}
                   onKeep={can("roster.edit") ? onKeep : undefined}
-                  offWord={words.off}
+                  offWord={t(words.off)}
                   matches={matches}
                   onOpenVacant={setVacantId}
                   onMoveInApplicant={can("roster.edit") ? onMoveInApplicant : undefined}
@@ -792,9 +815,9 @@ export function RosterPage() {
         tenant={removing}
         onCancel={() => setRemoving(null)}
         onConfirm={async (reason, note) => {
-          const t = removing!;
+          const tenant = removing!;
           setRemoving(null);
-          await remove(t, reason, note);
+          await remove(tenant, reason, note);
         }}
       />
     </div>
@@ -816,15 +839,15 @@ const RosterChunk = memo(function RosterChunk({
   query: string;
   canRestore: boolean;
   canArchive: boolean;
-  /** "Removed" or "Discharged". */
+  /** "Removed" or "Discharged", in the person's language. */
   offWord: string;
   /** Who's applying for each vacant unit, by unit id. */
   matches: Map<string, VacancyMatch>;
   onToggleSite: (siteId: string) => void;
-  onRemove: (t: Tenant) => void;
-  onRestore: (t: Tenant) => void;
+  onRemove: (tenant: Tenant) => void;
+  onRestore: (tenant: Tenant) => void;
   /** Confirm someone is still here, from their row (roster editors). */
-  onKeep?: (t: Tenant) => void;
+  onKeep?: (tenant: Tenant) => void;
   /** Open a vacant unit: its status, and who's applying for it. */
   onOpenVacant: (id: string) => void;
   /** Move in an applicant who's due to, from their row (roster editors). */
@@ -841,9 +864,8 @@ const RosterChunk = memo(function RosterChunk({
               siteId={r.siteId}
               name={r.siteName}
               folded={folded.has(r.siteId)}
-              count={groups.get(r.siteId)?.count ?? 0}
+              countLabel={countWords(tab, groups.get(r.siteId)?.count ?? 0)}
               attention={tab === "active" && canArchive ? groups.get(r.siteId)?.attention ?? 0 : 0}
-              noun={NOUNS[tab][(groups.get(r.siteId)?.count ?? 0) === 1 ? 0 : 1]}
               onToggle={onToggleSite}
             />
           )}
@@ -855,10 +877,10 @@ const RosterChunk = memo(function RosterChunk({
           )}
           {!folded.has(r.siteId) && r.kind === "tenant" && (
             <RosterRow
-              t={r.t}
+              tenant={r.tenant}
               tab={tab}
               multiSite={multiSite}
-              formerly={query ? r.t.formerNames?.find((n) => n.toLowerCase().includes(query)) : undefined}
+              formerly={query ? r.tenant.formerNames?.find((n) => n.toLowerCase().includes(query)) : undefined}
               // Only the first screenful slides in; rows appended after it are
               // below the fold and simply appear.
               enterDelay={index < STAGGERED ? index * STAGGER_MS : null}
@@ -878,14 +900,14 @@ const RosterChunk = memo(function RosterChunk({
 
 /** A site's heading in a grouped roster. Memoised for the same reason as RosterRow. */
 const SiteHeading = memo(function SiteHeading({
-  siteId, name, folded, count, attention, noun, onToggle,
+  siteId, name, folded, countLabel, attention, onToggle,
 }: {
   siteId: string;
   name: string;
   folded: boolean;
-  count: number;
+  /** "12 residents", "1 applicant", "3 vacant". */
+  countLabel: string;
   attention: number;
-  noun: string;
   onToggle: (siteId: string) => void;
 }) {
   return (
@@ -899,9 +921,9 @@ const SiteHeading = memo(function SiteHeading({
         <ChevronDown className={cn("h-4 w-4 shrink-0 text-muted transition-transform", folded && "-rotate-90")} />
         <span className="min-w-0 flex-1 truncate text-label font-bold text-ink">{name}</span>
         {attention > 0 && (
-          <span className="shrink-0 rounded-pill bg-status-amberBg px-2 py-px text-micro font-bold text-status-amberText">{attention} to check</span>
+          <span className="shrink-0 rounded-pill bg-status-amberBg px-2 py-px text-micro font-bold text-status-amberText">{t("{n} to check", { n: attention })}</span>
         )}
-        <span className="shrink-0 text-caption tabular text-muted">{count} {noun}</span>
+        <span className="shrink-0 text-caption tabular text-muted">{countLabel}</span>
       </button>
     </li>
   );
@@ -913,9 +935,9 @@ const SiteHeading = memo(function SiteHeading({
  * square of the list and took seconds at ~1,900 people.
  */
 const RosterRow = memo(function RosterRow({
-  t, tab, multiSite, formerly, enterDelay, canRestore, canArchive, offWord, onRemove, onRestore, onKeep,
+  tenant, tab, multiSite, formerly, enterDelay, canRestore, canArchive, offWord, onRemove, onRestore, onKeep,
 }: {
-  t: Tenant;
+  tenant: Tenant;
   tab: Tab;
   multiSite: boolean;
   /** The old name the search matched, shown so it's clear why they're listed. */
@@ -924,14 +946,14 @@ const RosterRow = memo(function RosterRow({
   canRestore: boolean;
   canArchive: boolean;
   offWord: string;
-  onRemove: (t: Tenant) => void;
-  onRestore: (t: Tenant) => void;
-  onKeep?: (t: Tenant) => void;
+  onRemove: (tenant: Tenant) => void;
+  onRestore: (tenant: Tenant) => void;
+  onKeep?: (tenant: Tenant) => void;
 }) {
   const [offset, setOffset] = useState(0);
   // Someone who needs a check-in gets "Still here" on their row (phone and iPad list),
   // unless they're away or not moved in yet (out of review).
-  const quickKeep = Boolean(onKeep) && t.needsAttention && canArchive && tab !== "archived" && t.movedIn !== false && !t.awaySince;
+  const quickKeep = Boolean(onKeep) && tenant.needsAttention && canArchive && tab !== "archived" && tenant.movedIn !== false && !tenant.awaySince;
   const [dragging, setDragging] = useState(false);
   const gesture = useRef<{ x: number; y: number; base: number; id: number; axis: "x" | "y" | null } | null>(null);
   const offsetRef = useRef(0);
@@ -944,14 +966,14 @@ const RosterRow = memo(function RosterRow({
   }
   useEffect(() => {
     const close = () => setSlide(0);
-    openSwipeRowClosers.set(t.id, close);
-    return () => { if (openSwipeRowClosers.get(t.id) === close) openSwipeRowClosers.delete(t.id); };
-  }, [t.id]);
+    openSwipeRowClosers.set(tenant.id, close);
+    return () => { if (openSwipeRowClosers.get(tenant.id) === close) openSwipeRowClosers.delete(tenant.id); };
+  }, [tenant.id]);
   function pointerDown(event: React.PointerEvent<HTMLLIElement>) {
     if (!swipable || window.matchMedia("(min-width: 1024px)").matches) return;
     // Close any other revealed action as soon as the next row is pressed,
     // without waiting to decide whether the gesture becomes a swipe.
-    closeOpenSwipeRows(t.id);
+    closeOpenSwipeRows(tenant.id);
     if ((event.target as HTMLElement).closest("button")) return;
     gesture.current = { x: event.clientX, y: event.clientY, base: offsetRef.current, id: event.pointerId, axis: null };
   }
@@ -981,9 +1003,9 @@ const RosterRow = memo(function RosterRow({
     const distance = offsetRef.current;
     const fullySwiped = !cancelled && distance <= -FULL_SWIPE;
     const reveal = !cancelled && !fullySwiped && distance <= -REVEAL_WIDTH / 2;
-    if (reveal || fullySwiped) closeOpenSwipeRows(t.id);
+    if (reveal || fullySwiped) closeOpenSwipeRows(tenant.id);
     setSlide(cancelled ? g.base : fullySwiped ? 0 : reveal ? -REVEAL_WIDTH : 0);
-    if (fullySwiped) onRemove(t);
+    if (fullySwiped) onRemove(tenant);
     // A pointer gesture can synthesize a click on the resident link afterward.
     window.setTimeout(() => { suppressClick.current = false; }, 0);
   }
@@ -999,70 +1021,71 @@ const RosterRow = memo(function RosterRow({
       onDragStart={(event) => event.preventDefault()}
       onClickCapture={(event) => { if (suppressClick.current) { event.preventDefault(); event.stopPropagation(); suppressClick.current = false; } }}
     >
-      {swipable && <button type="button" onClick={() => { closeOpenSwipeRows(); setSlide(0); onRemove(t); }} aria-label={`Remove ${t.displayName} from roster`} aria-hidden={offset > -REVEAL_WIDTH / 2} tabIndex={offset > -REVEAL_WIDTH / 2 ? -1 : 0} className={cn("absolute inset-y-0 right-0 flex w-[88px] items-center justify-center bg-status-redBg text-caption font-bold text-status-redText lg:hidden", offset > -REVEAL_WIDTH / 2 && "pointer-events-none")}>
-        Remove
+      {swipable && <button type="button" onClick={() => { closeOpenSwipeRows(); setSlide(0); onRemove(tenant); }} aria-label={t("Remove {name} from roster", { name: tenant.displayName })} aria-hidden={offset > -REVEAL_WIDTH / 2} tabIndex={offset > -REVEAL_WIDTH / 2 ? -1 : 0} className={cn("absolute inset-y-0 right-0 flex w-[88px] items-center justify-center bg-status-redBg text-caption font-bold text-status-redText lg:hidden", offset > -REVEAL_WIDTH / 2 && "pointer-events-none")}>
+        {t("Remove")}
       </button>}
       <div className="group relative flex items-center gap-3 bg-surface px-4 py-2.5 hover:bg-rowhover lg:grid lg:grid-cols-[88px_minmax(0,1.6fr)_minmax(0,1fr)_minmax(0,1fr)_120px_32px] touch:lg:grid-cols-[88px_minmax(0,1.6fr)_minmax(0,1fr)_minmax(0,1fr)_120px_124px] lg:py-2" style={{ transform: `translateX(${offset}px)`, transition: dragging ? "none" : "transform 180ms ease-out", touchAction: swipable ? "pan-y" : undefined }}>
         {/* Below lg the unit sits in a pill (the column reads at a glance); the desktop table keeps plain text. */}
         {quickKeep && <span className="pointer-events-none absolute inset-0 -z-10 bg-status-amberBg/45 lg:hidden" aria-hidden />}
         <span className="flex w-[44px] shrink-0 justify-center lg:block lg:w-auto">
-          {t.householdHeadId && tab !== "archived" ? (
+          {tenant.householdHeadId && tab !== "archived" ? (
             <span className="font-heading text-body font-extrabold text-muted">↳</span>
           ) : (
             <span className="inline-flex h-7 min-w-[40px] items-center justify-center rounded-[6px] bg-subtle px-1.5 font-heading text-label font-extrabold tabular text-ink lg:h-auto lg:min-w-0 lg:justify-start lg:bg-transparent lg:p-0 lg:text-body">
-              {t.unit ?? "—"}
+              {tenant.unit ?? "—"}
             </span>
           )}
         </span>
-        <Link to={`/tenants/${t.id}`} draggable={false} className="flex min-w-0 flex-1 items-center gap-3 after:absolute after:inset-0 lg:flex-none lg:gap-2.5">
-          <Avatar name={t.displayName} color={tintFor(t.id)} size={34} className="hidden md:inline-flex lg:hidden" />
-          <Avatar name={t.displayName} color={tintFor(t.id)} size={30} className="hidden lg:inline-flex" />
+        <Link to={`/tenants/${tenant.id}`} draggable={false} className="flex min-w-0 flex-1 items-center gap-3 after:absolute after:inset-0 lg:flex-none lg:gap-2.5">
+          <Avatar name={tenant.displayName} color={tintFor(tenant.id)} size={34} className="hidden md:inline-flex lg:hidden" />
+          <Avatar name={tenant.displayName} color={tintFor(tenant.id)} size={30} className="hidden lg:inline-flex" />
           <span className="min-w-0">
             {/* On a phone the tags drop under the name rather than cutting it short ("Emeka Ok…"). */}
             <span className="flex flex-wrap items-center gap-x-1.5 gap-y-0.5 lg:flex-nowrap">
-              <span className="max-w-full truncate text-body-lg font-semibold text-ink lg:text-body">{t.displayName}</span>
-              {t.highAcuity && <HighAcuityFlag />}
-              {tab !== "archived" && t.movedIn === false && <span className="shrink-0 rounded-pill bg-status-amberBg px-1.5 py-px text-micro font-bold text-status-amberText">Not moved in</span>}
-              {tab !== "archived" && t.awaySince && <span className="shrink-0 rounded-pill bg-subtle2 px-1.5 py-px text-micro font-bold text-ink" title={t.awayReason ?? undefined}>Away</span>}
-              {t.needsAttention && canArchive && <span className="h-2 w-2 shrink-0 rounded-full bg-status-amberDot lg:hidden" aria-label="Needs check-in" />}
+              <span className="max-w-full truncate text-body-lg font-semibold text-ink lg:text-body">{tenant.displayName}</span>
+              {tenant.highAcuity && <HighAcuityFlag />}
+              {tab !== "archived" && tenant.movedIn === false && <span className="shrink-0 rounded-pill bg-status-amberBg px-1.5 py-px text-micro font-bold text-status-amberText">{t("Not moved in")}</span>}
+              {tab !== "archived" && tenant.awaySince && <span className="shrink-0 rounded-pill bg-subtle2 px-1.5 py-px text-micro font-bold text-ink" title={tenant.awayReason ?? undefined}>{t("Away")}</span>}
+              {tenant.needsAttention && canArchive && <span className="h-2 w-2 shrink-0 rounded-full bg-status-amberDot lg:hidden" aria-label={t("Needs check-in")} />}
             </span>
-            {tab !== "archived" && t.householdHeadId && (
-              <span className="block truncate text-micro text-muted">{shortRelation(t.householdRelation) ?? "Household member"}</span>
+            {tab !== "archived" && tenant.householdHeadId && (
+              <span className="block truncate text-micro text-muted">{shortRelation(tenant.householdRelation) ?? t("Household member")}</span>
             )}
             <span className={cn("block truncate text-caption lg:hidden", quickKeep ? "font-semibold text-status-amberText" : "text-muted")}>
               {quickKeep
-                ? "Needs a check-in"
+                ? t("Needs a check-in")
                 : tab === "archived"
-                ? `${multiSite ? `${t.site?.name} · ` : ""}${offWord} ${formatDate(t.archivedAt)} · ${t.archiveReason ?? ""}`
-                : t.lastActivityAt
-                  ? `On a form ${relativeTime(t.lastActivityAt)}`
-                  : t.preferredName
-                    ? `${t.firstName} ${t.lastName}`
-                    : t.moveInDate && t.movedIn !== false
-                      ? `Moved in ${formatDay(t.moveInDate)}`
-                      : `Added ${formatDate(t.createdAt)}`}
+                ? `${multiSite ? `${tenant.site?.name} · ` : ""}${offWord} ${formatDate(tenant.archivedAt)} · ${tenant.archiveReason ? t(tenant.archiveReason) : ""}`
+                : tenant.lastActivityAt
+                  ? t("On a form {when}", { when: relativeTime(tenant.lastActivityAt) })
+                  : tenant.preferredName
+                    ? `${tenant.firstName} ${tenant.lastName}`
+                    : tenant.moveInDate && tenant.movedIn !== false
+                      ? t("Moved in {date}", { date: formatDay(tenant.moveInDate) })
+                      : t("Added {date}", { date: formatDate(tenant.createdAt) })}
             </span>
-            {t.preferredName && <span className="hidden truncate text-micro text-muted lg:block">{t.firstName} {t.lastName}</span>}
-            {(t.caresId || t.bed) && (
-              <span className="block truncate text-micro tabular text-muted">{[t.bed && `Bed ${t.bed}`, t.caresId && `CARES # ${t.caresId}`].filter(Boolean).join(" · ")}</span>
+            {tenant.preferredName && <span className="hidden truncate text-micro text-muted lg:block">{tenant.firstName} {tenant.lastName}</span>}
+            {(tenant.caresId || tenant.bed) && (
+              <span className="block truncate text-micro tabular text-muted">{[tenant.bed && t("Bed {bed}", { bed: tenant.bed }), tenant.caresId && t("CARES # {id}", { id: tenant.caresId })].filter(Boolean).join(" · ")}</span>
             )}
-            {formerly && <span className="block truncate text-micro text-muted">Formerly {formerly}</span>}
+            {formerly && <span className="block truncate text-micro text-muted">{t("Formerly {name}", { name: formerly })}</span>}
           </span>
         </Link>
         <span className="hidden truncate text-label text-muted lg:block">
-          {tab === "archived" ? formatDate(t.archivedAt) : t.lastActivityAt ? relativeTime(t.lastActivityAt) : "—"}
+          {tab === "archived" ? formatDate(tenant.archivedAt) : tenant.lastActivityAt ? relativeTime(tenant.lastActivityAt) : "—"}
         </span>
         <span className="hidden truncate text-label text-muted lg:block">
-          {tab === "archived" ? t.archiveReason : t.movedIn === false ? "—" : formatDay(t.moveInDate)}
+          {/* Archive reasons are the fixed list in RemoveDialog (REASON_WORDS, marked with tKey). */}
+          {tab === "archived" ? (tenant.archiveReason ? t(tenant.archiveReason) : null) : tenant.movedIn === false ? "—" : formatDay(tenant.moveInDate)}
         </span>
         <span className="hidden lg:flex lg:items-center">
-          <TenantStatusBadge status={t.status} needsAttention={t.needsAttention && canArchive} />
+          <TenantStatusBadge status={tenant.status} needsAttention={tenant.needsAttention && canArchive} />
         </span>
         <span className="relative z-[1] flex shrink-0 items-center gap-1">
           {tab === "archived" ? (
             canRestore && (
-              <Button size="sm" variant="ghost" onClick={() => onRestore(t)} className="min-h-[40px] lg:min-h-0">
-                Restore
+              <Button size="sm" variant="ghost" onClick={() => onRestore(tenant)} className="min-h-[40px] lg:min-h-0">
+                {t("Restore")}
               </Button>
             )
           ) : (
@@ -1073,11 +1096,11 @@ const RosterRow = memo(function RosterRow({
                 <Button
                   size="sm"
                   variant="secondary"
-                  onClick={() => { closeOpenSwipeRows(); onKeep!(t); }}
-                  aria-label={`${t.displayName} is still here`}
+                  onClick={() => { closeOpenSwipeRows(); onKeep!(tenant); }}
+                  aria-label={t("{name} is still here", { name: tenant.displayName })}
                   className="min-h-[40px] border-status-greenDot/40 bg-status-greenBg text-status-greenText hover:bg-status-greenBg lg:hidden touch:min-h-11 touch:lg:inline-flex"
                 >
-                  <CheckCircle2 className="h-4 w-4" /> Still here
+                  <CheckCircle2 className="h-4 w-4" /> {t("Still here")}
                 </Button>
               ) : (
                 <ChevronRight className="h-4 w-4 text-muted lg:hidden" aria-hidden />
@@ -1085,9 +1108,9 @@ const RosterRow = memo(function RosterRow({
               {/* Desktop table: Remove on hover. A touch screen has no hover, so it gets the arrow instead. */}
               {canArchive ? (
                 <button
-                  onClick={() => { closeOpenSwipeRows(); onRemove(t); }}
-                  title="Remove from roster"
-                  aria-label={`Remove ${t.displayName} from roster`}
+                  onClick={() => { closeOpenSwipeRows(); onRemove(tenant); }}
+                  title={t("Remove from roster")}
+                  aria-label={t("Remove {name} from roster", { name: tenant.displayName })}
                   className="hidden h-8 w-8 items-center justify-center rounded-input text-muted opacity-0 transition-opacity hover:bg-status-redBg hover:text-status-redText group-hover:opacity-100 lg:flex touch:hidden"
                 >
                   <RemoveResidentIcon className="h-5 w-5" />
@@ -1115,20 +1138,20 @@ const VacantRow = memo(function VacantRow({ u, m, enterDelay, onOpen }: { u: Uni
     >
       <div className="relative flex items-center gap-3 bg-surface px-4 py-2.5 hover:bg-rowhover lg:grid lg:grid-cols-[88px_minmax(0,1.6fr)_minmax(0,1fr)_minmax(0,1fr)_120px_32px] touch:lg:grid-cols-[88px_minmax(0,1.6fr)_minmax(0,1fr)_minmax(0,1fr)_120px_124px] lg:py-2">
         <span className="w-[44px] shrink-0 text-center font-heading text-label font-extrabold tabular text-ink lg:w-auto lg:text-left lg:text-body">{u.label}</span>
-        <button type="button" onClick={() => onOpen(u.id)} aria-label={`Vacant unit ${u.label}: ${vacancyWords(u)}`} className="min-w-0 flex-1 text-left after:absolute after:inset-0 lg:flex-none">
+        <button type="button" onClick={() => onOpen(u.id)} aria-label={t("Vacant unit {unit}: {status}", { unit: u.label, status: vacancyWords(u) })} className="min-w-0 flex-1 text-left after:absolute after:inset-0 lg:flex-none">
           <span className={cn("block truncate text-body-lg lg:text-body", v?.status ? "font-semibold text-ink" : "italic text-muted")}>{vacancyWords(u)}</span>
           <span className="block truncate text-micro text-muted lg:hidden">
-            {[u.unitType, u.vacantSince ? `vacant since ${fmtDay(u.vacantSince)}` : null].filter(Boolean).join(" · ") || "Nobody lives here"}
+            {[u.unitType, u.vacantSince ? t("vacant since {date}", { date: fmtDay(u.vacantSince) }) : null].filter(Boolean).join(" · ") || t("Nobody lives here")}
           </span>
-          {applying && <span className="block truncate text-micro text-muted">Applying: {applying}</span>}
+          {applying && <span className="block truncate text-micro text-muted">{t("Applying: {who}", { who: applying })}</span>}
         </button>
         <span className="hidden truncate text-label text-muted lg:block">{u.unitType ?? "—"}</span>
         <span className="hidden truncate text-label text-muted lg:block">{u.vacantSince ? fmtDay(u.vacantSince) : "—"}</span>
         <span className="flex shrink-0 items-center">
           {v?.updateDue ? (
-            <span className="whitespace-nowrap rounded-pill bg-status-amberBg px-2 py-0.5 text-micro font-bold text-status-amberText" title="Vacant units are updated every 7 days">Update due</span>
+            <span className="whitespace-nowrap rounded-pill bg-status-amberBg px-2 py-0.5 text-micro font-bold text-status-amberText" title={t("Vacant units are updated every 7 days")}>{t("Update due")}</span>
           ) : (
-            v?.updatedOn && <span className="hidden truncate text-micro text-muted lg:block">Updated {fmtDay(v.updatedOn)}</span>
+            v?.updatedOn && <span className="hidden truncate text-micro text-muted lg:block">{t("Updated {when}", { when: fmtDay(v.updatedOn) })}</span>
           )}
         </span>
         <ChevronRight className="pointer-events-none h-4 w-4 shrink-0 text-muted" aria-hidden />
@@ -1156,17 +1179,19 @@ const ApplicantRow = memo(function ApplicantRow({
   const due = Boolean(planned && planned <= todayLocal());
   const status = soon
     ? planned
-      ? `${due ? "Due to move in" : "Moving in"} ${fmtDay(planned)}`
-      : "Not moved in"
+      ? due
+        ? t("Due to move in {date}", { date: fmtDay(planned) })
+        : t("Moving in {date}", { date: fmtDay(planned) })
+      : t("Not moved in")
     : a.stage === "viewing_scheduled" && a.viewingDate
-      ? `Viewing ${fmtDay(a.viewingDate)}`
+      ? t("Viewing {date}", { date: fmtDay(a.viewingDate) })
       : a.stageLabel;
-  const days = a.daysInStage === 0 ? "Today" : `${a.daysInStage} ${a.daysInStage === 1 ? "day" : "days"}`;
+  const days = a.daysInStage === 0 ? t("Today") : a.daysInStage === 1 ? t("1 day") : t("{n} days", { n: a.daysInStage });
   const stale = !soon && a.daysInStage > 30;
   const canMoveIn = Boolean(onMoveIn) && soon && !a.unit?.problem;
   const needs = a.unit?.problem
-    ? a.unit.problem === "filled" ? "Their unit was filled" : "Their unit was retired"
-    : !a.unit ? "No unit picked" : a.documents.missing.length ? `Missing ${a.documents.missing.map((k) => `${k} packet`).join(" and ")}` : null;
+    ? a.unit.problem === "filled" ? t("Their unit was filled") : t("Their unit was retired")
+    : !a.unit ? t("No unit picked") : a.documents.missing.length ? missingWords(a.documents.missing) : null;
   return (
     <li
       className={cn("border-b border-hairline last:border-0", enterDelay !== null && "page-list-item-enter")}
@@ -1215,10 +1240,10 @@ const ApplicantRow = memo(function ApplicantRow({
               size="sm"
               variant="secondary"
               onClick={() => onMoveIn!(a)}
-              aria-label={`Move ${a.displayName} into ${a.unit ? a.unit.label : "a unit"}`}
+              aria-label={a.unit ? t("Move {name} into {unit}", { name: a.displayName, unit: a.unit.label }) : t("Move {name} into a unit", { name: a.displayName })}
               className="min-h-[40px] lg:min-h-0 touch:min-h-11"
             >
-              Move in
+              {t("Move in")}
             </Button>
           ) : (
             <ChevronRight className="h-4 w-4 shrink-0 text-muted" aria-hidden />

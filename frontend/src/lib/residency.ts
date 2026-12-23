@@ -3,6 +3,7 @@ import { api } from "./api";
 import { useCaseManagement } from "./auth";
 import type { Site, SiteRef } from "./types";
 import { formatDay } from "./utils";
+import { t, tKey } from "@/lib/i18n";
 
 /**
  * Units, moving in and out, being away, the move-in checklist (backend
@@ -234,11 +235,59 @@ export function useResidencyRefresh() {
   return () => qc.invalidateQueries({ queryKey: ["roster"] });
 }
 
-/** "Head of household's child" → "Child". */
+/**
+ * The fixed option lists the server sends (ResidencyMeta: backend services/residency.ts relations and
+ * away reasons, clientFields.ts move-out reasons, vacancies.ts statuses), as shortRelation words them.
+ * The English is what's saved and sent; optionLabel shows it in the person's language.
+ */
+const OPTION_WORDS = new Set<string>([
+  // Relations, as shortRelation shortens them
+  tKey("Head of household"),
+  tKey("Child"),
+  tKey("Spouse or partner"),
+  tKey("Other relation member"),
+  tKey("Non-relation member"),
+  // Why someone is away
+  tKey("Detox/Rehab"),
+  tKey("Domestic Violence/Intimate Partner Violence"),
+  tKey("Family/Friends/Partner"),
+  tKey("Hospital"),
+  tKey("Nursing Home"),
+  tKey("Jail/Prison/Order of Protection"),
+  tKey("No Contact"),
+  tKey("Vacation/Trip"),
+  tKey("Other"),
+  // Why someone moved out
+  tKey("Abandonment"),
+  tKey("Deceased"),
+  tKey("Eviction"),
+  tKey("External Permanent Supportive Housing Transfer"),
+  tKey("Internal Permanent Supportive Housing Transfer"),
+  tKey("Independent Housing"),
+  tKey("Jail/Prison"),
+  tKey("Living with Family/Friends/Partner"),
+  tKey("Shelter"),
+  // How a vacant unit stands
+  tKey("Under repair"),
+  tKey("Sealed by NYPD"),
+  tKey("Offline due to property damage"),
+  tKey("Temporarily housing another tenant"),
+  tKey("Ready for occupancy"),
+]);
+
+/** One of those options in the person's language (anything else, as it is). For showing only: the value stays English. */
+export function optionLabel(value: string): string;
+export function optionLabel(value: string | null | undefined): string | null;
+export function optionLabel(value: string | null | undefined): string | null {
+  if (!value) return value ?? null;
+  return OPTION_WORDS.has(value) ? t(value) : value;
+}
+
+/** "Head of household's child" → "Child", in the person's language (for showing; never saved). */
 export function shortRelation(r: string | null | undefined): string | null {
   if (!r) return null;
-  if (r.startsWith("Self")) return "Head of household";
-  return r.replace(/^Head of household's /, "").replace(/^Other: /, "").replace(/^./, (c) => c.toUpperCase());
+  if (r.startsWith("Self")) return t("Head of household");
+  return optionLabel(r.replace(/^Head of household's /, "").replace(/^Other: /, "").replace(/^./, (c) => c.toUpperCase()));
 }
 
 /** "2026-03-14" → "Mar 14, 2026". */
