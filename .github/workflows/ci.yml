@@ -1,15 +1,15 @@
-# Lantern Forms – checks on every pull request into main
+# Lantern Forms – checks on every pull request into main or dev
 #
 # The "build" job is the check main's ruleset (protect-main) requires before a
 # merge. It proves the change builds — type checks, the shared form engine in
 # step, both Docker images — without logging in to Azure or pushing anything.
-# Deploying stays in cd-forms.yml, after the merge.
+# Deploying stays in cd-forms.yml, after the merge: dev to the dev site, main to prod.
 
 name: ci
 
 on:
   pull_request:
-    branches: [main]
+    branches: [main, dev]
   workflow_dispatch:
 
 permissions:
