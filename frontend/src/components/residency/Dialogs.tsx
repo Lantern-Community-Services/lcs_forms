@@ -9,7 +9,7 @@ import { Checkbox } from "@/components/ui/checkbox";
 import { useToast } from "@/components/ui/toast";
 import { useSites, useTenants } from "@/lib/queries";
 import {
-  fmtDay, optionLabel, residencyApi, shortRelation, todayLocal, useResidencyMeta, useResidencyRefresh, useUnits,
+  optionLabel, residencyApi, shortRelation, todayLocal, useResidencyMeta, useResidencyRefresh, useUnits,
   type Occupant, type UnitRow,
 } from "@/lib/residency";
 import { useVacancyMatches } from "@/lib/applicants";
@@ -76,7 +76,7 @@ export function MoveInDialog({
   site: Pick<Site, "id" | "code" | "name"> & { households?: boolean };
   unit?: UnitRow | null;
   tenant?: Tenant | null;
-  /** The day to start from (an applicant's planned move-in), if not today. Never a future day: move-ins are recorded once they happen. */
+  /** The day to start from, if not today. Never a future day: move-ins are recorded once they happen. */
   date?: string | null;
 }) {
   const toast = useToast();
@@ -123,7 +123,8 @@ export function MoveInDialog({
     if (!members.length) return;
     setPeople((ps) => [ps[0], ...members.map((m) => ({ tenantId: m.id, relation: m.householdRelation ?? "" })), ...ps.slice(1).filter((p) => p.tenantId && !members.some((m) => m.id === p.tenantId))]);
   }, [headId, roster]); // eslint-disable-line react-hooks/exhaustive-deps
-  const suggest = (fit?.ready ?? []).filter((r) => !people.some((p) => p.tenantId === r.tenantId) && waiting.some((w) => w.id === r.tenantId));
+  // Someone who came as an applicant goes in from their application, with their lease packet.
+  const suggest = (fit?.ready ?? []).filter((r) => !r.applicantId && !people.some((p) => p.tenantId === r.tenantId) && waiting.some((w) => w.id === r.tenantId));
   const programs = (meta?.programs ?? []).filter((p) => p.site === site.code);
   const needsRelation = (i: number) => households && (joining || i > 0);
 
@@ -208,7 +209,6 @@ export function MoveInDialog({
                       }
                     >
                       {r.name}
-                      {r.moveInPlanned && <span className="font-normal text-muted"> · {t("planned {date}", { date: fmtDay(r.moveInPlanned) })}</span>}
                     </Button>
                   ))}
                 </div>
@@ -216,20 +216,14 @@ export function MoveInDialog({
             )}
             {fit.applicants.length > 0 && (
               <p className={cn("text-micro text-muted", suggest.length > 0 && "mt-1.5")}>
-                {fit.applicants.length === 1
-                  ? t("1 open applicant needs one too: {list}. Accept them first to move them in.", {
-                      list: fit.applicants.map((a) => `${a.name} (${a.stageLabel.toLowerCase()})`).join(", "),
+                {fit.applicants.length > 3
+                  ? t("Referred for this unit: {list} and {n} more. Applicants move in from their application.", {
+                      list: fit.applicants.slice(0, 3).map((a) => `${a.name} (${a.stageLabel.toLowerCase()})`).join(", "),
+                      n: fit.applicants.length - 3,
                     })
-                  : fit.applicants.length > 3
-                    ? t("{n} open applicants need one too: {list} and {more} more. Accept them first to move them in.", {
-                        n: fit.applicants.length,
-                        list: fit.applicants.slice(0, 3).map((a) => `${a.name} (${a.stageLabel.toLowerCase()})`).join(", "),
-                        more: fit.applicants.length - 3,
-                      })
-                    : t("{n} open applicants need one too: {list}. Accept them first to move them in.", {
-                        n: fit.applicants.length,
-                        list: fit.applicants.map((a) => `${a.name} (${a.stageLabel.toLowerCase()})`).join(", "),
-                      })}
+                  : t("Referred for this unit: {list}. Applicants move in from their application.", {
+                      list: fit.applicants.map((a) => `${a.name} (${a.stageLabel.toLowerCase()})`).join(", "),
+                    })}
               </p>
             )}
           </div>
@@ -275,7 +269,7 @@ export function MoveInDialog({
             </Button>
           )}
           {!waiting.length && !tenant && (
-            <p className="text-micro text-muted">{t("Nobody on {site}'s roster is waiting to move in. Add them to the roster first.", { site: site.name })}</p>
+            <p className="text-micro text-muted">{t("Nobody on {site}'s roster is waiting to move in. New people come as applicants: add one for this unit.", { site: site.name })}</p>
           )}
         </div>
         {programs.length > 0 && (
@@ -284,7 +278,7 @@ export function MoveInDialog({
           </Field>
         )}
         <p className="text-micro text-muted">
-          {t("Moving in starts their checklist: Initial Assessment and Face Sheet in 3 days, HMIS Project Start and Psychosocial in 30, a Housing Assessment every month.")}
+          {t("Moving in starts their checklist: Initial Assessment and Face Sheet in 3 days, HMIS Project Start, Psychosocial and Benefits in 30, then Benefits again every 90 days.")}
         </p>
         <ErrorLine error={error} />
       </div>

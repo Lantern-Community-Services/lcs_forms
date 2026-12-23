@@ -511,6 +511,8 @@ export interface CalendarOccurrence {
   pending: boolean;
   /** The code form that owns it (changes happen there) and its reference, e.g. a request's entry id. */
   source: { slug: string; title: string; ref: string | null } | null;
+  /** Only the signed-in person sees it: a date they put on the form in `source` (its `ref` is the entry). */
+  onlyMe: boolean;
   /** The room it books (the Main Office's conference rooms), if any. */
   room: { id: string; name: string; siteName: string } | null;
 }
@@ -732,11 +734,11 @@ export interface IntakeField {
   hideEmpty?: boolean;
   /** An application's own field (lib/applicants.ts), not one of its client information answers. */
   own?: boolean;
-  /** An application's program: the choices are the chosen site's programs. */
-  programs?: boolean;
-  /** Add resident's case lead: the choices are the site's staff (filled in on the screen as choices). */
-  staff?: boolean;
-  /** A select drawn as a dropdown of these, each saved as its value (a user id) and shown by its label. */
+  /** An application's unit: the choices are the chosen site's units (filled in on the screen as choices). */
+  units?: boolean;
+  /** Filled in from the application's unit: shown, never edited. */
+  auto?: boolean;
+  /** A select drawn as a dropdown of these, each saved as its value (a unit's id) and shown by its label. */
   choices?: { value: string; label: string }[];
 }
 

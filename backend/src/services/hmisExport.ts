@@ -3,6 +3,7 @@ import type { Site, Stay, Tenant, TenantProfile } from "@prisma/client";
 import { prisma } from "../prisma.js";
 import { appBaseUrl, env } from "../env.js";
 import { liveDoc } from "../forms/entries.js";
+import { nameKey } from "../forms/engine.js";
 import { programs } from "./clientFields.js";
 import { valuesOf } from "./clientProfile.js";
 import { openSsn } from "./ssnCrypto.js";
@@ -449,8 +450,6 @@ const text = (v: unknown, max: number): string | null => (typeof v === "string" 
 /** Ids are at most 32 characters in the spec; ours are cuids (25), but just in case. */
 const id32 = (raw: string) => (raw.length <= 32 ? raw : crypto.createHash("sha256").update(raw).digest("hex").slice(0, 32));
 const shortHash = (s: string) => crypto.createHash("sha256").update(s).digest("hex").slice(0, 12).toUpperCase();
-/** "Amber Hall - HASA-CoC Single Adults (85)" and "Amber Hall - HASA/CoC Single Adults" compare equal. */
-const programKey = (s: string) => s.replace(/\s*\(\d+\)\s*$/, "").toLowerCase().replace(/[^a-z0-9]/g, "");
 
 function splitName(name: string): [string, string] {
   const parts = name.trim().split(/\s+/);
@@ -557,7 +556,7 @@ export async function hmisCsvFiles(opts: HmisExportOptions): Promise<{ files: Ma
   const form = await prisma.builtForm.findUnique({ where: { slug: HMIS_ASSESSMENT_SLUG } });
   const doc = form ? liveDoc(form) : null;
   const programIdOf = new Map<string, string>();
-  for (const c of doc?.fields.find((f) => f.id === "program_id")?.choices ?? []) programIdOf.set(programKey(c.label), String(c.value));
+  for (const c of doc?.fields.find((f) => f.id === "program_id")?.choices ?? []) programIdOf.set(nameKey(c.label), String(c.value));
   const siteProgram = new Map(programs().map((p) => [p.value, p.site]));
   const projects = new Map<string, Project>();
   function projectFor(stay: Stay): Project {
@@ -565,7 +564,7 @@ export async function hmisCsvFiles(opts: HmisExportOptions): Promise<{ files: Ma
     // The program they moved in under; else their client information's, when it's one of this building's.
     const own = profileById.get(stay.tenantId)?.program ?? null;
     const program = stay.program || (own && siteProgram.get(own) === site.code ? own : null);
-    const id = program ? id32(programIdOf.get(programKey(program)) ?? `LF-${shortHash(program)}`) : id32(`LF-site-${site.code}`);
+    const id = program ? id32(programIdOf.get(nameKey(program)) ?? `LF-${shortHash(program)}`) : id32(`LF-site-${site.code}`);
     if (!projects.has(id)) projects.set(id, { id, name: program ?? site.name, siteId: site.id, program });
     return projects.get(id)!;
   }

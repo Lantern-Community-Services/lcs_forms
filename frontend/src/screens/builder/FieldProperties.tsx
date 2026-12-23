@@ -173,6 +173,37 @@ function General({ field: f, set, siblings, nested }: { field: Field; set: (p: P
           <Row label="Latest" hint="e.g. today"><Input value={f.maxDate ?? ""} onChange={(e) => set({ maxDate: e.target.value })} /></Row>
         </div>
       )}
+      {f.type === "date" && (
+        <>
+          <Toggle
+            label="Put it on their calendar"
+            hint="A date still to come goes on the calendar of whoever files the entry, here and in their Outlook. Only they see it, and they're reminded the day before and that day."
+            checked={Boolean(f.calendar)}
+            onChange={(v) => set({ calendar: v ? {} : undefined })}
+          />
+          {f.calendar && (
+            <Row label="What to call it" hint="Goes to Outlook and in emails, so don't name anyone.">
+              <Input value={f.calendar.title ?? ""} maxLength={160} placeholder={f.label} onChange={(e) => set({ calendar: e.target.value ? { title: e.target.value } : {} })} />
+            </Row>
+          )}
+        </>
+      )}
+      {(f.type === "text" || f.type === "select" || f.type === "radio") && !nested && (siblings.some((s) => s.type === "resident") || f.fillFrom) && (
+        <Row label="Fill in from the resident" hint={hasChoices(f) ? "Picks the choice that matches when the resident is picked. People can change it." : "Filled in when the resident is picked. People can change it."}>
+          <Select
+            value={f.fillFrom ?? ""}
+            onChange={(e) => set({ fillFrom: e.target.value })}
+            options={[
+              { value: "", label: "No, they answer it" },
+              ...siblings.filter((s) => s.type === "resident").flatMap((s) => [
+                { value: `${s.id}.program`, label: `Program of ${s.label || s.id}` },
+                { value: `${s.id}.unit`, label: `Unit of ${s.label || s.id}` },
+              ]),
+              ...(f.fillFrom && !siblings.some((s) => s.type === "resident" && [`${s.id}.program`, `${s.id}.unit`].includes(f.fillFrom!)) ? [{ value: f.fillFrom, label: f.fillFrom }] : []),
+            ]}
+          />
+        </Row>
+      )}
       {f.type === "consent" && <Row label="Agreement text (HTML)"><Textarea value={f.consentText ?? ""} onChange={(e) => set({ consentText: e.target.value })} /></Row>}
 
       {f.type === "name" && (
@@ -239,10 +270,11 @@ const SIGNER_FILLS: FieldType[] = ["text", "textarea", "number", "date", "time",
 
 type SignerList = NonNullable<Field["signOff"]>["by"];
 
-/** Role chips for a sign-off's people; positions, groups and people set in the form's code are kept and counted. */
-function SignerRoles({ by, onChange, missing }: { by: SignerList; onChange: (by: SignerList) => void; missing: string }) {
+/** Role chips for a sign-off's people, and one for whoever filed the entry (`filer`); positions, groups and people set in the form's code are kept and counted. */
+function SignerRoles({ by, onChange, missing, filer }: { by: SignerList; onChange: (by: SignerList) => void; missing: string; filer?: boolean }) {
   const roles = by.filter((r) => r.kind === "role").map((r) => String(r.role));
-  const others = by.length - roles.length;
+  const byFiler = by.some((r) => r.kind === "submitter");
+  const others = by.length - roles.length - (filer && byFiler ? 1 : 0);
   const toggle = (key: string) => onChange(roles.includes(key) ? by.filter((r) => !(r.kind === "role" && r.role === key)) : [...by, { kind: "role", role: key }]);
   return (
     <>
@@ -252,6 +284,11 @@ function SignerRoles({ by, onChange, missing }: { by: SignerList; onChange: (by:
             {r.label}
           </button>
         ))}
+        {filer && (
+          <button onClick={() => onChange(byFiler ? by.filter((r) => r.kind !== "submitter") : [...by, { kind: "submitter" }])} className={cn("rounded-pill border px-2.5 py-1 text-label font-semibold", byFiler ? "border-navy bg-navsel text-ink" : "border-hairline text-muted")}>
+            Whoever filed it
+          </button>
+        )}
       </div>
       {others > 0 && <p className="mt-1 text-micro text-muted">And {others} more set in the form's code (positions, groups or people).</p>}
       {!by.length && <p className="mt-1 text-micro text-status-redText">{missing}</p>}
@@ -302,8 +339,8 @@ function SignOffEditor({ field: f, set, siblings }: { field: Field; set: (p: Par
       />
       {s && (
         <>
-          <Row label="Who signs" hint="At the entry's site. Admins can always sign. Nobody signs off their own entry.">
-            <SignerRoles by={by} onChange={(next) => update({ by: next })} missing="Pick who signs it." />
+          <Row label="Who signs" hint="At the entry's site. Admins can always sign. Nobody signs off their own entry unless you pick “Whoever filed it”, for staff who sign after their supervisor.">
+            <SignerRoles filer by={by} onChange={(next) => update({ by: next })} missing="Pick who signs it." />
           </Row>
           {(earlier.length > 0 || s.after) && (
             <Row label="Comes after" hint="Its signers are asked only once that one is signed, like a Vice President after the Program Director.">

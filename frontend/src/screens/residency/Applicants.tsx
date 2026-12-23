@@ -1,57 +1,54 @@
-import { createContext, useContext, useEffect, useMemo, useRef, useState } from "react";
-import { Link } from "react-router-dom";
-import { CheckCircle2, Circle, ClipboardList, FileText, MinusCircle, Plus, Trash2, Upload, UserRound } from "lucide-react";
+import { useEffect, useMemo, useRef, useState } from "react";
+import { Link, useNavigate } from "react-router-dom";
+import { CheckCircle2, Circle, ClipboardList, FileText, Plus, Trash2, Upload, UserRound } from "lucide-react";
 import { Page, PageHeader } from "@/components/shell/AppShell";
 import { Card } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
-import { Checkbox } from "@/components/ui/checkbox";
 import { Input, SearchInput, Textarea } from "@/components/ui/input";
 import { Field } from "@/components/ui/label";
 import { Select } from "@/components/ui/select";
 import { EmptyState, LoadingState } from "@/components/ui/misc";
 import { ResponsiveDialog } from "@/components/ui/responsive-dialog";
 import { useToast } from "@/components/ui/toast";
-import { MoveInDialog } from "@/components/residency/Dialogs";
+import { fileSize, packetProblem, PacketPicker } from "@/components/residency/PacketPicker";
 import { IntakeQuestions, intakeApplies, intakeOut, intakeProblems, type IntakeDraft } from "@/components/roster/ShelterIntake";
 import { SsnValue } from "@/components/roster/ClientInfo";
 import { SitePicker, useSiteSelection } from "@/lib/site";
 import { useAuth } from "@/lib/auth";
-import { fmtDay, shortRelation, todayLocal, useResidencyFor, useResidencyMeta, useResidencyRefresh } from "@/lib/residency";
+import { fmtDay, optionLabel, shortRelation, todayLocal, useResidencyFor, useResidencyMeta, useResidencyRefresh } from "@/lib/residency";
 import {
-  applicantDocumentUrl, applicantsApi, uploadApplicantDocument, useApplicantLeadChoices, useApplicantReport, useApplicants, useApplicantsMeta, useVacancyMatches,
-  type Applicant, type ApplicantDetails, type ApplicantMember, type ApplicantReport, type ApplicantsMeta, type ApplicantStatus,
+  applicantDocumentUrl, applicantsApi, uploadApplicantDocument, useApplicantLeadChoices, useApplicantReport, useApplicants, useApplicantsMeta, useApplicantUnits,
+  type Applicant, type ApplicantDetails, type ApplicantFile, type ApplicantMember, type ApplicantReport, type ApplicantsMeta, type ApplicantStatus, type ApplicantUnit, type PacketKey,
 } from "@/lib/applicants";
 import { useSearchParam } from "@/lib/useSearchParam";
 import { cn, errorMessage } from "@/lib/utils";
-import type { ContactRow, IntakeField, IntakeSection, IntakeValue, Site, Tenant } from "@/lib/types";
+import type { ContactRow, IntakeField, IntakeSection, IntakeValue, Site } from "@/lib/types";
+import { t, tKey, tx } from "@/lib/i18n";
 
 /**
- * Applicants (case management, under the Roster's Reports): people referred for a unit at a supportive
- * site, by stage — a board on a wide screen, a list on a phone or iPad — from the referral
- * to Accepted, when they go on the roster as not moved in yet and Move in takes
- * over. Closed ones (ineligible, rejected, declined, withdrawn, moved in) are
- * under Closed. Roster managers add and move them; people with client
- * information see them. A small report sits underneath. Open ones are listed on
- * the Roster too, with the residents, and its Add button adds them: the dialogs
- * below are shared with it.
+ * Applicants (case management, under the Roster's Reports): people referred for a vacant unit at a
+ * supportive site, by referral status — a board on a wide screen, a list on a phone or iPad. Each is
+ * added for a unit, which fills in the program fit, with one intake packet; staff say whether they're
+ * eligible, then keep the status up to date until they move in (with one lease packet), when they go on
+ * the roster. Returned ones (ineligible, rejected, declined) and people who moved in are under Closed.
+ * Roster managers add and move them; people with client information see them. A small report sits
+ * underneath. Open ones are listed on the Roster too, and under their vacant unit: the dialogs below
+ * are shared with both.
  */
 
-const OPEN_COLUMNS = ["referred", "eligibility_review", "eligible", "viewing_scheduled", "accepted"] as const;
+const OPEN_COLUMNS = ["referred", "contacting", "viewing_scheduled", "pending_documents", "pending_funder", "move_in_scheduled"] as const;
+/** Accepted onto the roster before Dec 2026 and not moved in yet: beside the ones with a move-in scheduled. */
+const columnOf = (a: Applicant) => (a.stage === "accepted" ? "move_in_scheduled" : a.stage);
 const STATUSES: [ApplicantStatus, string][] = [
-  ["open", "Open"],
-  ["closed", "Closed"],
-  ["all", "Everyone"],
+  ["open", tKey("[applicants] Open")],
+  ["closed", tKey("[applicants] Closed")],
+  ["all", tKey("Everyone")],
 ];
 const big = "min-h-[44px]";
 const footBtn = "min-h-[48px] flex-1 md:h-9 md:min-h-0 md:flex-none";
 type SiteChoice = Pick<Site, "id" | "code" | "name"> & { households?: boolean };
 
-/** Accepted and waiting reads as "Waiting to move in" on its card and list heading. */
-const columnLabel = (meta: ApplicantsMeta | undefined, key: string) =>
-  key === "accepted" ? "Accepted, waiting to move in" : meta?.stages.find((s) => s.key === key)?.label ?? key;
-
-/** MoveInDialog reads only a resident's id and name. */
-export const asResident = (r: { id: string; displayName: string }) => ({ id: r.id, displayName: r.displayName }) as Tenant;
+const statusLabel = (meta: ApplicantsMeta | undefined, key: string) => meta?.stages.find((s) => s.key === key)?.label ?? key;
 
 export function ApplicantsPage() {
   const { can, user } = useAuth();
@@ -64,30 +61,15 @@ export function ApplicantsPage() {
   const status: ApplicantStatus = statusParam === "closed" || statusParam === "all" ? statusParam : "open";
   const [stageParam, setStage] = useSearchParam("stage");
   const [programParam, setProgram] = useSearchParam("program");
-  // Waiting on: a WAITING_ON key, "any" (waiting on something) or "none".
-  const [waitingParam, setWaiting] = useSearchParam("waiting");
   const [mineParam, setMine] = useSearchParam("mine");
   const mine = mineParam === "1";
   const [q, setQ] = useState("");
   const { data, isLoading } = useApplicants(param, status, on);
   const { data: meta } = useApplicantsMeta(on);
   const { data: report } = useApplicantReport(param, on);
-  // Vacant units each open applicant (or accepted one, by their resident) would fit, for the cards.
-  const { data: matchData } = useVacancyMatches(param, on && status !== "closed");
-  const vacantFor = useMemo(() => {
-    const m = new Map<string, string[]>();
-    const add = (id: string, label: string) => m.set(id, [...(m.get(id) ?? []), label]);
-    for (const u of matchData?.units ?? []) {
-      const label = `${u.unitType ?? "Unit"} ${u.label}`;
-      for (const a of u.applicants) add(a.id, label);
-      for (const r of u.ready) add(r.tenantId, label);
-    }
-    return m;
-  }, [matchData]);
   const manage = data?.can.manage ?? can("roster.edit");
   const [openId, setOpenId] = useState<string | null>(null);
   const [adding, setAdding] = useState(false);
-  const [movingIn, setMovingIn] = useState<{ siteId: string; resident: Tenant; date?: string | null } | null>(null);
 
   const items = useMemo(() => {
     const query = q.trim().toLowerCase();
@@ -95,29 +77,28 @@ export function ApplicantsPage() {
       (a) =>
         (!stageParam || a.stage === stageParam) &&
         (!programParam || a.program === programParam) &&
-        (!waitingParam || (waitingParam === "any" ? Boolean(a.waitingOn) : waitingParam === "none" ? !a.waitingOn : a.waitingOn === waitingParam)) &&
         (!mine || a.caseLead?.id === user?.id) &&
-        (!query || [a.displayName, a.firstName, a.lastName, a.referralAgency, a.phone, a.caseLead?.name].some((v) => v?.toLowerCase().includes(query)))
+        (!query || [a.displayName, a.firstName, a.lastName, a.unit?.label, a.referralAgency, a.phone, a.caseLead?.name].some((v) => v?.toLowerCase().includes(query)))
     );
-  }, [data, stageParam, programParam, waitingParam, mine, user?.id, q]);
-  const filtered = Boolean(q || stageParam || programParam || waitingParam || mine);
+  }, [data, stageParam, programParam, mine, user?.id, q]);
+  const filtered = Boolean(q || stageParam || programParam || mine);
   const programs = (meta?.programs ?? []).filter((p) => sites.some((s) => s.code === p.site));
   const multiSite = sites.length > 1;
   const showing = items.find((a) => a.id === openId) ?? (data?.items ?? []).find((a) => a.id === openId) ?? null;
-  const siteOf = (id: string) => sites.find((s) => s.id === id) ?? selected.find((s) => s.id === id);
+  // Withdrawn is only on older applications: offered when there are some.
+  const statuses = (meta?.stages ?? []).filter((s) => s.key !== "withdrawn" || data?.items.some((a) => a.stage === "withdrawn"));
 
   return (
-    <VacantFor.Provider value={vacantFor}>
     <Page className="max-w-[1280px]">
       <PageHeader
-        title="Applicants"
-        subtitle="People referred for a unit, from the referral to moving in."
+        title={t("Applicants")}
+        subtitle={t("People referred for a unit, from the referral to moving in.")}
         actions={
           <>
             <SitePicker codes={codes} onChange={setCodes} className="w-full md:w-[260px]" />
             {on && manage && (
               <Button onClick={() => setAdding(true)} className="min-h-[44px] md:min-h-0">
-                <Plus className="h-4 w-4" /> Add applicant
+                <Plus className="h-4 w-4" /> {t("Add applicant")}
               </Button>
             )}
           </>
@@ -125,8 +106,12 @@ export function ApplicantsPage() {
       />
       {!on ? (
         <EmptyState
-          title="No applicants here"
-          hint={allowed ? "Applicants are for supportive sites while case management is on. Pick a supportive site." : "Applicants are for people who manage the roster or see client information."}
+          title={t("No applicants here")}
+          hint={
+            allowed
+              ? t("Applicants are for supportive sites while case management is on. Pick a supportive site.")
+              : t("Applicants are for people who manage the roster or see client information.")
+          }
           icon={<ClipboardList className="h-8 w-8" />}
         />
       ) : (
@@ -143,71 +128,53 @@ export function ApplicantsPage() {
                   onClick={() => setStatus(k === "open" ? null : k)}
                   className={cn("min-h-[36px] rounded-[5px] px-3 text-label font-bold", status === k ? "bg-surface text-ink shadow-sm" : "text-muted hover:text-ink")}
                 >
-                  {label}
+                  {t(label)}
                 </button>
               ))}
             </div>
             <Select
               value={stageParam ?? ""}
               onChange={(e) => setStage(e.target.value || null)}
-              placeholder="Every stage"
-              aria-label="Stage"
-              className="min-h-[40px] md:w-[190px]"
-              options={(meta?.stages ?? []).map((s) => ({ value: s.key, label: s.label }))}
+              placeholder={t("Every status")}
+              aria-label={t("Referral status")}
+              className="min-h-[40px] md:w-[260px]"
+              options={statuses.map((s) => ({ value: s.key, label: s.key === "accepted" ? t("Moved in") : s.label }))}
             />
             {programs.length > 0 && (
               <Select
                 value={programParam ?? ""}
                 onChange={(e) => setProgram(e.target.value || null)}
-                placeholder="Every program"
-                aria-label="Program"
+                placeholder={t("Every program")}
+                aria-label={t("Program")}
                 className="min-h-[40px] md:w-[260px]"
                 options={programs.map((p) => ({ value: p.value, label: p.value }))}
               />
             )}
-            {/* Waiting on and Mine share a line, phone included. */}
-            <div className="flex gap-2">
-              {status !== "closed" && (
-                <Select
-                  value={waitingParam ?? ""}
-                  onChange={(e) => setWaiting(e.target.value || null)}
-                  placeholder="Waiting on anything or nothing"
-                  aria-label="Waiting on"
-                  className="min-h-[40px] min-w-0 flex-1 md:w-[260px] md:flex-none"
-                  options={[
-                    { value: "any", label: "Waiting on something" },
-                    ...(meta?.waitingOn ?? []).map((w) => ({ value: w.key, label: `Waiting on ${w.label.toLowerCase()}` })),
-                    { value: "none", label: "Not waiting" },
-                  ]}
-                />
+            <button
+              type="button"
+              aria-pressed={mine}
+              onClick={() => setMine(mine ? null : "1")}
+              className={cn(
+                "inline-flex min-h-[40px] shrink-0 items-center justify-center gap-1.5 rounded-input border px-3 text-label font-semibold",
+                mine ? "border-navy bg-navsel text-accent dark:text-white" : "border-hairline text-ink hover:bg-rowhover"
               )}
-              <button
-                type="button"
-                aria-pressed={mine}
-                onClick={() => setMine(mine ? null : "1")}
-                className={cn(
-                  "inline-flex min-h-[40px] shrink-0 items-center justify-center gap-1.5 rounded-input border px-3 text-label font-semibold",
-                  status === "closed" && "flex-1 md:flex-none",
-                  mine ? "border-navy bg-navsel text-accent dark:text-white" : "border-hairline text-ink hover:bg-rowhover"
-                )}
-                title="Applicants you're the case lead for"
-              >
-                <UserRound className="h-4 w-4" /> Mine
-              </button>
-            </div>
-            <SearchInput value={q} onChange={(e) => setQ(e.target.value)} placeholder="Search name, who referred them or case lead" wrapperClassName="min-w-0 md:min-w-[280px] md:flex-1" />
+              title={t("Applicants you're the case lead for")}
+            >
+              <UserRound className="h-4 w-4" /> {t("Mine")}
+            </button>
+            <SearchInput value={q} onChange={(e) => setQ(e.target.value)} placeholder={t("Search name, unit, who referred them or case lead")} wrapperClassName="min-w-0 md:min-w-[280px] md:flex-1" />
           </div>
 
           {isLoading || !data ? (
             <LoadingState />
           ) : items.length === 0 ? (
             <EmptyState
-              title={filtered ? "Nobody matches" : status === "closed" ? "Nobody closed yet" : "No open applicants"}
-              hint={!filtered && status === "open" && manage ? "Add someone when a referral comes in." : undefined}
+              title={filtered ? t("Nobody matches") : status === "closed" ? t("Nobody closed yet") : t("No open applicants")}
+              hint={!filtered && status === "open" && manage ? t("Add someone when a referral comes in.") : undefined}
             />
           ) : (
             <>
-              {data.truncated && <p className="mb-2 text-micro text-status-amberText">Showing the first 1,000. Pick a site or a stage to see the rest.</p>}
+              {data.truncated && <p className="mb-2 text-micro text-status-amberText">{t("Showing the first 1,000. Pick a site or a status to see the rest.")}</p>}
               {status === "open" && !stageParam && (
                 <Board items={items} meta={meta} multiSite={multiSite} onOpen={setOpenId} className="hidden xl:grid" />
               )}
@@ -227,34 +194,27 @@ export function ApplicantsPage() {
           sites={sites}
           manage={manage}
           onClose={() => setOpenId(null)}
-          onMoveIn={(resident, date) => {
-            setOpenId(null);
-            setMovingIn({ siteId: showing.siteId, resident, date: date ?? showing.moveInPlanned });
-          }}
         />
       )}
-      {movingIn && siteOf(movingIn.siteId) && (
-        <MoveInDialog open onOpenChange={(o) => !o && setMovingIn(null)} site={siteOf(movingIn.siteId)!} tenant={movingIn.resident} date={movingIn.date} />
-      )}
     </Page>
-    </VacantFor.Provider>
   );
 }
 
 // ── Board and list ───────────────────────────────────────────────────────
 
-/** Longest at their stage first: they're the ones to chase. */
+/** Longest at their status first: they're the ones to chase. */
 const byWait = (a: Applicant, b: Applicant) => b.daysInStage - a.daysInStage || a.displayName.localeCompare(b.displayName);
 
 function Board({ items, meta, multiSite, onOpen, className }: { items: Applicant[]; meta?: ApplicantsMeta; multiSite: boolean; onOpen: (id: string) => void; className?: string }) {
   return (
-    <div className={cn("mb-4 grid-cols-5 gap-3", className)}>
+    <div className={cn("mb-4 grid-cols-6 gap-2", className)}>
       {OPEN_COLUMNS.map((key) => {
-        const list = items.filter((a) => a.stage === key).sort(byWait);
+        const list = items.filter((a) => columnOf(a) === key).sort(byWait);
         return (
           <div key={key} className="min-w-0 overflow-hidden rounded-card bg-subtle p-2">
-            <p className="mb-2 flex items-center justify-between gap-2 px-1 text-caption font-bold uppercase tracking-[0.04em] text-muted">
-              <span className="truncate" title={columnLabel(meta, key)}>{meta?.stages.find((s) => s.key === key)?.label ?? key}</span>
+            {/* The longer ones ("Accepted, pending funder approval") take two lines. */}
+            <p className="mb-2 flex min-h-[2.4em] items-start justify-between gap-2 px-1 text-caption font-bold text-muted">
+              <span className="min-w-0">{statusLabel(meta, key)}</span>
               <span className="tabular">{list.length}</span>
             </p>
             <div className="grid min-w-0 gap-2">
@@ -264,7 +224,7 @@ function Board({ items, meta, multiSite, onOpen, className }: { items: Applicant
                   <CardLines a={a} multiSite={multiSite} />
                 </button>
               ))}
-              {!list.length && <p className="px-1 py-2 text-micro text-muted">Nobody</p>}
+              {!list.length && <p className="px-1 py-2 text-micro text-muted">{t("Nobody")}</p>}
             </div>
           </div>
         );
@@ -273,51 +233,52 @@ function Board({ items, meta, multiSite, onOpen, className }: { items: Applicant
   );
 }
 
-/** Vacant units by who'd fit them: applicant id, or an accepted applicant's resident id. */
-const VacantFor = createContext<Map<string, string[]>>(new Map());
+const PACKET_WORDS: Record<PacketKey, string> = { intake: tKey("intake packet"), lease: tKey("lease packet") };
+/** "intake packet and lease packet": the packets still to come. */
+const packetList = (keys: PacketKey[]) =>
+  keys.length > 1 ? t("{list} and {last}", { list: keys.slice(0, -1).map((k) => t(PACKET_WORDS[k])).join(", "), last: t(PACKET_WORDS[keys[keys.length - 1]]) }) : keys.map((k) => t(PACKET_WORDS[k])).join("");
+const UNIT_PROBLEMS = { filled: tKey("filled by someone else"), retired: tKey("retired") } as const;
+/** "Unit 3B · Studio", or what's wrong with it. */
+const unitWords = (u: NonNullable<Applicant["unit"]>) =>
+  u.problem === "filled"
+    ? t("Unit {unit} was filled by someone else", { unit: u.label })
+    : u.problem === "retired"
+      ? t("Unit {unit} was retired", { unit: u.label })
+      : [t("Unit {unit}", { unit: u.label }), u.unitType].filter(Boolean).join(" · ");
 
 /** What a card or row says under the name. */
 function CardLines({ a, multiSite }: { a: Applicant; multiSite: boolean }) {
   const stale = a.open && a.daysInStage > 30;
-  const vacantFor = useContext(VacantFor);
-  const fits = a.open ? (vacantFor.get(a.id) ?? (a.resident ? vacantFor.get(a.resident.id) : undefined)) : undefined;
   return (
     <>
+      {a.open &&
+        (a.unit ? (
+          <span className={cn("block truncate text-micro font-semibold", a.unit.problem ? "text-status-amberText" : "text-ink")}>{unitWords(a.unit)}</span>
+        ) : (
+          <span className="block text-micro font-semibold text-status-amberText">{t("No unit picked")}</span>
+        ))}
       {(multiSite || a.program) && <span className="block truncate text-micro text-muted">{[multiSite ? a.siteName : null, a.program].filter(Boolean).join(" · ")}</span>}
       <span className="block truncate text-micro text-muted">
-        {a.referralDate ? `Referred ${fmtDay(a.referralDate)}` : "Referred"}
+        {a.referralDate ? t("Referred {day}", { day: fmtDay(a.referralDate) }) : t("Referred")}
         {a.referralSource ? ` · ${a.referralSource}` : ""}
       </span>
-      {a.stage === "viewing_scheduled" && a.viewingDate && <span className="block text-micro font-semibold text-ink">Viewing {fmtDay(a.viewingDate)}</span>}
+      {a.stage === "viewing_scheduled" && a.viewingDate && <span className="block text-micro font-semibold text-ink">{t("Viewing {day}", { day: fmtDay(a.viewingDate) })}</span>}
       {a.open && a.moveInPlanned && (
         <span className={cn("block text-micro font-semibold", a.moveInPlanned < todayLocal() ? "text-status-amberText" : "text-ink")}>
-          {a.moveInPlanned < todayLocal() ? `Was due to move in ${fmtDay(a.moveInPlanned)}` : `Moving in ${fmtDay(a.moveInPlanned)}`}
+          {a.moveInPlanned < todayLocal() ? t("Was due to move in {day}", { day: fmtDay(a.moveInPlanned) }) : t("Moving in {day}", { day: fmtDay(a.moveInPlanned) })}
         </span>
       )}
-      {a.open && a.waitingOn && (
-        <span className="mt-1 inline-flex max-w-full rounded-pill bg-status-amberBg px-2 py-0.5 text-micro font-semibold text-status-amberText">
-          <span className="truncate">
-            Waiting on {a.waitingLabel?.toLowerCase()}
-            {a.waitingDays ? ` · ${a.waitingDays}d` : ""}
-          </span>
-        </span>
+      {a.household.length > 0 && <span className="block truncate text-micro text-muted">{t("Household of {n}", { n: a.household.length + 1 })}</span>}
+      {a.open && a.documents.missing.length > 0 && (
+        <span className="block truncate text-micro font-semibold text-status-amberText">{t("Missing {packets}", { packets: packetList(a.documents.missing) })}</span>
       )}
-      {fits && (
-        <span className="block truncate text-micro font-semibold text-status-greenText" title={`Vacant now: ${fits.join(", ")}`}>
-          Vacant now: {fits.slice(0, 2).join(", ")}
-          {fits.length > 2 ? ` +${fits.length - 2}` : ""}
-        </span>
-      )}
-      {a.household.length > 0 && <span className="block truncate text-micro text-muted">Household of {a.household.length + 1}</span>}
-      {a.open && a.documents.missing > 0 && (
-        <span className="block truncate text-micro text-muted">
-          Missing {a.documents.missing} of {a.documents.needed} documents
-        </span>
-      )}
-      {a.open && a.caseLead && <span className="block truncate text-micro text-muted">Lead: {a.caseLead.name}</span>}
+      {a.open && a.stage === "accepted" && <span className="block truncate text-micro text-muted">{t("On the roster, not moved in")}</span>}
+      {a.open && a.caseLead && <span className="block truncate text-micro text-muted">{t("Lead: {name}", { name: a.caseLead.name })}</span>}
       {a.open && a.contacts.length > 0 && (
         <span className="block truncate text-micro text-muted">
-          {a.contacts.length} {a.contacts.length === 1 ? "try" : "tries"}, last {fmtDay(a.contacts[0].date)}
+          {a.contacts.length === 1
+            ? t("1 try, last {day}", { day: fmtDay(a.contacts[0].date) })
+            : t("{n} tries, last {day}", { n: a.contacts.length, day: fmtDay(a.contacts[0].date) })}
         </span>
       )}
       {!a.open && (
@@ -328,24 +289,28 @@ function CardLines({ a, multiSite }: { a: Applicant; multiSite: boolean }) {
       )}
       {a.open && (
         <span className={cn("block text-micro", stale ? "font-semibold text-status-amberText" : "text-muted")}>
-          {a.daysInStage === 0 ? "Today" : `${a.daysInStage} ${a.daysInStage === 1 ? "day" : "days"}`} at this stage
+          {a.daysInStage === 0
+            ? t("Today at this status")
+            : a.daysInStage === 1
+              ? t("1 day at this status")
+              : t("{n} days at this status", { n: a.daysInStage })}
         </span>
       )}
     </>
   );
 }
 
-/** Phones, and closed ones: a list headed by stage (or outcome), with counts. */
+/** Phones, and closed ones: a list headed by status (or outcome), with counts. */
 function Grouped({ items, meta, multiSite, onOpen, className }: { items: Applicant[]; meta?: ApplicantsMeta; multiSite: boolean; onOpen: (id: string) => void; className?: string }) {
   const groups = useMemo(() => {
-    const keyOf = (a: Applicant) => (a.open ? a.stage : a.stage === "accepted" ? `accepted:${a.outcome}` : a.stage);
+    const keyOf = (a: Applicant) => (a.open ? columnOf(a) : a.stage === "accepted" ? `accepted:${a.outcome}` : a.stage);
     const order = (meta?.stages ?? []).map((s) => s.key);
     const m = new Map<string, Applicant[]>();
     for (const a of items) m.set(keyOf(a), [...(m.get(keyOf(a)) ?? []), a]);
     return [...m.entries()]
       .map(([key, list]) => ({
         key,
-        label: key.startsWith("accepted:") ? key.slice("accepted:".length) : columnLabel(meta, key),
+        label: key.startsWith("accepted:") ? key.slice("accepted:".length) : statusLabel(meta, key),
         list: list.sort(list[0].open ? byWait : (x, y) => y.stageDate.localeCompare(x.stageDate)),
       }))
       .sort((x, y) => order.indexOf(x.key.split(":")[0]) - order.indexOf(y.key.split(":")[0]) || x.label.localeCompare(y.label));
@@ -381,16 +346,16 @@ function Grouped({ items, meta, multiSite, onOpen, className }: { items: Applica
 // ── Report ───────────────────────────────────────────────────────────────
 
 function Tiles({ r }: { r: ApplicantReport }) {
-  const waiting = r.bySite.reduce((n, s) => n + Number(s.waiting ?? 0), 0);
+  const scheduled = r.bySite.reduce((n, s) => n + Number(s.move_in_scheduled ?? 0), 0);
   return (
     <div className="mb-4 grid grid-cols-2 gap-3 md:grid-cols-3">
-      <Tile label="Open applicants" value={r.open} />
-      <Tile label="Waiting to move in" value={waiting} />
+      <Tile label={t("Open applicants")} value={r.open} />
+      <Tile label={t("Move-ins scheduled")} value={scheduled} />
       <Tile
         className="col-span-2 md:col-span-1"
-        label="Referral to move-in"
-        value={r.referralToMoveIn.medianDays === null ? "—" : `${r.referralToMoveIn.medianDays} days`}
-        hint={r.referralToMoveIn.count ? `Median, ${r.referralToMoveIn.count} moved in this past year` : "Nobody moved in from here this past year"}
+        label={t("Referral to move-in")}
+        value={r.referralToMoveIn.medianDays === null ? "—" : r.referralToMoveIn.medianDays === 1 ? t("1 day") : t("{n} days", { n: r.referralToMoveIn.medianDays })}
+        hint={r.referralToMoveIn.count ? t("Median, {n} moved in this past year", { n: r.referralToMoveIn.count }) : t("Nobody moved in from here this past year")}
       />
     </div>
   );
@@ -408,11 +373,13 @@ function Tile({ label, value, hint, className }: { label: string; value: React.R
 
 function ReportTable({ r }: { r: ApplicantReport }) {
   if (!r.bySite.length) return null;
-  const head = ["Site", ...r.columns.map((c) => c.label), "Open", "Days to move in"];
+  const head = [t("Site"), ...r.columns.map((c) => c.label), t("[applicants] Open"), t("Days to move in")];
   return (
     <Card className="p-4">
-      <p className="kicker mb-1">Open applicants by site</p>
-      <p className="mb-2 text-micro text-muted">Days to move in: the median from referral to moving in, for people who moved in from {fmtDay(r.from)} to {fmtDay(r.to)}.</p>
+      <p className="kicker mb-1">{t("Open applicants by site")}</p>
+      <p className="mb-2 text-micro text-muted">
+        {t("Days to move in: the median from referral to moving in, for people who moved in from {from} to {to}.", { from: fmtDay(r.from), to: fmtDay(r.to) })}
+      </p>
       {/* No width of its own (w-0), so the table scrolls here on a phone instead of widening the page. */}
       <div className="mt-2 w-0 min-w-full overflow-x-auto">
         <table className="w-full text-left text-label">
@@ -439,29 +406,29 @@ function ReportTable({ r }: { r: ApplicantReport }) {
 
 // ── One applicant ────────────────────────────────────────────────────────
 
-type Mode = null | "edit" | "move" | "close" | "accept";
+type Mode = null | "edit" | "status" | "return" | "ineligible" | "movein";
 
-export function ApplicantDialog({
-  a, meta, sites, manage, onClose, onMoveIn,
-}: {
+export function ApplicantDialog({ a, meta, sites, manage, onClose, start = null }: {
   a: Applicant;
   meta?: ApplicantsMeta;
   sites: SiteChoice[];
   manage: boolean;
   onClose: () => void;
-  /** date: the day to start the move-in from (their planned move-in), when known. */
-  onMoveIn: (resident: Tenant, date?: string | null) => void;
+  /** Straight to moving them in (the Roster's Move in button). */
+  start?: "movein" | null;
 }) {
-  const [mode, setMode] = useState<Mode>(null);
+  const [mode, setMode] = useState<Mode>(start);
+  // On the roster: moved in, or (accepted before Dec 2026) still to.
   const accepted = a.stage === "accepted";
   const closed = !a.open && !accepted;
-  const canAccept = (meta?.acceptFrom ?? []).includes(a.stage);
-  const waiting = accepted && a.resident?.status === "active" && !a.resident.movedIn;
+  const deciding = a.stage === "referred";
+  const canMoveIn = a.open && !deciding && a.stage !== "contacting";
   const householdSite = Boolean(sites.find((s) => s.id === a.siteId)?.households);
 
   if (mode === "edit") return <DetailsDialog a={a} sites={sites} meta={meta} onClose={() => setMode(null)} />;
-  if (mode === "move" || mode === "close") return <StageDialog a={a} meta={meta} closing={mode === "close"} onClose={() => setMode(null)} />;
-  if (mode === "accept") return <AcceptDialog a={a} onClose={() => setMode(null)} onMoveIn={onMoveIn} />;
+  if (mode === "status" || mode === "return" || mode === "ineligible")
+    return <StatusDialog a={a} meta={meta} returning={mode !== "status"} start={mode === "ineligible" ? "ineligible" : ""} onClose={() => setMode(null)} />;
+  if (mode === "movein") return <ApplicantMoveIn a={a} meta={meta} onClose={() => (start ? onClose() : setMode(null))} onDone={onClose} />;
 
   const answers = answersOf(a);
   return (
@@ -473,13 +440,10 @@ export function ApplicantDialog({
         manage ? (
           // Up to four buttons: two by two on a phone.
           <div className="grid w-full grid-cols-2 gap-2 md:flex md:w-auto md:justify-end">
-            {!accepted && <Button variant="secondary" onClick={() => setMode("edit")} className={footBtn}>Edit</Button>}
-            {a.open && !accepted && <Button variant="outlineDanger" onClick={() => setMode("close")} className={footBtn}>Close…</Button>}
-            {!accepted && <Button variant="secondary" onClick={() => setMode("move")} className={footBtn}>{closed ? "Reopen…" : "Move to…"}</Button>}
-            {a.open && !accepted && (
-              <Button onClick={() => setMode("accept")} disabled={!canAccept} title={canAccept ? undefined : "Mark them eligible first"} className={footBtn}>Accept</Button>
-            )}
-            {waiting && a.resident && <Button onClick={() => onMoveIn(asResident(a.resident!), a.moveInPlanned)} className={cn(footBtn, "col-span-2")}>Move in</Button>}
+            {!accepted && <Button variant="secondary" onClick={() => setMode("edit")} className={footBtn}>{t("Edit")}</Button>}
+            {a.open && !accepted && <Button variant="outlineDanger" onClick={() => setMode("return")} className={footBtn}>{t("Return referral…")}</Button>}
+            {!accepted && !deciding && <Button variant={canMoveIn || closed ? "secondary" : "primary"} onClick={() => setMode("status")} className={footBtn}>{closed ? t("Reopen…") : t("Update status…")}</Button>}
+            {canMoveIn && <Button onClick={() => setMode("movein")} className={cn(footBtn, accepted && "col-span-2")}>{t("Move in…")}</Button>}
           </div>
         ) : undefined
       }
@@ -487,39 +451,72 @@ export function ApplicantDialog({
       <div className="grid grid-cols-[minmax(0,1fr)] gap-4">
         <div className="flex flex-wrap items-center gap-2 text-label">
           <span className={cn("rounded-pill px-2 py-0.5 text-micro font-bold", a.open ? "bg-navsel text-accent dark:text-white" : accepted ? "bg-status-greenBg text-status-greenText" : "bg-status-redBg text-status-redText")}>
-            {a.open ? (accepted ? "Accepted, waiting to move in" : a.stageLabel) : a.outcome}
+            {a.open ? (accepted ? t("On the roster, not moved in") : a.stageLabel) : a.outcome}
           </span>
           <span className="text-muted">
-            since {fmtDay(accepted && a.resident?.movedIn ? a.resident.moveInDate : a.stageDate)}
+            {t("since {day}", { day: fmtDay(accepted && a.resident?.movedIn ? a.resident.moveInDate : a.stageDate) })}
             {a.outcomeReason ? ` · ${a.outcomeReason}` : ""}
-            {a.stage === "viewing_scheduled" && a.viewingDate ? ` · viewing ${fmtDay(a.viewingDate)}` : ""}
+            {a.stage === "viewing_scheduled" && a.viewingDate ? ` · ${t("viewing {day}", { day: fmtDay(a.viewingDate) })}` : ""}
+            {a.stage === "move_in_scheduled" && a.moveInPlanned ? ` · ${t("moving in {day}", { day: fmtDay(a.moveInPlanned) })}` : ""}
           </span>
         </div>
         {a.resident && (
           <p className="text-label">
-            On the roster as <Link to={`/tenants/${a.resident.id}`} className="font-semibold text-accent hover:underline">{a.resident.displayName}</Link>
-            {a.resident.status !== "active" ? " (removed)" : a.resident.movedIn ? `, moved in ${fmtDay(a.resident.moveInDate)}` : ", not moved in yet"}.
+            {(() => {
+              const name = <Link key="name" to={`/tenants/${a.resident.id}`} className="font-semibold text-accent hover:underline">{a.resident.displayName}</Link>;
+              return a.resident.status !== "active"
+                ? tx("On the roster as {name} (discharged).", { name })
+                : a.resident.movedIn
+                  ? tx("On the roster as {name}, moved in {day}.", { name, day: fmtDay(a.resident.moveInDate) })
+                  : tx("On the roster as {name}, not moved in yet.", { name });
+            })()}
           </p>
         )}
-        {!manage && a.open && !accepted && <p className="text-micro text-muted">Only people who manage the roster move applicants along.</p>}
+        {!manage && a.open && !accepted && <p className="text-micro text-muted">{t("Only people who manage the roster move applicants along.")}</p>}
+        {a.unit?.problem && (
+          <p className="rounded-input bg-status-amberBg px-3 py-2 text-label text-status-amberText">
+            {unitWords(a.unit)}. {manage ? t("Edit the application to pick another unit, or return the referral.") : t("They need another unit.")}
+          </p>
+        )}
+        {manage && deciding && a.documents.missing.includes("intake") && (
+          <p className="rounded-input bg-navsel/50 px-3 py-2 text-label text-ink">{t("Upload their intake packet below, then say whether they're eligible.")}</p>
+        )}
+        {manage && deciding && !a.documents.missing.includes("intake") && (
+          <section className="flex flex-wrap items-center gap-3 rounded-card border border-navy/40 bg-navsel/50 p-3" aria-label={t("Eligibility")}>
+            <span className="min-w-0 flex-1 basis-[14rem]">
+              <span className="block text-body font-semibold text-ink">{t("Is {name} eligible?", { name: a.displayName })}</span>
+              <span className="block text-micro text-muted">{t("Go by their intake packet. Yes sets their referral status; No returns the referral with a reason.")}</span>
+            </span>
+            <span className="flex gap-2">
+              <Button variant="secondary" onClick={() => setMode("ineligible")} className="min-h-[44px] min-w-[72px] md:min-h-9">{t("No")}</Button>
+              <Button onClick={() => setMode("status")} className="min-h-[44px] min-w-[72px] md:min-h-9">{t("Yes")}</Button>
+            </span>
+          </section>
+        )}
         {(a.open || a.contacts.length > 0) && <Tracking a={a} meta={meta} manage={manage} />}
         {(a.household.length > 0 || (householdSite && a.open && !accepted)) && <Household a={a} edit={manage && householdSite && a.open && !accepted} />}
-        {(a.open || a.documents.items.some((i) => i.status !== "missing")) && <Documents a={a} meta={meta} manage={manage} />}
+        {(a.open || a.documents.earlier.length > 0 || a.documents.items.some((i) => i.status === "received")) && <Documents a={a} meta={meta} manage={manage} />}
         <dl className="grid grid-cols-[140px_minmax(0,1fr)] gap-x-3 gap-y-1.5 text-label">
-          <dt className="text-muted">Site</dt>
+          <dt className="text-muted">{t("Site")}</dt>
           <dd className="min-w-0 break-words text-ink">{a.siteName ?? "—"}</dd>
+          <dt className="text-muted">{t("Unit")}</dt>
+          <dd className="min-w-0 break-words text-ink">
+            {a.unit
+              ? [a.unit.label, a.unit.unitType, optionLabel(a.unit.status), a.unit.readyOn && a.open ? t("ready about {day}", { day: fmtDay(a.unit.readyOn) }) : null].filter(Boolean).join(" · ")
+              : "—"}
+          </dd>
         </dl>
         <ApplicationView sections={meta?.form ?? []} answers={answers} age={a.age} ssn={a.ssn ? <SsnValue masked={a.ssn.masked} canSeeSsn={Boolean(meta?.canSeeSsn)} reveal={() => applicantsApi.revealSsn(a.id)} /> : null} />
         <div>
-          <p className="kicker mb-1.5">History</p>
+          <p className="kicker mb-1.5">{t("History")}</p>
           <ol className="grid gap-2 border-l border-hairline pl-3">
             {a.history.map((h) => (
               <li key={h.id} className="text-label">
                 <span className="font-semibold text-ink">{h.label}</span>
                 <span className="text-muted"> · {fmtDay(h.date)} · {h.byName}</span>
-                {(h.viewingDate || h.reason || h.note || (h.kind === "plan" && h.detail)) && (
+                {(h.viewingDate || h.reason || h.note || dayOf(h)) && (
                   <span className="block text-micro text-muted">
-                    {[h.viewingDate ? `Viewing ${fmtDay(h.viewingDate)}` : null, h.kind === "plan" && h.detail ? `For ${fmtDay(h.detail)}` : null, h.reason, h.note]
+                    {[h.viewingDate ? t("Viewing {day}", { day: fmtDay(h.viewingDate) }) : null, dayOf(h) ? t("For {day}", { day: fmtDay(dayOf(h)) }) : null, h.reason, h.note]
                       .filter(Boolean)
                       .join(" · ")}
                   </span>
@@ -532,6 +529,9 @@ export function ApplicantDialog({
     </ResponsiveDialog>
   );
 }
+
+/** The move-in day a history line set, if it did. */
+const dayOf = (h: Applicant["history"][number]) => (h.kind === "plan" || (h.kind === "stage" && h.stage === "move_in_scheduled") ? h.detail : null);
 
 /** At the end of a long form: brought into view, or a phone would never show it. */
 function ErrorLine({ error }: { error: string | null }) {
@@ -554,6 +554,7 @@ function answersOf(a?: Applicant): IntakeDraft {
     dateOfBirth: a?.dateOfBirth,
     phone: a?.phone,
     email: a?.email,
+    unitId: a?.unitId,
     program: a?.program,
     referralSource: a?.referralSource,
     referralAgency: a?.referralAgency,
@@ -570,7 +571,7 @@ const blankAnswer = (v: IntakeValue | undefined) => v === undefined || v === "" 
 /** An application read back: each section with an answer, its answered questions under it. `ssn`: the number on file, masked, as it's shown. */
 function ApplicationView({ sections, answers, age, ssn }: { sections: IntakeSection[]; answers: IntakeDraft; age: number | null; ssn: React.ReactNode }) {
   const shown = sections
-    .map((s) => ({ s, fields: s.fields.filter((f) => (f.type === "ssn" ? Boolean(ssn) : intakeApplies(f, answers) && !blankAnswer(answers[f.key]))) }))
+    .map((s) => ({ s, fields: s.fields.filter((f) => !f.units && (f.type === "ssn" ? Boolean(ssn) : intakeApplies(f, answers) && !blankAnswer(answers[f.key]))) }))
     .filter((x) => x.fields.length > 0);
   if (!shown.length) return null;
   return (
@@ -606,43 +607,91 @@ function answerText(f: IntakeField, v: IntakeValue | undefined, age: number | nu
 
 const FORM_ID = "applicant-form";
 
+/** The intake packet's own box, after Program fit: a file rather than questions. */
+const PACKET_SECTION: IntakeSection = { key: "packet", title: tKey("Intake packet"), sensitive: false, fields: [] };
+
+/** A unit as a choice: where it stands, and how many are applying for it already. */
+function unitChoice(u: ApplicantUnit): string {
+  const standing = u.head
+    ? t("join {name}'s household", { name: u.head })
+    : u.status === "Ready for occupancy"
+      ? t("ready")
+      : u.status
+        ? optionLabel(u.status).toLowerCase()
+        : t("vacant");
+  return [u.label, u.unitType, standing, u.applicants ? t("{n} applying", { n: u.applicants }) : null].filter(Boolean).join(" · ");
+}
+
 /**
  * Add an applicant, or change one's application: everything PlanStreet's intake
  * asked, a section at a time, laid out like a shelter's Add resident (the same
- * questions, components/roster/ShelterIntake.tsx). The site, full name and date
- * of birth are needed to start; the rest fills in as the application goes, and all of it
- * goes to their client information when they're accepted. On a computer a list of
- * the sections sits beside the form, showing how much of each is answered.
+ * questions, components/roster/ShelterIntake.tsx). It starts with the site, their
+ * full name and date of birth, the day the referral came, the unit they're
+ * referred for (which fills in the program, referral source and program fit)
+ * and their intake packet; the rest fills in as the application goes. It all goes
+ * to their client information when they move in. On a computer a list of the
+ * sections sits beside the form, showing how much of each is answered.
  */
-export function DetailsDialog({ a, sites, meta, onClose, onSaved }: { a?: Applicant; sites: SiteChoice[]; meta?: ApplicantsMeta; onClose: () => void; onSaved?: (a: Applicant) => void }) {
+export function DetailsDialog({ a, sites, meta, onClose, onSaved, unit: startUnit }: {
+  a?: Applicant;
+  sites: SiteChoice[];
+  meta?: ApplicantsMeta;
+  onClose: () => void;
+  onSaved?: (a: Applicant) => void;
+  /** A new applicant for this vacant unit (at the one site given). */
+  unit?: { id: string; label: string };
+}) {
   const toast = useToast();
   const refresh = useResidencyRefresh();
   const startSite = a ? sites.find((s) => s.id === a.siteId)?.code ?? "" : sites.length === 1 ? sites[0].code : "";
   const [site, setSite] = useState(startSite);
-  const [answers, setAnswers] = useState<IntakeDraft>(() => answersOf(a));
+  const [typed, setTyped] = useState<IntakeDraft>(() => ({ ...answersOf(a), ...(startUnit ? { unitId: startUnit.id } : {}) }));
+  const [packet, setPacket] = useState<File | null>(null);
   const [errors, setErrors] = useState<Record<string, string>>({});
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const sitePrograms = useMemo(() => (meta?.programs ?? []).filter((p) => p.site === site).map((p) => p.value), [meta, site]);
-  // A program belongs to a building: changing the site drops one that isn't the new site's.
-  useEffect(() => {
-    const p = answers.program;
-    if (typeof p === "string" && !sitePrograms.includes(p)) setAnswers((x) => ({ ...x, program: undefined }));
-  }, [sitePrograms]); // eslint-disable-line react-hooks/exhaustive-deps
-  // The program question offers the site's programs (and isn't asked where the site has none).
-  const sections = useMemo(
-    () => (meta?.form ?? []).map((s) => ({ ...s, fields: s.fields.flatMap((f) => (f.programs ? (sitePrograms.length ? [{ ...f, options: sitePrograms }] : []) : [f])) })),
-    [meta, sitePrograms]
-  );
+  const { data: units, isLoading: unitsLoading } = useApplicantUnits(site || undefined);
+  const unit = units?.find((u) => u.id === typed.unitId);
+  // Their own unit stays a choice while someone else is in it: changing it is up to them.
+  const mine = a?.unit && site === startSite && !units?.some((u) => u.id === a.unit!.id) ? a.unit : null;
+
+  // What the unit fills in stands in for whatever was there (backend unitFacts).
+  const answers = useMemo<IntakeDraft>(() => {
+    if (!unit) return typed;
+    const next = { ...typed };
+    for (const s of meta?.form ?? []) for (const f of s.fields) if (f.auto) next[f.key] = unit.fills[f.key] ?? undefined;
+    return next;
+  }, [typed, unit, meta]);
+
+  const sections = useMemo(() => {
+    const choices = [
+      ...(mine ? [{ value: mine.id, label: `${mine.label} · ${mine.problem ? t(UNIT_PROBLEMS[mine.problem]) : t("their unit")}` }] : []),
+      ...(units ?? []).map((u) => ({ value: u.id, label: unitChoice(u) })),
+    ];
+    const asked = (meta?.form ?? []).map((s) => ({
+      ...s,
+      fields: s.fields.map((f) =>
+        f.units
+          ? { ...f, choices, placeholder: !site ? t("Pick a site first") : unitsLoading ? t("Loading units…") : choices.length ? t("Pick a unit") : t("No vacant units at this site") }
+          : f.auto
+            ? { ...f, placeholder: typed.unitId ? t("Not set for this unit yet") : t("Filled in from the unit") }
+            : f
+      ),
+    }));
+    if (a) return asked;
+    const at = asked.findIndex((s) => s.key === "fit") + 1;
+    return [...asked.slice(0, at), { ...PACKET_SECTION, title: t(PACKET_SECTION.title) }, ...asked.slice(at)];
+  }, [meta, units, unitsLoading, mine, site, typed.unitId, a]);
   const progress = sections.map((s) => {
-    const asked = s.fields.filter((f) => intakeApplies(f, answers));
+    if (s.key === PACKET_SECTION.key) return { section: s, asked: 1, answered: packet ? 1 : 0 };
+    const asked = s.fields.filter((f) => !f.auto && intakeApplies(f, answers));
     return { section: s, asked: asked.length, answered: asked.filter((f) => (f.type === "ssn" && a?.ssn) || !blankAnswer(answers[f.key])).length };
   });
 
   function showErrors(found: Record<string, string>) {
     setErrors(found);
     const n = Object.keys(found).length;
-    setError(n === 1 ? "One question needs an answer or a fix." : `${n} questions need an answer or a fix.`);
+    setError(n === 1 ? t("One question needs an answer or a fix.") : t("{n} questions need an answer or a fix.", { n }));
     window.setTimeout(() => {
       const first = [...document.querySelectorAll<HTMLElement>("[data-intake-key]")].find((el) => found[el.dataset.intakeKey!]);
       first?.scrollIntoView({ behavior: "smooth", block: "center" });
@@ -650,14 +699,20 @@ export function DetailsDialog({ a, sites, meta, onClose, onSaved }: { a?: Applic
   }
 
   async function save() {
-    if (!site) return setError("Pick a site.");
+    if (!site) return setError(t("Pick a site."));
     const found = intakeProblems(sections, answers, { ssnOnFile: Boolean(a?.ssn) });
+    if (!a) {
+      const wrong = packet ? packetProblem(packet) : t("Upload their intake packet.");
+      if (wrong) found["packet-intake"] = wrong;
+    }
     if (Object.keys(found).length) return showErrors(found);
     // The application's own fields at the top; the intake's answers under client (a blank clears one).
     const body: Record<string, unknown> = {};
     const client: Record<string, unknown> = {};
     for (const s of sections) {
       for (const f of s.fields) {
+        // The unit's to say.
+        if (f.auto) continue;
         const v = intakeApplies(f, answers) ? intakeOut(f, answers[f.key]) : null;
         // The SSN is sent only when one is typed: left empty keeps the number on file.
         if (f.type === "ssn") {
@@ -666,20 +721,31 @@ export function DetailsDialog({ a, sites, meta, onClose, onSaved }: { a?: Applic
         else client[f.key] = v;
       }
     }
-    // A site with no programs doesn't ask for one: clear any left from before.
-    if (!("program" in body)) body.program = null;
     body.client = client;
     setBusy(true);
     setError(null);
     try {
       const details = body as unknown as ApplicantDetails;
-      const saved = a ? await applicantsApi.update(a.id, { ...details, version: a.version, site }) : await applicantsApi.add({ ...details, site });
+      let saved = a ? await applicantsApi.update(a.id, { ...details, version: a.version, site }) : await applicantsApi.add({ ...details, site });
+      let lost: string | null = null;
+      if (!a && packet) {
+        // They're added either way: without the packet, their application asks for it again.
+        try {
+          saved = await uploadApplicantDocument(saved.id, "intake", packet);
+        } catch (e) {
+          lost = errorMessage(e, t("Something went wrong."));
+        }
+      }
       await refresh();
-      toast(a ? "Saved." : `Added ${saved.displayName}.`);
+      if (lost)
+        toast(t("Added {name}, but their intake packet didn't upload: {problem} Upload it on their application.", { name: saved.displayName, problem: lost }), "error", {
+          duration: 10_000,
+        });
+      else toast(a ? t("Saved.") : t("Added {name}.", { name: saved.displayName }));
       onClose();
       onSaved?.(saved);
     } catch (e) {
-      setError(errorMessage(e, "Could not save."));
+      setError(errorMessage(e, t("Could not save.")));
     } finally {
       setBusy(false);
     }
@@ -687,11 +753,15 @@ export function DetailsDialog({ a, sites, meta, onClose, onSaved }: { a?: Applic
 
   const siteChoice =
     sites.length > 1 ? (
-      <Field label={<>Site<span className="text-status-redText" aria-hidden> *</span></>}>
+      <Field label={<>{t("Site")}<span className="text-status-redText" aria-hidden> *</span></>}>
         <Select
           value={site}
-          onChange={(e) => setSite(e.target.value)}
-          placeholder="Pick a site"
+          onChange={(e) => {
+            setSite(e.target.value);
+            // A unit belongs to a building.
+            setTyped((x) => ({ ...x, unitId: undefined }));
+          }}
+          placeholder={t("Pick a site")}
           className={cn(big, "font-semibold sm:max-w-sm md:min-h-9")}
           options={sites.map((s) => ({ value: s.code, label: s.name }))}
         />
@@ -702,12 +772,20 @@ export function DetailsDialog({ a, sites, meta, onClose, onSaved }: { a?: Applic
     <ResponsiveDialog
       open
       onOpenChange={(o) => !o && onClose()}
-      title={a ? `Edit ${a.displayName}` : "Add an applicant"}
+      title={
+        a
+          ? t("Edit {name}", { name: a.displayName })
+          : startUnit
+            ? sites.length === 1
+              ? t("Add an applicant for {unit}, {site}", { unit: startUnit.label, site: sites[0].name })
+              : t("Add an applicant for {unit}", { unit: startUnit.label })
+            : t("Add an applicant")
+      }
       dialogClassName="w-[min(1040px,calc(100vw-2rem))]"
       footer={
         <>
-          <Button variant="secondary" onClick={onClose} disabled={busy} className={footBtn}>Cancel</Button>
-          <Button onClick={() => void save()} disabled={busy || !meta} className={footBtn}>{busy ? "Saving…" : a ? "Save" : "Add"}</Button>
+          <Button variant="secondary" onClick={onClose} disabled={busy} className={footBtn}>{t("Cancel")}</Button>
+          <Button onClick={() => void save()} disabled={busy || !meta} className={footBtn}>{busy ? t("Saving…") : a ? t("Save") : t("Add")}</Button>
         </>
       }
     >
@@ -721,7 +799,7 @@ export function DetailsDialog({ a, sites, meta, onClose, onSaved }: { a?: Applic
           }}
           className="md:grid md:grid-cols-[11rem_minmax(0,1fr)] md:gap-6"
         >
-          <nav aria-label="Application sections" className="hidden md:block">
+          <nav aria-label={t("Application sections")} className="hidden md:block">
             <ol className="sticky top-0 space-y-0.5">
               {progress.map(({ section: s, asked, answered }) => (
                 <li key={s.key}>
@@ -731,13 +809,13 @@ export function DetailsDialog({ a, sites, meta, onClose, onSaved }: { a?: Applic
                     className="flex w-full items-center gap-2 rounded-input px-2 py-1.5 text-left text-label text-ink hover:bg-navsel/60"
                   >
                     {asked > 0 && answered === asked ? (
-                      <CheckCircle2 className="h-4 w-4 shrink-0 text-status-greenText" aria-label="All answered" />
+                      <CheckCircle2 className="h-4 w-4 shrink-0 text-status-greenText" aria-label={t("All answered")} />
                     ) : (
                       <Circle className="h-4 w-4 shrink-0 text-muted" aria-hidden />
                     )}
                     <span className={cn("min-w-0 flex-1 truncate", asked > 0 && answered === asked ? "font-semibold" : "font-medium")}>{s.title}</span>
                     {answered < asked && (
-                      <span className="text-micro tabular text-muted" title={`${answered} of ${asked} answered`}>
+                      <span className="text-micro tabular text-muted" title={t("{n} of {total} answered", { n: answered, total: asked })}>
                         {answered}/{asked}
                       </span>
                     )}
@@ -748,21 +826,40 @@ export function DetailsDialog({ a, sites, meta, onClose, onSaved }: { a?: Applic
           </nav>
           <div className="min-w-0 space-y-4">
             <p className="text-label text-muted">
-              The site, their full name and date of birth are needed to start; fill in the rest as the application goes. All of it goes to their client
-              information when they&apos;re accepted.
-              {!meta.canSeeClient && " Emergency contacts, demographics, veteran status and the Social Security Number are client information: people who can see client information fill those in."}
+              {a
+                ? t("All of it goes to their client information when they move in.")
+                : t(
+                    "Their name, date of birth, unit, the day the referral came and their intake packet are needed to start; fill in the rest as the application goes. All of it goes to their client information when they move in."
+                  )}
+              {!meta.canSeeClient &&
+                ` ${t("Emergency contacts, demographics, veteran status and the Social Security Number are client information: people who can see client information fill those in.")}`}
             </p>
             <IntakeQuestions
               sections={sections}
               values={answers}
               onChange={(k, v) => {
-                setAnswers((x) => ({ ...x, [k]: v }));
+                setTyped((x) => ({ ...x, [k]: v }));
                 setErrors((e) => (e[k] ? Object.fromEntries(Object.entries(e).filter(([x]) => x !== k)) : e));
               }}
               errors={errors}
               ssnOnFile={a?.ssn?.masked ?? null}
               idPrefix={FORM_ID}
-              extra={siteChoice ? { person: siteChoice } : undefined}
+              extra={{
+                ...(siteChoice ? { person: siteChoice } : {}),
+                [PACKET_SECTION.key]: (
+                  <PacketPicker
+                    packet="intake"
+                    meta={meta}
+                    file={packet}
+                    onChange={(f) => {
+                      setPacket(f);
+                      setErrors((e) => Object.fromEntries(Object.entries(e).filter(([x]) => x !== "packet-intake")));
+                    }}
+                    error={errors["packet-intake"]}
+                    disabled={busy}
+                  />
+                ),
+              }}
             />
             <ErrorLine error={error} />
           </div>
@@ -796,25 +893,19 @@ function StageChips({ options, value, onChange, label }: { options: { key: strin
   );
 }
 
-// ── Tracking: waiting on, case lead, planned move-in, tries at reaching them ──
-
-const NOT_WAITING = "";
+// ── Tracking: case lead, tries at reaching them ──────────────────────────
 
 /**
- * What's holding an open applicant up, who's working them, when they're due to
- * move in, and the tries at reaching them. Each change saves at once (the
- * history keeps it); people who don't manage the roster read it.
+ * Who's working an open applicant, and the tries at reaching them. Each change
+ * saves at once (the history keeps it); people who don't manage the roster read it.
  */
 function Tracking({ a, meta, manage }: { a: Applicant; meta?: ApplicantsMeta; manage: boolean }) {
   const toast = useToast();
   const refresh = useResidencyRefresh();
-  const accepted = a.stage === "accepted";
   const { data: staff } = useApplicantLeadChoices(a.id, manage && a.open);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const [planned, setPlanned] = useState(a.moveInPlanned ?? "");
   const [logging, setLogging] = useState(false);
-  useEffect(() => setPlanned(a.moveInPlanned ?? ""), [a.moveInPlanned]);
 
   async function run(what: () => Promise<unknown>, done: string) {
     setBusy(true);
@@ -824,13 +915,12 @@ function Tracking({ a, meta, manage }: { a: Applicant; meta?: ApplicantsMeta; ma
       await refresh();
       toast(done);
     } catch (e) {
-      setError(errorMessage(e, "Could not save."));
+      setError(errorMessage(e, t("Could not save.")));
     } finally {
       setBusy(false);
     }
   }
 
-  const waitingOptions = [{ key: NOT_WAITING, label: "Nothing" }, ...(meta?.waitingOn ?? [])];
   const leadOptions = [...(staff ?? [])];
   // Someone no longer on the list (moved sites, account removed) still shows as the lead.
   if (a.caseLead && !leadOptions.some((u) => u.id === a.caseLead!.id)) leadOptions.unshift({ id: a.caseLead.id, name: a.caseLead.name, title: null });
@@ -838,104 +928,41 @@ function Tracking({ a, meta, manage }: { a: Applicant; meta?: ApplicantsMeta; ma
   return (
     <section className="grid grid-cols-[minmax(0,1fr)] gap-3 rounded-card border border-hairline p-3">
       {a.open && (
-        <>
-          <div className="grid gap-1.5">
-            <p className="text-label font-semibold text-ink">
-              Waiting on
-              {a.waitingOn && a.waitingSince && (
-                <span className="font-normal text-muted">
-                  {" "}· since {fmtDay(a.waitingSince)} ({a.waitingDays === 0 ? "today" : `${a.waitingDays} ${a.waitingDays === 1 ? "day" : "days"}`})
-                </span>
-              )}
-            </p>
-            {manage ? (
-              <StageChips
-                label="Waiting on"
-                options={waitingOptions}
-                value={a.waitingOn ?? NOT_WAITING}
-                onChange={(v) => {
-                  if (busy || v === (a.waitingOn ?? NOT_WAITING)) return;
-                  void run(
-                    () => applicantsApi.waiting(a.id, { version: a.version, waitingOn: v || null }),
-                    v ? `Waiting on ${(meta?.waitingOn.find((w) => w.key === v)?.label ?? v).toLowerCase()}.` : "No longer waiting."
-                  );
-                }}
-              />
-            ) : (
-              <p className="text-label text-ink">{a.waitingLabel ?? "Nothing"}</p>
-            )}
-          </div>
-
-          <div className="grid grid-cols-[minmax(0,1fr)] gap-3 sm:grid-cols-2">
-            <Field label="Case lead">
-              {manage ? (
-                <Select
-                  value={a.caseLead?.id ?? ""}
-                  disabled={busy}
-                  onChange={(e) => {
-                    const v = e.target.value || null;
-                    const name = leadOptions.find((u) => u.id === v)?.name;
-                    void run(() => applicantsApi.caseLead(a.id, { version: a.version, caseLead: v }), v ? `${name} is their case lead.` : "Case lead removed.");
-                  }}
-                  placeholder="Nobody yet"
-                  className={big}
-                  options={leadOptions.map((u) => ({ value: u.id, label: u.title ? `${u.name} · ${u.title}` : u.name }))}
-                />
-              ) : (
-                <p className="text-label text-ink">{a.caseLead?.name ?? "Nobody yet"}</p>
-              )}
-            </Field>
-            {accepted && (
-              <Field label="Planned move-in">
-                {manage ? (
-                  <div className="flex gap-2">
-                    <Input type="date" value={planned} onChange={(e) => setPlanned(e.target.value)} className={cn(big, "min-w-0 flex-1")} aria-label="Planned move-in" />
-                    {planned !== (a.moveInPlanned ?? "") ? (
-                      <Button
-                        variant="secondary"
-                        disabled={busy}
-                        onClick={() => void run(() => applicantsApi.planMoveIn(a.id, { version: a.version, date: planned || null }), planned ? `Move-in planned for ${fmtDay(planned)}.` : "Planned move-in cleared.")}
-                        className={big}
-                      >
-                        Save
-                      </Button>
-                    ) : (
-                      a.moveInPlanned && (
-                        <Button
-                          variant="ghost"
-                          disabled={busy}
-                          onClick={() => void run(() => applicantsApi.planMoveIn(a.id, { version: a.version, date: null }), "Planned move-in cleared.")}
-                          className={big}
-                        >
-                          Clear
-                        </Button>
-                      )
-                    )}
-                  </div>
-                ) : (
-                  <p className="text-label text-ink">{a.moveInPlanned ? fmtDay(a.moveInPlanned) : "Not set"}</p>
-                )}
-              </Field>
-            )}
-          </div>
-        </>
+        <Field label={t("Case lead")}>
+          {manage ? (
+            <Select
+              value={a.caseLead?.id ?? ""}
+              disabled={busy}
+              onChange={(e) => {
+                const v = e.target.value || null;
+                const name = leadOptions.find((u) => u.id === v)?.name;
+                void run(() => applicantsApi.caseLead(a.id, { version: a.version, caseLead: v }), v ? t("{name} is their case lead.", { name }) : t("Case lead removed."));
+              }}
+              placeholder={t("Nobody yet")}
+              className={big}
+              options={leadOptions.map((u) => ({ value: u.id, label: u.title ? `${u.name} · ${u.title}` : u.name }))}
+            />
+          ) : (
+            <p className="text-label text-ink">{a.caseLead?.name ?? t("Nobody yet")}</p>
+          )}
+        </Field>
       )}
 
       <div className="grid gap-1.5">
         <div className="flex items-center justify-between gap-2">
           <p className="text-label font-semibold text-ink">
-            Tries at reaching them
+            {t("Tries at reaching them")}
             {a.contacts.length > 0 && <span className="font-normal text-muted"> · {a.contacts.length}</span>}
           </p>
           {manage && a.open && !logging && (
             <Button variant="secondary" size="sm" onClick={() => setLogging(true)}>
-              <Plus className="h-3.5 w-3.5" /> Log a try
+              <Plus className="h-3.5 w-3.5" /> {t("Log a try")}
             </Button>
           )}
         </div>
         {logging && <LogContact a={a} meta={meta} onDone={() => setLogging(false)} />}
         {a.contacts.length === 0 ? (
-          !logging && <p className="text-micro text-muted">None logged yet.</p>
+          !logging && <p className="text-micro text-muted">{t("None logged yet.")}</p>
         ) : (
           <ul className="divide-y divide-hairline">
             {a.contacts.map((c) => (
@@ -950,9 +977,9 @@ function Tracking({ a, meta, manage }: { a: Applicant; meta?: ApplicantsMeta; ma
                     variant="ghost"
                     size="icon"
                     disabled={busy}
-                    aria-label={`Remove the ${fmtDay(c.date)} try`}
-                    title="Remove (logged by mistake)"
-                    onClick={() => void run(() => applicantsApi.removeContact(a.id, c.id), "Removed.")}
+                    aria-label={t("Remove the {day} try", { day: fmtDay(c.date) })}
+                    title={t("Remove (logged by mistake)")}
+                    onClick={() => void run(() => applicantsApi.removeContact(a.id, c.id), t("Removed."))}
                   >
                     <Trash2 className="h-4 w-4" />
                   </Button>
@@ -975,23 +1002,21 @@ function LogContact({ a, meta, onDone }: { a: Applicant; meta?: ApplicantsMeta; 
   const [method, setMethod] = useState("");
   const [result, setResult] = useState("");
   const [note, setNote] = useState("");
-  const [stopWaiting, setStopWaiting] = useState(true);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const reached = result === "Reached them" && a.waitingOn === "contact";
 
   async function save() {
-    if (!method) return setError("Pick how you tried.");
-    if (!result) return setError("Pick what happened.");
+    if (!method) return setError(t("Pick how you tried."));
+    if (!result) return setError(t("Pick what happened."));
     setBusy(true);
     setError(null);
     try {
-      await applicantsApi.logContact(a.id, { date, method, result, note: note.trim() || null, stopWaiting: reached && stopWaiting });
+      await applicantsApi.logContact(a.id, { date, method, result, note: note.trim() || null });
       await refresh();
-      toast("Logged.");
+      toast(t("Logged."));
       onDone();
     } catch (e) {
-      setError(errorMessage(e, "Could not save."));
+      setError(errorMessage(e, t("Could not save.")));
     } finally {
       setBusy(false);
     }
@@ -1000,64 +1025,74 @@ function LogContact({ a, meta, onDone }: { a: Applicant; meta?: ApplicantsMeta; 
   return (
     <div className="grid gap-3 rounded-input bg-subtle p-3">
       <div className="grid gap-3 sm:grid-cols-[10rem_minmax(0,1fr)]">
-        <Field label="When">
+        <Field label={t("When")}>
           <Input type="date" value={date} max={todayLocal()} onChange={(e) => setDate(e.target.value)} className={big} />
         </Field>
-        <Field label="How">
-          <Select value={method} onChange={(e) => setMethod(e.target.value)} placeholder="Pick one" className={big} options={(meta?.contactMethods ?? []).map((m) => ({ value: m, label: m }))} />
+        <Field label={t("How")}>
+          <Select value={method} onChange={(e) => setMethod(e.target.value)} placeholder={t("Pick one")} className={big} options={(meta?.contactMethods ?? []).map((m) => ({ value: m, label: m }))} />
         </Field>
       </div>
       <div className="grid gap-1.5">
-        <p className="text-label font-semibold text-ink">What happened</p>
-        <StageChips label="What happened" options={(meta?.contactResults ?? []).map((r) => ({ key: r, label: r }))} value={result} onChange={setResult} />
+        <p className="text-label font-semibold text-ink">{t("What happened")}</p>
+        <StageChips label={t("What happened")} options={(meta?.contactResults ?? []).map((r) => ({ key: r, label: r }))} value={result} onChange={setResult} />
       </div>
-      {reached && (
-        <label className="flex items-center gap-2 text-label text-ink">
-          <Checkbox checked={stopWaiting} onCheckedChange={(v) => setStopWaiting(v === true)} />
-          No longer waiting on contact
-        </label>
-      )}
-      <Field label="Note">
-        <Textarea value={note} onChange={(e) => setNote(e.target.value)} rows={2} placeholder="Optional" />
+      <Field label={t("Note")}>
+        <Textarea value={note} onChange={(e) => setNote(e.target.value)} rows={2} placeholder={t("Optional")} />
       </Field>
       <ErrorLine error={error} />
       <div className="flex justify-end gap-2">
-        <Button variant="secondary" onClick={onDone} disabled={busy}>Cancel</Button>
-        <Button onClick={() => void save()} disabled={busy}>{busy ? "Saving…" : "Log it"}</Button>
+        <Button variant="secondary" onClick={onDone} disabled={busy}>{t("Cancel")}</Button>
+        <Button onClick={() => void save()} disabled={busy}>{busy ? t("Saving…") : t("Log it")}</Button>
       </div>
     </div>
   );
 }
 
-/** Move along (or back), reopen, or close with a reason. */
-function StageDialog({ a, meta, closing, onClose }: { a: Applicant; meta?: ApplicantsMeta; closing: boolean; onClose: () => void }) {
+/**
+ * Set their referral status (each viewing and each move-in day is kept), reopen
+ * a returned one, or return the referral with a reason (the Referral Intake doc).
+ */
+function StatusDialog({ a, meta, returning, start, onClose }: { a: Applicant; meta?: ApplicantsMeta; returning: boolean; start: string; onClose: () => void }) {
   const toast = useToast();
   const refresh = useResidencyRefresh();
-  const options = (meta?.stages ?? []).filter((s) => (closing ? s.group === "closed" : s.group === "open" && (s.key !== a.stage || s.key === "viewing_scheduled")));
-  const [stage, setStage] = useState("");
+  // Another viewing, or another move-in day: the status they're at can be set again.
+  const again = ["viewing_scheduled", "move_in_scheduled"];
+  const options = (meta?.stages ?? [])
+    .filter((s) => (returning ? s.group === "closed" && s.key !== "withdrawn" : s.group === "open" && (s.key !== a.stage || again.includes(s.key))))
+    .map((s) => (s.key !== a.stage ? s : { ...s, label: s.key === "viewing_scheduled" ? t("Another viewing") : t("Change the move-in day") }));
+  const [stage, setStage] = useState(start);
   const [date, setDate] = useState(todayLocal());
-  const [viewingDate, setViewingDate] = useState(a.viewingDate ?? "");
+  const [viewingDate, setViewingDate] = useState("");
+  const [moveInDate, setMoveInDate] = useState(a.moveInPlanned ?? "");
   const [reason, setReason] = useState("");
   const [note, setNote] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const reasons = closing && stage ? meta?.closeReasons[stage] ?? [] : [];
+  const reasons = returning && stage ? meta?.closeReasons[stage] ?? [] : [];
   const hint = meta?.stages.find((s) => s.key === stage)?.hint;
 
   async function save() {
-    if (!stage) return setError(closing ? "Pick how it ended." : "Pick a stage.");
-    if (stage === "viewing_scheduled" && !viewingDate) return setError("Pick the day they're seeing the unit.");
-    if (closing && !reason) return setError("Pick why.");
-    if (reason === "Other" && !note.trim()) return setError("Say why in the note.");
+    if (!stage) return setError(returning ? t("Pick how it ended.") : t("Pick a status."));
+    if (stage === "viewing_scheduled" && !viewingDate) return setError(t("Pick the day they're seeing the unit."));
+    if (stage === "move_in_scheduled" && !moveInDate) return setError(t("Pick the day they're moving in."));
+    if (returning && !reason) return setError(t("Pick why."));
     setBusy(true);
     setError(null);
     try {
-      const saved = await applicantsApi.move(a.id, { version: a.version, stage, date, viewingDate: stage === "viewing_scheduled" ? viewingDate : null, reason: closing ? reason : null, note: note.trim() || null });
+      const saved = await applicantsApi.move(a.id, {
+        version: a.version,
+        stage,
+        date,
+        viewingDate: stage === "viewing_scheduled" ? viewingDate : null,
+        moveInDate: stage === "move_in_scheduled" ? moveInDate : null,
+        reason: returning ? reason : null,
+        note: note.trim() || null,
+      });
       await refresh();
       toast(`${saved.displayName}: ${saved.open ? saved.stageLabel : saved.outcome}.`);
       onClose();
     } catch (e) {
-      setError(errorMessage(e, "Could not save."));
+      setError(errorMessage(e, t("Could not save.")));
     } finally {
       setBusy(false);
     }
@@ -1066,34 +1101,47 @@ function StageDialog({ a, meta, closing, onClose }: { a: Applicant; meta?: Appli
     <ResponsiveDialog
       open
       onOpenChange={(o) => !o && onClose()}
-      title={closing ? `Close: ${a.displayName}` : `${a.open ? "Move" : "Reopen"}: ${a.displayName}`}
+      title={
+        returning
+          ? t("Return referral: {name}", { name: a.displayName })
+          : a.open
+            ? t("Referral status: {name}", { name: a.displayName })
+            : t("Reopen: {name}", { name: a.displayName })
+      }
       footer={
         <>
-          <Button variant="secondary" onClick={onClose} className={footBtn}>Cancel</Button>
-          <Button variant={closing ? "danger" : "primary"} onClick={() => void save()} disabled={busy} className={footBtn}>{busy ? "Saving…" : closing ? "Close application" : "Save"}</Button>
+          <Button variant="secondary" onClick={onClose} className={footBtn}>{t("Cancel")}</Button>
+          <Button variant={returning ? "danger" : "primary"} onClick={() => void save()} disabled={busy} className={footBtn}>
+            {busy ? t("Saving…") : returning ? t("Return referral") : t("Save")}
+          </Button>
         </>
       }
     >
       <div className="grid gap-3">
-        <p className="text-label text-muted">Now: {a.open ? a.stageLabel : a.outcome}, since {fmtDay(a.stageDate)}.</p>
-        <StageChips options={options} value={stage} onChange={(v) => { setStage(v); setReason(""); }} label={closing ? "How it ended" : "Stage"} />
+        <p className="text-label text-muted">{t("Now: {status}, since {day}.", { status: a.open ? a.stageLabel : a.outcome, day: fmtDay(a.stageDate) })}</p>
+        <StageChips options={options} value={stage} onChange={(v) => { setStage(v); setReason(""); setError(null); }} label={returning ? t("How it ended") : t("Referral status")} />
         {hint && <p className="text-micro text-muted">{hint}</p>}
+        {reasons.length > 0 && (
+          <Field label={t("Why *")}>
+            <Select value={reason} onChange={(e) => setReason(e.target.value)} placeholder={t("Pick a reason")} className={big} options={reasons.map((r) => ({ value: r, label: r }))} />
+          </Field>
+        )}
         <div className="grid grid-cols-2 gap-3">
-          <Field label="On" className="col-span-2 sm:col-span-1">
+          <Field label={returning ? t("Referral returned on") : t("As of")} className="col-span-2 sm:col-span-1">
             <Input type="date" value={date} max={todayLocal()} onChange={(e) => setDate(e.target.value)} className={big} />
           </Field>
           {stage === "viewing_scheduled" && (
-            <Field label="Viewing on *" className="col-span-2 sm:col-span-1">
+            <Field label={t("Viewing on *")} className="col-span-2 sm:col-span-1">
               <Input type="date" value={viewingDate} onChange={(e) => setViewingDate(e.target.value)} className={big} />
             </Field>
           )}
-          {closing && stage && (
-            <Field label="Why *" className="col-span-2 sm:col-span-1">
-              <Select value={reason} onChange={(e) => setReason(e.target.value)} placeholder="Pick a reason" className={big} options={reasons.map((r) => ({ value: r, label: r }))} />
+          {stage === "move_in_scheduled" && (
+            <Field label={t("Moving in on *")} className="col-span-2 sm:col-span-1">
+              <Input type="date" value={moveInDate} onChange={(e) => setMoveInDate(e.target.value)} className={big} />
             </Field>
           )}
         </div>
-        <Field label={reason === "Other" ? "Note *" : "Note"}>
+        <Field label={t("Note")}>
           <Textarea value={note} onChange={(e) => setNote(e.target.value)} maxLength={2000} rows={2} />
         </Field>
         <ErrorLine error={error} />
@@ -1102,87 +1150,132 @@ function StageDialog({ a, meta, closing, onClose }: { a: Applicant; meta?: Appli
   );
 }
 
-/** Accept: onto the roster, not moved in yet; then offer Move in. */
-function AcceptDialog({ a, onClose, onMoveIn }: { a: Applicant; onClose: () => void; onMoveIn: (resident: Tenant, date?: string | null) => void }) {
+/**
+ * They moved in: their lease packet, the day, and they go on the roster living
+ * in their unit, household and all. Someone put on the roster before Dec 2026
+ * without a unit picks one here too.
+ */
+export function ApplicantMoveIn({ a: opened, meta, onClose, onDone }: { a: Applicant; meta?: ApplicantsMeta; onClose: () => void; onDone: () => void }) {
   const toast = useToast();
+  const navigate = useNavigate();
   const refresh = useResidencyRefresh();
-  const [date, setDate] = useState(todayLocal());
-  const [planned, setPlanned] = useState("");
-  const [note, setNote] = useState("");
+  const { data: rmeta } = useResidencyMeta();
+  const { sites } = useSiteSelection();
+  // Kept here once the packet is in, so a move-in that's refused doesn't ask for it again.
+  const [a, setA] = useState(opened);
+  useEffect(() => setA(opened), [opened]);
+  const pickUnit = !a.unit;
+  const { data: units } = useApplicantUnits(sites.find((s) => s.id === a.siteId)?.code, pickUnit);
+  const [unitId, setUnitId] = useState(a.unitId ?? "");
+  const unit = a.unit ?? units?.find((u) => u.id === unitId) ?? null;
+  const joining = Boolean(unit && !unit.vacant && !a.unit?.problem);
+  const [file, setFile] = useState<File | null>(null);
+  const [date, setDate] = useState(a.moveInPlanned && a.moveInPlanned <= todayLocal() ? a.moveInPlanned : todayLocal());
+  const [relation, setRelation] = useState("");
   const [busy, setBusy] = useState(false);
+  const [fileError, setFileError] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
-  const [resident, setResident] = useState<Tenant | null>(null);
+  const needsLease = a.documents.items.find((i) => i.key === "lease")?.status !== "received";
+  const missing = a.documents.items.find((i) => i.key === "intake")?.status !== "received" && a.stage !== "accepted";
 
   async function save() {
+    setFileError(null);
+    if (needsLease) {
+      const wrong = file ? packetProblem(file) : t("Upload their signed lease packet.");
+      if (wrong) return setFileError(wrong);
+    }
+    if (!unit) return setError(t("Pick the unit they're moving into."));
+    if (joining && !relation) return setError(t("Say how they're related to the head of household."));
     setBusy(true);
     setError(null);
     try {
-      const r = await applicantsApi.accept(a.id, { version: a.version, date, note: note.trim() || null, moveInPlanned: planned || null });
+      let now = a;
+      if (needsLease && file) {
+        now = await uploadApplicantDocument(a.id, "lease", file);
+        setA(now);
+      }
+      const r = await applicantsApi.moveIn(a.id, { version: now.version, date, relation: joining ? relation : null, ...(pickUnit ? { unitId } : {}) });
       await refresh();
-      toast(r.household.added ? `${a.displayName} and ${r.household.added} household ${r.household.added === 1 ? "member are" : "members are"} on the roster.` : `${a.displayName} is on the roster.`);
-      if (r.household.missed.length) toast(`Couldn't add ${r.household.missed.join(", ")}: add them on the roster by hand.`, "error");
-      setResident(r.resident);
+      const moved = !r.household.added
+        ? t("{name} moved into {unit}.", { name: a.displayName, unit: unit.label })
+        : r.household.added === 1
+          ? t("{name} and 1 household member moved into {unit}.", { name: a.displayName, unit: unit.label })
+          : t("{name} and {n} household members moved into {unit}.", { name: a.displayName, n: r.household.added, unit: unit.label });
+      toast(moved, "success", { action: { label: t("Open their page"), onClick: () => navigate(`/tenants/${r.residentId}`) } });
+      if (r.household.missed.length) toast(t("Couldn't add {names}: add them on {name}'s page.", { names: r.household.missed.join(", "), name: a.displayName }), "error");
+      onDone();
     } catch (e) {
-      setError(errorMessage(e, "Could not accept them."));
+      setError(errorMessage(e, t("Could not move them in.")));
+      await refresh();
     } finally {
       setBusy(false);
     }
   }
-  if (resident) {
-    return (
-      <ResponsiveDialog
-        open
-        onOpenChange={(o) => !o && onClose()}
-        title="Accepted"
-        footer={
-          <>
-            <Button variant="secondary" onClick={onClose} className={footBtn}>Not yet</Button>
-            <Button onClick={() => onMoveIn(resident, planned || null)} className={footBtn}>Move in now</Button>
-          </>
-        }
-      >
-        <p className="text-body text-ink">
-          {a.displayName} is on {a.siteName}'s roster, not moved in yet. Move them into a unit now, or later from the roster or this page.
-        </p>
-      </ResponsiveDialog>
-    );
-  }
+
   return (
     <ResponsiveDialog
       open
-      onOpenChange={(o) => !o && onClose()}
-      title={`Accept ${a.displayName}`}
+      onOpenChange={(o) => !o && !busy && onClose()}
+      title={t("Move in: {name}", { name: a.displayName })}
       footer={
         <>
-          <Button variant="secondary" onClick={onClose} className={footBtn}>Cancel</Button>
-          <Button onClick={() => void save()} disabled={busy} className={footBtn}>{busy ? "Accepting…" : "Accept"}</Button>
+          <Button variant="secondary" onClick={onClose} disabled={busy} className={footBtn}>{t("Cancel")}</Button>
+          <Button onClick={() => void save()} disabled={busy || missing || Boolean(a.unit?.problem)} className={footBtn}>{busy ? t("Moving in…") : t("Move in")}</Button>
         </>
       }
     >
-      <div className="grid gap-3">
-        <p className="text-body text-ink">
-          They go on {a.siteName}'s roster as not moved in yet. Everything on their application except the eligibility notes is copied into their client information.
-        </p>
-        <div className="grid gap-3 sm:grid-cols-2">
-          <Field label="Accepted on">
-            <Input type="date" value={date} max={todayLocal()} onChange={(e) => setDate(e.target.value)} className={big} />
-          </Field>
-          <Field label="Planned move-in" hint="If you know it. You can set it later.">
-            <Input type="date" value={planned} min={date} onChange={(e) => setPlanned(e.target.value)} className={big} />
-          </Field>
-        </div>
-        {a.caseLead && <p className="text-label text-muted">{a.caseLead.name} carries over as their case lead.</p>}
-        {a.documents.items.some((i) => i.fileCount > 0) && (
-          <p className="text-label text-muted">Their documents go on their record.</p>
-        )}
-        {a.household.length > 0 && (
-          <p className="text-label text-muted">
-            Their household goes on the roster with them, as household members: {a.household.map((m) => `${m.displayName} (${shortRelation(m.relation)?.toLowerCase()})`).join(", ")}.
+      <div className="grid grid-cols-[minmax(0,1fr)] gap-4">
+        {(missing || a.unit?.problem) && (
+          <p className="rounded-input bg-status-amberBg px-3 py-2 text-label text-status-amberText">
+            {a.unit?.problem ? `${unitWords(a.unit)}. ${t("Edit the application to pick another unit first.")}` : t("Upload their intake packet on the application first.")}
           </p>
         )}
-        <Field label="Note">
-          <Textarea value={note} onChange={(e) => setNote(e.target.value)} maxLength={2000} rows={2} />
-        </Field>
+        <div className="grid grid-cols-2 gap-3">
+          {pickUnit ? (
+            <Field label={t("Unit *")} className="col-span-2 sm:col-span-1">
+              <Select value={unitId} onChange={(e) => setUnitId(e.target.value)} placeholder={t("Pick a unit")} className={big} options={(units ?? []).map((u) => ({ value: u.id, label: unitChoice(u) }))} />
+            </Field>
+          ) : (
+            <div className="col-span-2 sm:col-span-1">
+              <p className="mb-1.5 text-label font-semibold text-ink">{t("Unit")}</p>
+              <p className="flex min-h-[44px] items-center rounded-input border border-dashed border-hairline bg-subtle px-3 text-body text-ink">
+                {[a.unit!.label, a.unit!.unitType].filter(Boolean).join(" · ")}
+              </p>
+            </div>
+          )}
+          <Field label={t("Moved in on *")} className="col-span-2 sm:col-span-1">
+            <Input type="date" value={date} max={todayLocal()} onChange={(e) => setDate(e.target.value)} className={big} />
+          </Field>
+        </div>
+        {joining && (
+          <Field label={t("Relation to the head of household there *")}>
+            <Select
+              value={relation}
+              onChange={(e) => setRelation(e.target.value)}
+              placeholder={t("Pick one")}
+              className={big}
+              options={(rmeta?.relations ?? []).filter((r) => r !== rmeta?.head).map((r) => ({ value: r, label: shortRelation(r) ?? r }))}
+            />
+          </Field>
+        )}
+        {needsLease ? (
+          <PacketPicker packet="lease" meta={meta} file={file} onChange={(f) => { setFile(f); setFileError(null); }} error={fileError} disabled={busy} />
+        ) : (
+          <p className="flex items-center gap-2 text-label text-ink">
+            <CheckCircle2 className="h-4 w-4 shrink-0 text-status-greenText" aria-hidden /> {t("Their lease packet is in.")}
+          </p>
+        )}
+        {a.household.length > 0 && !a.tenantId && (
+          <p className="text-label text-muted">
+            {t("Their household moves in with them: {list}.", { list: a.household.map((m) => `${m.displayName} (${shortRelation(m.relation)?.toLowerCase()})`).join(", ") })}
+          </p>
+        )}
+        <p className="text-micro text-muted">
+          {a.tenantId
+            ? t("They're on the roster already; this puts them in the unit.")
+            : t("They go on {site}'s roster, with everything on their application in their client information and both packets on their record.", { site: a.siteName })}{" "}
+          {t("Moving in starts their checklist: Initial Assessment and Face Sheet in 3 days, HMIS Project Start, Psychosocial and Benefits in 30, then Benefits again every 90 days.")}
+        </p>
         <ErrorLine error={error} />
       </div>
     </ResponsiveDialog>
@@ -1195,9 +1288,9 @@ type MemberDraft = { firstName: string; lastName: string; dateOfBirth: string; r
 const toDraft = (m: ApplicantMember): MemberDraft => ({ firstName: m.firstName, lastName: m.lastName, dateOfBirth: m.dateOfBirth ?? "", relation: m.relation });
 
 /**
- * Who's applying with them, at a household site. On Accept each goes on the
- * roster linked to the applicant as head of household, and they move in together.
- * Changed here until they're accepted; on the roster after.
+ * Who's applying with them, at a household site. They move in together: each goes on
+ * the roster linked to the applicant as head of household. Changed here until then;
+ * on the roster after.
  */
 function Household({ a, edit }: { a: Applicant; edit: boolean }) {
   const toast = useToast();
@@ -1213,7 +1306,7 @@ function Household({ a, edit }: { a: Applicant; edit: boolean }) {
     if (!rows) return;
     const list = rows.filter((r) => r.firstName.trim() || r.lastName.trim() || r.dateOfBirth || r.relation);
     const missing = list.findIndex((r) => !r.firstName.trim() || !r.relation);
-    if (missing >= 0) return setError(`Household member ${missing + 1}: enter a first name and how they're related to ${a.displayName}.`);
+    if (missing >= 0) return setError(t("Household member {n}: enter a first name and how they're related to {name}.", { n: missing + 1, name: a.displayName }));
     setBusy(true);
     setError(null);
     try {
@@ -1222,10 +1315,10 @@ function Household({ a, edit }: { a: Applicant; edit: boolean }) {
         members: list.map((r) => ({ firstName: r.firstName.trim(), lastName: r.lastName.trim(), dateOfBirth: r.dateOfBirth || null, relation: r.relation })),
       });
       await refresh();
-      toast(list.length ? `Household saved: ${list.length + 1} people.` : `${a.displayName} is applying on their own.`);
+      toast(list.length ? t("Household saved: {n} people.", { n: list.length + 1 }) : t("{name} is applying on their own.", { name: a.displayName }));
       setRows(null);
     } catch (e) {
-      setError(errorMessage(e, "Could not save the household."));
+      setError(errorMessage(e, t("Could not save the household.")));
     } finally {
       setBusy(false);
     }
@@ -1235,39 +1328,39 @@ function Household({ a, edit }: { a: Applicant; edit: boolean }) {
     <section className="grid grid-cols-[minmax(0,1fr)] gap-2 rounded-card border border-hairline p-3">
       <div className="flex items-center justify-between gap-2">
         <p className="text-label font-semibold text-ink">
-          Household
-          <span className="font-normal text-muted"> · {a.household.length ? `${a.household.length + 1} people` : "applying on their own"}</span>
+          {t("Household")}
+          <span className="font-normal text-muted"> · {a.household.length ? t("{n} people", { n: a.household.length + 1 }) : t("applying on their own")}</span>
         </p>
         {edit && !rows && (
           <Button size="sm" variant="secondary" onClick={() => setRows(a.household.length ? a.household.map(toDraft) : [{ firstName: "", lastName: "", dateOfBirth: "", relation: "" }])}>
-            {a.household.length ? "Change" : "Add people"}
+            {a.household.length ? t("Change") : t("Add people")}
           </Button>
         )}
       </div>
       {rows ? (
         <>
-          <p className="text-micro text-muted">{a.displayName} is head of household. Everyone here goes on the roster with them when they're accepted.</p>
+          <p className="text-micro text-muted">{t("{name} is head of household. Everyone here goes on the roster with them when they move in.", { name: a.displayName })}</p>
           {rows.map((r, i) => (
             <div key={i} className="grid grid-cols-2 gap-2 rounded-input bg-subtle p-2">
               <div className="col-span-2 flex items-center justify-between">
-                <span className="text-micro font-semibold text-muted">Household member {i + 1}</span>
-                <Button variant="ghost" size="sm" onClick={() => setRows((rs) => rs!.filter((_, j) => j !== i))} aria-label={`Remove household member ${i + 1}`} className="h-7 px-2">
+                <span className="text-micro font-semibold text-muted">{t("Household member {n}", { n: i + 1 })}</span>
+                <Button variant="ghost" size="sm" onClick={() => setRows((rs) => rs!.filter((_, j) => j !== i))} aria-label={t("Remove household member {n}", { n: i + 1 })} className="h-7 px-2">
                   <Trash2 className="h-3.5 w-3.5" />
                 </Button>
               </div>
-              <Input value={r.firstName} onChange={(e) => set(i, "firstName", e.target.value)} placeholder="First name" aria-label={`Household member ${i + 1} first name`} maxLength={80} className={big} />
-              <Input value={r.lastName} onChange={(e) => set(i, "lastName", e.target.value)} placeholder="Last name" aria-label={`Household member ${i + 1} last name`} maxLength={80} className={big} />
-              <Input type="date" value={r.dateOfBirth} max={todayLocal()} onChange={(e) => set(i, "dateOfBirth", e.target.value)} aria-label={`Household member ${i + 1} date of birth`} className={big} />
-              <Select value={r.relation} onChange={(e) => set(i, "relation", e.target.value)} placeholder="Relation" options={relations} aria-label={`Household member ${i + 1} relation`} className={big} />
+              <Input value={r.firstName} onChange={(e) => set(i, "firstName", e.target.value)} placeholder={t("First name")} aria-label={t("Household member {n} first name", { n: i + 1 })} maxLength={80} className={big} />
+              <Input value={r.lastName} onChange={(e) => set(i, "lastName", e.target.value)} placeholder={t("Last name")} aria-label={t("Household member {n} last name", { n: i + 1 })} maxLength={80} className={big} />
+              <Input type="date" value={r.dateOfBirth} max={todayLocal()} onChange={(e) => set(i, "dateOfBirth", e.target.value)} aria-label={t("Household member {n} date of birth", { n: i + 1 })} className={big} />
+              <Select value={r.relation} onChange={(e) => set(i, "relation", e.target.value)} placeholder={t("Relation")} options={relations} aria-label={t("Household member {n} relation", { n: i + 1 })} className={big} />
             </div>
           ))}
           <div className="flex flex-wrap items-center gap-2">
             <Button size="sm" variant="secondary" onClick={() => setRows((rs) => [...rs!, { firstName: "", lastName: "", dateOfBirth: "", relation: "" }])} disabled={rows.length >= 12}>
-              <Plus className="h-3.5 w-3.5" /> Add someone
+              <Plus className="h-3.5 w-3.5" /> {t("Add someone")}
             </Button>
             <span className="flex-1" />
-            <Button size="sm" variant="secondary" onClick={() => { setRows(null); setError(null); }} disabled={busy}>Cancel</Button>
-            <Button size="sm" onClick={() => void save()} disabled={busy}>{busy ? "Saving…" : "Save household"}</Button>
+            <Button size="sm" variant="secondary" onClick={() => { setRows(null); setError(null); }} disabled={busy}>{t("Cancel")}</Button>
+            <Button size="sm" onClick={() => void save()} disabled={busy}>{busy ? t("Saving…") : t("Save household")}</Button>
           </div>
         </>
       ) : (
@@ -1296,14 +1389,11 @@ function Household({ a, edit }: { a: Applicant; edit: boolean }) {
 
 // ── Documents ────────────────────────────────────────────────────────────
 
-const fileSize = (n: number) => (n < 1024 * 1024 ? `${Math.max(1, Math.round(n / 1024))} KB` : `${(n / 1024 / 1024).toFixed(1)} MB`);
-
 /**
- * What's needed before move-in (backend APPLICANT_DOCUMENTS): each item received
- * (a file, or marked as seen), not needed, or missing. Files are added while
- * they're applying, by people who can change client information, and move to
- * their record on Accept; the marks can change until they move in. People
- * without client information see the statuses, not the files.
+ * Their two packets (backend APPLICANT_DOCUMENTS), one file each: a new one takes
+ * the old one's place. Roster managers upload them; only people with client
+ * information see the files, which go on the resident's record when they move
+ * in. Papers uploaded one by one before Dec 2026 are listed under them.
  */
 function Documents({ a, meta, manage }: { a: Applicant; meta?: ApplicantsMeta; manage: boolean }) {
   const { can } = useAuth();
@@ -1311,143 +1401,137 @@ function Documents({ a, meta, manage }: { a: Applicant; meta?: ApplicantsMeta; m
   const refresh = useResidencyRefresh();
   const seeFiles = can("clients.view");
   const accepted = a.stage === "accepted";
-  const addFiles = manage && can("clients.edit") && a.open && !accepted;
-  const canMark = manage && a.open;
-  const [busy, setBusy] = useState(false);
+  const [busy, setBusy] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const fileRef = useRef<HTMLInputElement>(null);
-  const forItem = useRef<string | null>(null);
+  const forPacket = useRef<PacketKey>("intake");
   const d = a.documents;
+  // The lease packet is for moving in: once they're eligible, and until they have.
+  const canUpload = (key: PacketKey) => manage && a.open && (key === "intake" ? !accepted : a.stage !== "referred");
+  // An eligible applicant keeps an intake packet: another takes its place.
+  const canRemove = (key?: PacketKey) => manage && can("clients.edit") && a.open && !accepted && (key !== "intake" || a.stage === "referred");
 
-  async function run(what: () => Promise<unknown>, done: string) {
-    setBusy(true);
+  async function run(key: string, what: () => Promise<unknown>, done: string) {
+    setBusy(key);
     setError(null);
     try {
       await what();
       await refresh();
       toast(done);
     } catch (e) {
-      setError(errorMessage(e, "Could not save."));
+      setError(errorMessage(e, t("Could not save.")));
     } finally {
-      setBusy(false);
+      setBusy(null);
     }
   }
 
-  function pick(item: string) {
-    forItem.current = item;
-    fileRef.current?.click();
-  }
+  const line = (f: ApplicantFile, removable: boolean) => (
+    <li key={f.id} className="flex items-center gap-2 text-micro">
+      <FileText className="h-3.5 w-3.5 shrink-0 text-muted" aria-hidden />
+      <a href={applicantDocumentUrl(a.id, f.id)} target="_blank" rel="noreferrer" className="min-w-0 truncate font-semibold text-accent hover:underline">{f.name}</a>
+      <span className="shrink-0 text-muted">{fileSize(f.size)} · {f.createdByName}</span>
+      {removable && (
+        <Button
+          variant="ghost"
+          size="sm"
+          className="ml-auto h-7 px-2"
+          disabled={Boolean(busy)}
+          aria-label={t("Remove {file}", { file: f.name })}
+          onClick={() => {
+            if (window.confirm(t("Remove {file} from the application?", { file: f.name }))) void run(f.id, () => applicantsApi.removeDocument(a.id, f.id), t("File removed."));
+          }}
+        >
+          <Trash2 className="h-3.5 w-3.5" />
+        </Button>
+      )}
+    </li>
+  );
 
-  const files = d.items.reduce((n, i) => n + i.fileCount, 0);
   return (
     <section className="grid grid-cols-[minmax(0,1fr)] gap-2 rounded-card border border-hairline p-3">
-      <div className="flex flex-wrap items-center justify-between gap-2">
-        <p className="text-label font-semibold text-ink">
-          Documents
-          <span className={cn("font-normal", d.missing ? "text-status-amberText" : "text-muted")}> · {d.missing ? `missing ${d.missing} of ${d.needed}` : "everything's in"}</span>
-        </p>
-        {manage && a.open && a.waitingOn === "documents" && d.missing === 0 && (
-          <Button size="sm" variant="secondary" disabled={busy} onClick={() => void run(() => applicantsApi.waiting(a.id, { version: a.version, waitingOn: null }), "No longer waiting on documents.")}>
-            Stop waiting on documents
-          </Button>
-        )}
-      </div>
-      {accepted && a.resident && files === 0 && (
+      <p className="text-label font-semibold text-ink">
+        {t("Documents")}
+        {d.missing.length > 0 && <span className="font-normal text-status-amberText"> · {t("missing {packets}", { packets: packetList(d.missing) })}</span>}
+      </p>
+      {accepted && a.resident && (
         <p className="text-micro text-muted">
-          Their files are on <Link to={`/tenants/${a.resident.id}`} className="text-accent hover:underline">their record</Link>; add any more there.
+          {tx("What's in is on {record}.", {
+            record: (
+              <Link key="record" to={`/tenants/${a.resident.id}`} className="text-accent hover:underline">
+                {t("their record")}
+              </Link>
+            ),
+          })}
         </p>
       )}
       <ul className="grid grid-cols-[minmax(0,1fr)] gap-1.5">
-        {d.items.map((i) => (
-          <li key={i.key} className="grid grid-cols-[minmax(0,1fr)] gap-1 rounded-input bg-subtle px-2.5 py-2">
-            <div className="flex flex-wrap items-center gap-2">
-              {i.status === "received" ? (
-                <CheckCircle2 className="h-4 w-4 shrink-0 text-status-greenText" aria-label="Received" />
-              ) : i.status === "not_needed" ? (
-                <MinusCircle className="h-4 w-4 shrink-0 text-muted" aria-label="Not needed" />
-              ) : (
-                <Circle className="h-4 w-4 shrink-0 text-status-amberText" aria-label="Missing" />
-              )}
-              <span className="min-w-0 flex-1">
-                <span className={cn("block text-label font-semibold", i.status === "not_needed" ? "text-muted line-through" : "text-ink")}>{i.label}</span>
-                <span className="block text-micro text-muted">
-                  {i.fileCount
-                    ? `${i.fileCount} ${i.fileCount === 1 ? "file" : "files"}`
-                    : i.mark === "have"
-                      ? "Seen, no copy kept here"
-                      : i.status === "not_needed"
-                        ? "Not needed"
-                        : i.hint ?? "Missing"}
+        {d.items.map((i) => {
+          const about = meta?.packets.find((p) => p.key === i.key);
+          const got = i.status === "received";
+          const wanted = d.missing.includes(i.key);
+          return (
+            <li key={i.key} className="grid grid-cols-[minmax(0,1fr)] gap-1 rounded-input bg-subtle px-2.5 py-2">
+              <div className="flex flex-wrap items-center gap-2">
+                {got ? (
+                  <CheckCircle2 className="h-4 w-4 shrink-0 text-status-greenText" aria-label={t("Received")} />
+                ) : (
+                  <Circle className={cn("h-4 w-4 shrink-0", wanted ? "text-status-amberText" : "text-muted")} aria-label={wanted ? t("Missing") : t("Not in yet")} />
+                )}
+                <span className="min-w-0 flex-1 basis-[12rem]">
+                  <span className="block text-label font-semibold text-ink">{i.label}</span>
+                  <span className="block text-micro text-muted">
+                    {got
+                      ? seeFiles || accepted
+                        ? t("Received")
+                        : t("Received. Only people with client information open it.")
+                      : i.key === "lease" && !wanted
+                        ? t("Needed to move in.")
+                        : about?.contains.length
+                          ? t("One file with: {list}.", { list: about.contains.join(", ") })
+                          : about?.hint}
+                  </span>
                 </span>
-              </span>
-              {(addFiles || (canMark && i.fileCount === 0)) && (
-                // Its own line on a phone, beside the name on anything wider.
-                <span className="flex basis-full gap-2 pl-6 sm:basis-auto sm:pl-0">
-              {addFiles && (
-                <Button size="sm" variant="secondary" onClick={() => pick(i.key)} disabled={busy} aria-label={`Add a file for ${i.label}`} className="h-8">
-                  <Upload className="h-3.5 w-3.5" /> File
-                </Button>
-              )}
-              {canMark && i.fileCount === 0 && (
-                <Select
-                  value={i.mark ?? ""}
-                  onChange={(e) => {
-                    const mark = (e.target.value || null) as "have" | "not_needed" | null;
-                    void run(() => applicantsApi.markDocument(a.id, { version: a.version, item: i.key, mark }), mark === "have" ? `${i.label}: seen.` : mark === "not_needed" ? `${i.label}: not needed.` : `${i.label}: missing.`);
-                  }}
-                  disabled={busy}
-                  aria-label={`${i.label} status`}
-                  placeholder="Missing"
-                  options={[
-                    { value: "have", label: "Seen, no copy" },
-                    { value: "not_needed", label: "Not needed" },
-                  ]}
-                  className="h-8 flex-1 text-micro sm:w-[140px] sm:flex-none"
-                />
-              )}
-                </span>
-              )}
-            </div>
-            {seeFiles && i.files.length > 0 && (
-              <ul className="grid grid-cols-[minmax(0,1fr)] gap-1 pl-6">
-                {i.files.map((f) => (
-                  <li key={f.id} className="flex items-center gap-2 text-micro">
-                    <FileText className="h-3.5 w-3.5 shrink-0 text-muted" aria-hidden />
-                    <a href={applicantDocumentUrl(a.id, f.id)} target="_blank" rel="noreferrer" className="min-w-0 truncate font-semibold text-accent hover:underline">{f.name}</a>
-                    <span className="shrink-0 text-muted">{fileSize(f.size)} · {f.createdByName}</span>
-                    {addFiles && (
-                      <Button
-                        variant="ghost"
-                        size="sm"
-                        className="ml-auto h-7 px-2"
-                        disabled={busy}
-                        aria-label={`Remove ${f.name}`}
-                        onClick={() => {
-                          if (window.confirm(`Remove ${f.name} from the application?`)) void run(() => applicantsApi.removeDocument(a.id, f.id), "File removed.");
-                        }}
-                      >
-                        <Trash2 className="h-3.5 w-3.5" />
-                      </Button>
-                    )}
-                  </li>
-                ))}
-              </ul>
-            )}
-            {!seeFiles && i.fileCount > 0 && <p className="pl-6 text-micro text-muted">Only people with client information open the files.</p>}
-          </li>
-        ))}
+                {canUpload(i.key) && (
+                  <Button
+                    size="sm"
+                    variant="secondary"
+                    disabled={Boolean(busy)}
+                    onClick={() => {
+                      forPacket.current = i.key;
+                      fileRef.current?.click();
+                    }}
+                    aria-label={got ? t("Replace the {packet}", { packet: i.label.toLowerCase() }) : t("Upload the {packet}", { packet: i.label.toLowerCase() })}
+                    className="min-h-[40px] md:min-h-8"
+                  >
+                    <Upload className="h-3.5 w-3.5" /> {busy === i.key ? t("Uploading…") : got ? t("Replace") : t("Upload")}
+                  </Button>
+                )}
+              </div>
+              {seeFiles && i.files.length > 0 && <ul className="grid grid-cols-[minmax(0,1fr)] gap-1 pl-6">{i.files.map((f) => line(f, canRemove(i.key)))}</ul>}
+            </li>
+          );
+        })}
       </ul>
-      {addFiles && <p className="text-micro text-muted">PDFs, photos or Word files, up to 20 MB. They move to their record when they're accepted.</p>}
+      {seeFiles && d.earlier.length > 0 && (
+        <div className="grid grid-cols-[minmax(0,1fr)] gap-1">
+          <p className="text-micro font-semibold text-muted">{t("Uploaded one by one, before packets")}</p>
+          <ul className="grid grid-cols-[minmax(0,1fr)] gap-1">{d.earlier.map((f) => line(f, canRemove()))}</ul>
+        </div>
+      )}
       <input
         ref={fileRef}
         type="file"
         accept={meta?.documentAccept}
         className="hidden"
+        aria-label={t("Packet file")}
         onChange={(e) => {
           const file = e.target.files?.[0];
-          const item = forItem.current;
+          const key = forPacket.current;
           e.target.value = "";
-          if (file && item) void run(() => uploadApplicantDocument(a.id, item, file), `Added ${file.name}.`);
+          if (!file) return;
+          const wrong = packetProblem(file);
+          if (wrong) return setError(wrong);
+          void run(key, () => uploadApplicantDocument(a.id, key, file), key === "intake" ? t("Intake packet in.") : t("Lease packet in."));
         }}
       />
       <ErrorLine error={error} />

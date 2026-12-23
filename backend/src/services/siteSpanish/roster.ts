@@ -600,14 +600,5 @@ const words: Record<string, string> = {
   "Move {name} into {unit}": "Registrar el ingreso de {name} en {unit}",
   "Move {name} into a unit": "Registrar el ingreso de {name} en una unidad",
   "Move in": "Ingreso",
-  // Only prod's code (before case management's applicant intake) shows these.
-  "Add a resident or an applicant": "Agregar un residente o un solicitante",
-  "Add someone with Add, then Applicant, when a referral comes in.": "Cuando llegue una referencia, agregue a la persona con Agregar y luego Solicitante.",
-  "At this stage": "En esta etapa",
-  "Move someone into {unit}": "Registrar el ingreso de alguien en {unit}",
-  "Someone referred for a unit": "Alguien referido para una unidad",
-  "since {date}": "desde el {date}",
-  "Someone living here now": "Alguien que vive aquí ahora",
-  "Accepted": "Aceptado",
 };
 export default words;

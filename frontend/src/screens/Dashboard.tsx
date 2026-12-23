@@ -3,10 +3,10 @@ import { ArrowRight, Layers } from "lucide-react";
 import { Page, PageHeader } from "@/components/shell/AppShell";
 import { PhoneHeader } from "@/components/shell/PhoneHeader";
 import { Card } from "@/components/ui/card";
-import { CountBadge } from "@/components/ui/badge";
+import { CountBadge, rosterWords } from "@/components/ui/badge";
 import { LoadingState } from "@/components/ui/misc";
 import { useDashboard } from "@/lib/queries";
-import { useAuth } from "@/lib/auth";
+import { useAuth, useCaseManagement } from "@/lib/auth";
 import { SitePicker, selectionLabel, useSiteSelection } from "@/lib/site";
 import { cn, relativeTime } from "@/lib/utils";
 import { useDeviceKind } from "@/lib/device";
@@ -17,6 +17,7 @@ export function DashboardPage() {
   // The review queue is for people who can Keep or Remove: anyone else gets no review banner, tile or column.
   const reviews = can("roster.archive");
   const cols = reviews ? "grid-cols-[minmax(0,1fr)_76px_84px] md:grid-cols-[minmax(0,1fr)_84px_90px_96px_104px]" : "grid-cols-[minmax(0,1fr)_76px] md:grid-cols-[minmax(0,1fr)_84px_96px_104px]";
+  const words = rosterWords(useCaseManagement());
   const touch = useDeviceKind() !== "desktop";
   const { codes, setCodes, sites, param } = useSiteSelection();
   const { data, isLoading } = useDashboard(param);
@@ -59,10 +60,10 @@ export function DashboardPage() {
               <Card className="page-list-item-enter overflow-hidden">
                 <div className={cn("grid gap-2 border-b border-hairline px-4 py-2.5 text-caption font-semibold text-muted", cols)}>
                   <span>{t("Site")}</span>
-                  <span className="text-right">{t("On roster")}</span>
+                  <span className="text-right">{t(words.on)}</span>
                   {reviews && <span className="text-right">{t("To review")}</span>}
                   <span className="hidden text-right md:block">{t("Added, 7 days")}</span>
-                  <span className="hidden text-right md:block">{t("{removed}, 7 days", { removed: t("Removed") })}</span>
+                  <span className="hidden text-right md:block">{t("{removed}, 7 days", { removed: t(words.off) })}</span>
                 </div>
                 <ul>
                   {data.sites.length > 1 && (
