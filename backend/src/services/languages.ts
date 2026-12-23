@@ -3,6 +3,7 @@ import { HttpError, badRequest } from "../http.js";
 import { BASE_LANGUAGE, FORM_UI_TEXT, LANGUAGE_CODE_RE, type UiText } from "../forms/engine.js";
 import { audit, type Actor } from "./audit.js";
 import { getSetting, setSetting } from "./settings.js";
+import { prisma } from "../prisma.js";
 import { SITE_TEXT } from "./siteText.js";
 import { SPANISH_SITE } from "./siteSpanish/index.js";
 
@@ -34,6 +35,12 @@ export interface Language {
   ui: Record<string, string>;
   /** The site's own words (menus, pages, buttons), English → this language. Missing ones show in English. */
   site: Record<string, string>;
+  /**
+   * What people wrote that the site shows around forms — form titles, the catalog's cards and
+   * categories (names and descriptions) — as written → this language (save_language content). Not
+   * checked against a list: it's whatever the catalog says today. Missing ones show as written.
+   */
+  content: Record<string, string>;
   /** Comes with the site (English, Spanish): can be switched off, not removed. */
   builtIn: boolean;
 }
@@ -41,7 +48,7 @@ export interface Language {
 /** What a page needs to show a language: no staff-only details. */
 export type LanguageInfo = Pick<Language, "code" | "name" | "native" | "dir" | "ui">;
 
-const ENGLISH: Language = { code: BASE_LANGUAGE, name: "English", native: "English", dir: "ltr", enabled: true, ui: {}, site: {}, builtIn: true };
+const ENGLISH: Language = { code: BASE_LANGUAGE, name: "English", native: "English", dir: "ltr", enabled: true, ui: {}, site: {}, content: {}, builtIn: true };
 
 /**
  * Spanish for every FORM_UI_TEXT line ("usted", as staff speak to residents). Written for the first
@@ -149,7 +156,7 @@ export const SPANISH_UI: Record<UiText, string> = {
 };
 
 const BUILT_IN: Record<string, Omit<Language, "code">> = {
-  es: { name: "Spanish", native: "Español", dir: "ltr", enabled: true, ui: SPANISH_UI, site: SPANISH_SITE, builtIn: true },
+  es: { name: "Spanish", native: "Español", dir: "ltr", enabled: true, ui: SPANISH_UI, site: SPANISH_SITE, content: {}, builtIn: true },
 };
 
 /** One language as kept in the setting: only what differs from the built-in one (or all of a new one). */
@@ -160,6 +167,7 @@ const storedLanguage = z.object({
   enabled: z.boolean().optional(),
   ui: z.record(z.string().max(500)).optional(),
   site: z.record(z.string().max(1000)).optional(),
+  content: z.record(z.string().max(2000)).optional(),
 });
 type Stored = z.infer<typeof storedLanguage>;
 
@@ -185,6 +193,7 @@ function combine(code: string, stored: Stored | undefined): Language | null {
     enabled: stored?.enabled ?? base?.enabled ?? true,
     ui: { ...(base?.ui ?? {}), ...(stored?.ui ?? {}) },
     site: { ...(base?.site ?? {}), ...(stored?.site ?? {}) },
+    content: { ...(base?.content ?? {}), ...(stored?.content ?? {}) },
     builtIn: Boolean(base),
   };
 }
@@ -228,6 +237,8 @@ export const saveLanguageInput = z.object({
   ui: z.record(z.string().max(500).nullable()).optional(),
   /** The site's own words, the same way: English → this language; null takes one back. */
   site: z.record(z.string().max(1000).nullable()).optional(),
+  /** What people wrote (form titles, catalog cards, categories), as written → this language; null takes one out. */
+  content: z.record(z.string().max(2000).nullable()).optional(),
 });
 
 /** English → words merged over `before`: null or blank takes one out (back to the built-in, or English). */
@@ -257,6 +268,7 @@ export async function saveLanguage(input: z.infer<typeof saveLanguageInput>, act
   if (!before && !BUILT_IN[code] && !input.name) throw badRequest("A new language needs its name in English (name), like \"Haitian Creole\", and in itself (native), like \"Kreyòl ayisyen\".");
   const ui = mergeWords(before?.ui, input.ui);
   const site = mergeWords(before?.site, input.site);
+  const content = mergeWords(before?.content, input.content);
   const next: Stored = {
     ...before,
     ...(input.name !== undefined ? { name: input.name } : {}),
@@ -265,6 +277,7 @@ export async function saveLanguage(input: z.infer<typeof saveLanguageInput>, act
     ...(input.enabled !== undefined ? { enabled: input.enabled } : {}),
     ui,
     ...(Object.keys(site).length ? { site } : {}),
+    content: Object.keys(content).length ? content : undefined,
   };
   all[code] = next;
   await setSetting("languages", JSON.stringify(all));
@@ -273,7 +286,7 @@ export async function saveLanguage(input: z.infer<typeof saveLanguageInput>, act
     actor,
     action: before || BUILT_IN[code] ? "languages.updated" : "languages.created",
     summary: `${before || BUILT_IN[code] ? "Changed" : "Added"} the language ${lang.name} (${code})`,
-    changes: { name: input.name, native: input.native, dir: input.dir, enabled: input.enabled, words: Object.keys(input.ui ?? {}).length || undefined, siteWords: Object.keys(input.site ?? {}).length || undefined },
+    changes: { name: input.name, native: input.native, dir: input.dir, enabled: input.enabled, words: Object.keys(input.ui ?? {}).length || undefined, siteWords: Object.keys(input.site ?? {}).length || undefined, contentWords: Object.keys(input.content ?? {}).length || undefined },
   });
   return lang;
 }
@@ -307,4 +320,39 @@ export function siteWords(lang: Language): Record<string, string> {
   const out: Record<string, string> = {};
   for (const k of SITE_TEXT) if (lang.site[k]) out[k] = lang.site[k];
   return out;
+}
+
+/**
+ * What people wrote that the site shows around forms, for a language's content words: every catalog
+ * category's name and description, every card's title and description, and every published form's
+ * title — each once, in catalog order.
+ */
+export async function contentTexts(): Promise<string[]> {
+  const [categories, cards, forms] = await Promise.all([
+    prisma.formCategory.findMany({ select: { name: true, description: true }, orderBy: { sortOrder: "asc" } }),
+    prisma.formLink.findMany({ select: { title: true, description: true }, orderBy: [{ categoryId: "asc" }, { sortOrder: "asc" }] }),
+    prisma.builtForm.findMany({ where: { status: "published" }, select: { title: true }, orderBy: { title: "asc" } }),
+  ]);
+  const out = new Set<string>();
+  const add = (text: string | null | undefined) => {
+    const v = text?.trim();
+    if (v) out.add(v);
+  };
+  for (const c of categories) {
+    add(c.name);
+    add(c.description);
+  }
+  for (const c of cards) {
+    add(c.title);
+    add(c.description);
+  }
+  for (const f of forms) add(f.title);
+  return [...out];
+}
+
+/** Which of those texts a language has words for yet, and which still show as written. */
+export async function contentCoverage(lang: Language) {
+  const texts = await contentTexts();
+  const missing = texts.filter((k) => !lang.content[k]?.trim());
+  return { total: texts.length, translated: texts.length - missing.length, missing, texts };
 }

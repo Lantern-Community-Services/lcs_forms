@@ -19,7 +19,7 @@ import { BarcodeScanner, type BarcodeRequest, type BarcodeScan } from "./Barcode
 import { ExportEntriesDialog, readPreset, type ExportPreset } from "./ExportEntries";
 import { FONTS_URL } from "@/lib/fonts";
 import { attachFrame, frameLoaded, fromFrame, startTutorialFromFrame, tourActive, type FrameCommand, type FrameReport } from "@/lib/tour/frameBridge";
-import { t } from "@/lib/i18n";
+import { t, tc } from "@/lib/i18n";
 
 /**
  * One page of a code form, in a sandboxed iframe.
@@ -650,7 +650,7 @@ export function AppFrame({
     {!shareToken && (
       <ExportEntriesDialog
         slug={slug}
-        title={runtime.form.title}
+        title={tc(runtime.form.title)}
         canReadAll={Boolean(runtime.canReadAll)}
         paper={Boolean(runtime.paperExport)}
         settings={runtime.exportSettings}
@@ -673,7 +673,7 @@ export function AppFrame({
     <iframe
       ref={ref}
       key={`${runtime.hash}:${key}`}
-      title={runtime.form.title}
+      title={tc(runtime.form.title)}
       sandbox="allow-scripts allow-forms allow-modals allow-downloads"
       srcDoc={doc}
       // Transparent: the page sits on the app's own background, like any screen.

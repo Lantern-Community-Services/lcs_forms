@@ -6,7 +6,7 @@ import { useAuth } from "@/lib/auth";
 import { canOpenForm, formIcon, formLinkIcon, isInternalForm } from "@/lib/formIcons";
 import type { FormCategory, FormLink, HomeData, HomeRecentForm } from "@/lib/types";
 import { cn } from "@/lib/utils";
-import { t } from "@/lib/i18n";
+import { t, tc } from "@/lib/i18n";
 
 type Entry = { form: FormLink; category: FormCategory };
 
@@ -38,7 +38,7 @@ export function useStartForms(favorites: Entry[], recent: HomeRecentForm[] | und
     if (items.length >= limit || seen.has(r.href)) continue;
     seen.add(r.href);
     const card = byUrl.get(r.href);
-    items.push({ key: r.id, title: card?.f.title ?? r.title, url: r.href, icon: card ? formLinkIcon(card.f, card.c.icon) : formIcon("clipboard"), meta: usedWhen(r.lastAt) });
+    items.push({ key: r.id, title: card?.f.title ?? tc(r.title), url: r.href, icon: card ? formLinkIcon(card.f, card.c.icon) : formIcon("clipboard"), meta: usedWhen(r.lastAt) });
   }
   const byId = new Map(categories.flatMap((c) => c.forms.map((f) => [f.id, { f, c }] as const)));
   for (const id of suggested ?? []) {

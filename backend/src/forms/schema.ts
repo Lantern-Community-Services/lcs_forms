@@ -193,6 +193,11 @@ export const formTranslationSchema = z.object({
   confirmation: text(50_000),
   closedMessage: text(2000),
   fields: z.record(fieldTranslation).optional(),
+  // The tutorial: its title, and each step's title and body by its id (or its number from 1).
+  tutorial: z.object({
+    title: text(80),
+    steps: z.record(z.object({ title: text(80), body: text(600) }).strict()).optional(),
+  }).strict().optional(),
 }).strict();
 
 export const formDocSchema = z.object({

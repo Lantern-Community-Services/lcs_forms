@@ -124,7 +124,8 @@ confirmation: { type: "message"|"redirect", message (HTML, merge tags), url, sho
 ## languages (top-level, beside settings)
 language: the form's own language ("en" when left out). translations: { "<code>": { title, description, submitLabel,
 confirmation, closedMessage, fields: { "<field id>": { label, description, placeholder, content, consentText, nextLabel,
-addLabel, patternMessage, suffix, choices: { "<choice value>": label }, statements: { "<row value>": label } } } }.
+addLabel, patternMessage, suffix, choices: { "<choice value>": label }, statements: { "<row value>": label } } },
+tutorial: { title, steps: { "<step id, or its number from 1>": { title, body } } } }.
 A form is offered in a language once it has an entry here and the site has it on (list_languages); the fill page then
 shows a language switch and opens in the person's Profile language (which also sets the language of the whole site). Answers stay keyed by field id and choice value,
 so an entry reads the same to staff whatever language it was filled in (the entry records which). Anything left out
