@@ -4,6 +4,7 @@ import { useAuth } from "./auth";
 import { loadTenants } from "./rosterStore";
 import { rememberSites } from "./siteNames";
 import { useTourSample } from "./tour/store";
+import { siteLang, tc } from "./i18n";
 import { isSample, sampleCatalog, sampleHome, sampleRoster } from "./tour/sampleData";
 import type {
   ApiKeyRow, AttendanceDetail, CalendarCategory, CalendarEventInput, CalendarOccurrence, CalendarRoom, CalendarRoomAvailability, CalendarScope, CalendarSeries, OutlookPrefs, OutlookPrefsInput, AttendanceEvent, AuditEvent, DashboardData, FormCatalog, HomeAppCards, HomeData,
@@ -212,12 +213,33 @@ export const rosterApi = {
 
 // ── Forms ────────────────────────────────────────────────────────────────
 
-/** `editing`: the admin view — hidden forms and empty categories included. */
+/**
+ * The catalog in the person's language (tc: save_language content): category names and descriptions,
+ * card titles and descriptions. Search still finds a form by the title as written.
+ */
+function catalogIn(catalog: FormCatalog): FormCatalog {
+  if (siteLang() === "en") return catalog;
+  return {
+    ...catalog,
+    categories: catalog.categories.map((c) => ({
+      ...c,
+      name: tc(c.name),
+      description: tc(c.description),
+      forms: c.forms.map((f) => {
+        const title = tc(f.title);
+        return { ...f, title, description: tc(f.description), keywords: title === f.title ? f.keywords : [f.keywords, f.title].filter(Boolean).join(" ") };
+      }),
+    })),
+  };
+}
+
+/** `editing`: the admin view — hidden forms and empty categories included, always as written (it's what Admins edit). */
 export function useForms(editing = false) {
   const sample = useTourSample() && !editing;
   return useQuery({
     queryKey: sample ? sampleKey("forms") : ["forms", editing ? "all" : "visible"],
     queryFn: () => (sample ? Promise.resolve(sampleCatalog()) : api.get<FormCatalog>(`/forms${editing ? "?all=1" : ""}`)),
+    select: editing ? undefined : catalogIn,
     // The catalog changes a few times a year; don't refetch it on every focus.
     staleTime: 5 * 60_000,
   });

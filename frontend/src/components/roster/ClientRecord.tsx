@@ -18,7 +18,7 @@ import {
 import { ApiError } from "@/lib/api";
 import { isSample } from "@/lib/tour/sampleData";
 import { cn, errorMessage, formatDate, formatDay } from "@/lib/utils";
-import { dateFormat, t } from "@/lib/i18n";
+import { dateFormat, t, tc } from "@/lib/i18n";
 import type { Tenant } from "@/lib/types";
 
 /**
@@ -250,11 +250,11 @@ function TimelineLine({ item, tenantId }: { item: TimelineItem; tenantId: string
   // The day is the heading above; things with a time show it.
   const meta = [item.day ? null : timeOfDay(item.at), item.by, item.site].filter(Boolean).join(" · ");
   const title = e ? (
-    <Link to={e.link} className="font-semibold text-accent hover:underline">{item.title}</Link>
+    <Link to={e.link} className="font-semibold text-accent hover:underline">{tc(item.title)}</Link>
   ) : item.document ? (
     <a href={documentUrl(tenantId, item.document.id)} target="_blank" rel="noreferrer" className="font-semibold text-accent hover:underline">{item.title}</a>
   ) : (
-    <span className="font-semibold text-ink">{item.title}</span>
+    <span className="font-semibold text-ink">{tc(item.title)}</span>
   );
   return (
     <li className="relative text-label">

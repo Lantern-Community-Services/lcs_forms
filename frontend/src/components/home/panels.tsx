@@ -5,7 +5,7 @@ import { formIcon } from "@/lib/formIcons";
 import type { HomeActivityItem, HomeAppTile, HomeAttentionItem, HomeData } from "@/lib/types";
 import { cn } from "@/lib/utils";
 import { reloadHint } from "@/lib/device";
-import { dateFormat, t } from "@/lib/i18n";
+import { dateFormat, t, tc } from "@/lib/i18n";
 
 /**
  * The Forms home's panels: what needs the person, what happened lately, code
@@ -268,7 +268,8 @@ export function AppTiles({ tiles, className }: { tiles: HomeAppTile[]; className
       {tiles.map((tile) => {
         const Icon = formIcon(tile.icon ?? "clipboard");
         // The label usually names the form already ("Petty cash to hand over"); otherwise lead with the form.
-        const label = tile.label.toLowerCase().includes(tile.formTitle.toLowerCase()) ? tile.label : `${tile.formTitle} · ${tile.label}`;
+        const formTitle = tc(tile.formTitle);
+        const label = tile.label.toLowerCase().includes(tile.formTitle.toLowerCase()) || tile.label.toLowerCase().includes(formTitle.toLowerCase()) ? tile.label : `${formTitle} · ${tile.label}`;
         return (
           <Link key={tile.id} to={tile.href} className="enter-up flex min-h-[72px] min-w-0 items-center gap-3.5 rounded-card border border-hairline bg-surface px-4 py-3 shadow-card hover:border-strongline xl:px-5">
             <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-[10px] bg-subtle text-ink">

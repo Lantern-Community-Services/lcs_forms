@@ -55,10 +55,11 @@ export function SiteLanguage({ children }: { children: ReactNode }) {
     forget();
   } else if (words.data) {
     const site = words.data.site;
-    const same = stored?.lang === want && JSON.stringify(stored.words) === JSON.stringify(site);
+    const content = words.data.content ?? {};
+    const same = stored?.lang === want && JSON.stringify(stored.words) === JSON.stringify(site) && JSON.stringify(stored.content ?? {}) === JSON.stringify(content);
     if (same && stored) next = stored;
     else {
-      next = { lang: want, dir: words.data.dir, words: site };
+      next = { lang: want, dir: words.data.dir, words: site, content };
       stored = next;
       remember(next);
     }

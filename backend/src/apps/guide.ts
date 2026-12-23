@@ -241,7 +241,9 @@ Admins pass every role check.
   language; setLanguage(code) switches from the page; entries record the language. Store values, not the words shown
   ("late_rent", not "Late rent"), so entries read the same in any language. The build warns about a listed language
   with no file. MCP get_form_translation lists every t("…") text and what's missing; set_form_translation fills the
-  file (a draft until published), so a translation never needs a code change.
+  file (a draft until published), so a translation never needs a code change. Put the form's title, each page's
+  label and its tutorial's texts (step titles and bodies) in the file too: the site shows them in the form's language.
+  A shared component's t() reads the same file, so add the words of the components the form uses.
 
 ## Phones, iPads and desktops
 - Tailwind breakpoints (sm: md: lg: xl:) and portrait: / landscape: follow the DEVICE's window, not the

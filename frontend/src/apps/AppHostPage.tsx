@@ -18,7 +18,7 @@ import { AppFrame, type ConsoleLine } from "./AppFrame";
 import { useAppRuntime, type PageWidth } from "./api";
 import { LockFormButton, useLocked } from "@/components/shell/FormLock";
 import { onQueueChange, queueStatus, type QueueStatus } from "./queue";
-import { useFormLanguage } from "@/lib/languages";
+import { formWordsFor, tutorialIn, useFormLanguage } from "@/lib/languages";
 import { LanguageMenu } from "@/components/formkit/LanguageSwitch";
 import { t } from "@/lib/i18n";
 
@@ -58,6 +58,10 @@ export function AppHostPage() {
     return () => setNavMode(null);
   }, [navPref]);
 
+  // form.json "languages": the switch in the header, and the language handed to the page (useLanguage in @lcs/sdk).
+  const language = useFormLanguage(slug, runtime?.languages, { url: search.get("lang"), profile: user?.language, signedIn: true });
+  // Its title, tab names and tutorial in that language too (the form's lang/<code>.json).
+  const ft = formWordsFor(runtime?.strings, language.lang, language.own);
   // The form's tutorial (form.json "tutorial"): the first time someone opens it, from "Show me how",
   // and from the page itself (tutorial.start() in @lcs/sdk). A draft's only runs on request, unrecorded.
   const tutorial = useFormTutorial({
@@ -71,10 +75,10 @@ export function AppHostPage() {
         ? codeFormTour({
             formId: runtime.form.id,
             slug,
-            title: runtime.form.title,
+            title: ft(runtime.form.title),
             draft,
             pages: runtime.pages,
-            tutorial: runtime.tutorial,
+            tutorial: tutorialIn(runtime.tutorial, ft),
             roleKey: runtime.user.roleKey,
             userName: runtime.user.name,
             record,
@@ -83,8 +87,6 @@ export function AppHostPage() {
   });
   const startTutorial = tutorial.start;
   useEffect(() => setFrameTutorialStarter(startTutorial), [startTutorial]);
-  // form.json "languages": the switch in the header, and the language handed to the page (useLanguage in @lcs/sdk).
-  const language = useFormLanguage(slug, runtime?.languages, { url: search.get("lang"), profile: user?.language, signedIn: true });
 
   if (isLoading) return <LoadingState />;
   if (error || !runtime) {
@@ -129,12 +131,12 @@ export function AppHostPage() {
   return (
     <div className="flex h-full min-h-0 flex-col">
       {!fullScreen && <FormTabsHeader
-        title={runtime.form.title}
+        title={ft(runtime.form.title)}
         className={HEADER_WIDTH[headerWidth]}
         back={back}
         showTabs={!locked && (visible.length > 1 || canRoute)}
         tabs={[
-          ...visible.map((p) => ({ to: `/apps/${slug}/${p.id}${withDraft({})}`, label: p.label, tour: `app-tab-${p.id}` })),
+          ...visible.map((p) => ({ to: `/apps/${slug}/${p.id}${withDraft({})}`, label: ft(p.label), tour: `app-tab-${p.id}` })),
           ...(canRoute
             // On a phone the bell alone: with the word, a form's fifth tab ran off the screen at "Notificat…".
             ? [{ to: `/apps/${slug}/${ROUTING_PAGE}${withDraft({})}`, title: t("Who this form tells, and when (Admins only)"), label: <><Bell className="h-3.5 w-3.5" /> <span className="max-md:sr-only">{t("Notifications")}</span></> }]
@@ -155,7 +157,7 @@ export function AppHostPage() {
                 <QrCode className="h-3.5 w-3.5" /> <span className="hidden sm:inline">{t("Share link")}</span>
               </Link>
             )}
-            {!draft && !locked && <LockFormButton base={`/apps/${slug}`} title={runtime.form.title} />}
+            {!draft && !locked && <LockFormButton base={`/apps/${slug}`} title={ft(runtime.form.title)} />}
             {runtime.canEdit && canOpenEditor && !locked && (
               <Link to={`/admin/apps/${runtime.form.id}`} className={headerLinkClass} title={t("Edit this code form")}>
                 <Code2 className="h-3.5 w-3.5" /> <span className="hidden sm:inline">{t("Edit")}</span>

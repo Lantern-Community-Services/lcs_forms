@@ -17,7 +17,7 @@ import {
   type EmailMode, type EmailWhen, type NotificationPrefs, type NotificationTypeRow, type TypePref,
 } from "@/lib/notifications";
 import { cn, errorMessage } from "@/lib/utils";
-import { dateFormat, t } from "@/lib/i18n";
+import { dateFormat, t, tc } from "@/lib/i18n";
 
 /** "9 AM", in the site's language. */
 const hourLabel = (h: number) => dateFormat({ hour: "numeric" }).format(new Date(2000, 0, 1, h));
@@ -267,7 +267,7 @@ function FormRow({ form, onApp, onEmail, onAllOff, onDefaults }: {
     <li className={cn("overflow-hidden rounded-card border transition-colors", open ? "border-strongline" : "border-hairline")}>
       <button type="button" onClick={() => setOpen((o) => !o)} aria-expanded={open} className="flex w-full items-center gap-3 px-3 py-2.5 text-left hover:bg-rowhover">
         <span className="min-w-0 flex-1">
-          <span className="block truncate text-body font-semibold text-ink">{form.title}</span>
+          <span className="block truncate text-body font-semibold text-ink">{tc(form.title)}</span>
           <span className="block truncate text-caption text-muted">{meta}</span>
         </span>
         <Tag tone={off ? "red" : custom ? "accent" : "neutral"} className="shrink-0">{state}</Tag>
@@ -275,9 +275,9 @@ function FormRow({ form, onApp, onEmail, onAllOff, onDefaults }: {
       </button>
       {open && (
         <div className="border-t border-hairline px-3 pb-2">
-          <ul aria-label={t("{form} notifications", { form: form.title })}>
+          <ul aria-label={t("{form} notifications", { form: tc(form.title) })}>
             {form.rows.map((r) => (
-              <TypeRow key={r.key} row={r} context={form.title} onApp={(v) => onApp(r, v)} onEmail={(v) => onEmail(r, v)} />
+              <TypeRow key={r.key} row={r} context={tc(form.title)} onApp={(v) => onApp(r, v)} onEmail={(v) => onEmail(r, v)} />
             ))}
           </ul>
           <div className="flex flex-wrap justify-end gap-1 border-t border-hairline pt-2">
