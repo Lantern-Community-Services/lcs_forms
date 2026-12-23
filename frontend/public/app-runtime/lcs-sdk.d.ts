@@ -1100,7 +1100,7 @@ declare module "@lcs/server" {
     name: string;
     site: { id: string; code: string; name: string };
     program: string | null;
-    /** referred, eligibility_review, eligible, viewing_scheduled or accepted. */
+    /** referred, contacting, viewing_scheduled, pending_documents, pending_funder, move_in_scheduled, or accepted (on the roster, not moved in yet). */
     stage: string;
     stageLabel: string;
     stageDate: string;

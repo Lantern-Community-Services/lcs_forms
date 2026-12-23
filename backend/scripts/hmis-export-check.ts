@@ -197,7 +197,7 @@ async function main() {
       theatersOfOperation: ["Iraq (Operation Iraqi Freedom)"],
     },
   });
-  await saveProfile({ tenant: await tenantOf(sam.id), before: null, version: 0, userId: manager.id, changes: { raceEthnicity: ["Client prefers not to answer"], veteranStatus: "No", dobDataQuality: "Approximate or partial DOB reported", dateOfBirth: "1975-01-01" } });
+  await saveProfile({ tenant: await tenantOf(sam.id), before: null, version: 0, userId: manager.id, changes: { raceEthnicity: ["Client prefers not to answer"], veteranStatus: "No", dateOfBirth: "1975-01-01" } });
 
   // HMIS assessments: Hazel at project start, Sam's annual one.
   const filer = (await currentUserById(admin.id))!;
@@ -319,7 +319,7 @@ async function main() {
     check(hz.VeteranStatus === "1" && hz.YearEnteredService === "2001" && hz.IraqOIF === "1" && hz.KoreanWar === "0" && hz.MilitaryBranch === "1" && hz.DischargeStatus === "1", "Client: veteran details");
     const sm = one("Client", (r) => r.PersonalID === sam.id, "Sam has one Client row");
     check(sm.RaceNone === "9" && sm.BlackAfAmerican === "0" && sm.VeteranStatus === "0" && sm.WorldWarII === "" && sm.MilitaryBranch === "", "Client: no race ticked = RaceNone 9; a non-veteran's details blank");
-    check(sm.SSN === "" && sm.SSNDataQuality === "99" && sm.DOBDataQuality === "2" && sm.Sex === "99", "Client: nothing on file = 99s; the data quality given is used");
+    check(sm.SSN === "" && sm.SSNDataQuality === "99" && sm.DOBDataQuality === "1" && sm.Sex === "99", "Client: nothing on file = 99s; a birth date on file counts as full, ticked or not");
     const cd = one("Client", (r) => r.PersonalID === cody.id, "Cody has one Client row");
     check(cd.NameDataQuality === "99" && cd.DOB === "", "Client: someone with no client information still has a row");
 

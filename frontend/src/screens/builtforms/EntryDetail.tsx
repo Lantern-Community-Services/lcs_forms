@@ -490,7 +490,7 @@ function SignOffPanel({ slug, id, signOffs, onSigned }: { slug: string; id: stri
 /** Where one sign-off stands, in a line: who signed it, what it waits for, who's asked. */
 function signOffLine(s: SignOffState): string {
   if (s.signed) return `Signed by ${s.signed.byName}${s.signed.backup ? " (backup)" : ""}, ${formatDateTime(s.signed.at)}`;
-  if (s.after) return `After ${s.after}. Then ${s.who} sign it.`;
+  if (s.after) return `After ${s.after}. Then ${s.who} ${s.who === "whoever filed it" ? "signs" : "sign"} it.`;
   const days = s.backup ? `${s.backup.afterDays} day${s.backup.afterDays === 1 ? "" : "s"}` : "";
   const backup = !s.backup ? "" : s.backup.asked ? ` Its backup can sign it too now: ${s.backup.who}.` : ` If it waits ${days}, it goes to ${s.backup.who} too.`;
   return `Waiting for ${s.who}.${backup}${s.cantSignWhy ? ` ${s.cantSignWhy}` : ""}`;
@@ -541,7 +541,7 @@ function SignDialog({ slug, id, signOff, onClose, onSigned }: { slug: string; id
                 const set = (v: string) => setAnswers((x) => ({ ...x, [f.id]: v }));
                 const choices = f.choices ?? [];
                 return (
-                  <Field key={f.id} label={`${f.label || f.id}${f.required ? "" : " (optional)"}`} hint={errors[f.id] ?? f.description}>
+                  <Field key={f.id} label={`${f.label || f.id}${f.required ? "" : " (optional)"}`} hint={errors[f.id] ?? f.description} className={f.type === "textarea" ? "sm:col-span-2" : undefined}>
                     {choices.length ? (
                       <Select
                         aria-label={f.label}

@@ -105,6 +105,13 @@ export interface Field {
   // date
   minDate?: string;
   maxDate?: string;
+  /**
+   * Put the date on the calendar of whoever files the entry: only they see it there and in their
+   * Outlook, with a reminder the day before and on the day (services/entryDates.ts). `title` is
+   * what it's called (default: the label); it goes to Outlook and in emails, so never an answer.
+   * Inside a repeater, each row's date is one of its own.
+   */
+  calendar?: { title?: string };
 
   // choices (select, multiselect, radio, checkbox, likert columns)
   choices?: Choice[];
@@ -112,6 +119,12 @@ export interface Field {
   allowOther?: boolean;
   /** A text box that offers a list as people type, and still takes anything else: "job_titles" (every job title in the system). */
   suggest?: "job_titles";
+  /**
+   * text / select / radio: filled in when a resident is picked, with what the roster says of them:
+   * "<resident field>.program" (or .unit, .name). A choice is matched by its value or its label.
+   * It can be changed, and one that was changed is left alone.
+   */
+  fillFrom?: string;
   /** name / email: a staff member's name or address (not a resident's) may go in emails, like other answers. */
   inEmails?: boolean;
   /** radio / checkbox: lay choices out in columns. */
@@ -168,9 +181,10 @@ export interface Field {
   // signature
   /**
    * Signed after the entry is filed, by someone else (a supervisor, a licensed
-   * reviewer): left out when the form is filled in, then signed on the entry by
-   * one of `by` (services/signOff.ts). Its own conditional still decides
-   * whether an entry needs it.
+   * reviewer), or by whoever filed it once the others have (`by` a submitter):
+   * left out when the form is filled in, then signed on the entry by one of `by`
+   * (services/signOff.ts). Its own conditional still decides whether an entry
+   * needs it.
    */
   signOff?: SignOff;
 }
@@ -201,6 +215,41 @@ export function signOffFieldIds(doc: Pick<FormDoc, "fields">): Set<string> {
     for (const id of f.signOff.fields ?? []) ids.add(id);
   }
   return ids;
+}
+
+/** Whether whoever filed the entry signs this one themselves (staff signing after their supervisor). Otherwise nobody signs off their own entry. */
+export const filerSigns = (f: Pick<Field, "signOff">): boolean => Boolean(f.signOff?.by?.some((r) => r.kind === "submitter"));
+
+/** The same name written two ways compares equal: "Amber Hall - HASA-CoC Single Adults (85)" and "Amber Hall - HASA/CoC Single Adults". */
+export const nameKey = (s: string) => s.replace(/\s*\(\d+\)\s*$/, "").toLowerCase().replace(/[^a-z0-9]/g, "");
+
+/** What a resident's answer gives a question filled in from it (fillFrom), or undefined: nothing to give, or no such choice. */
+function fillFromAnswer(f: Field, resident: unknown): string | undefined {
+  const part = f.fillFrom?.split(".")[1] ?? "";
+  const given = String((resident as Record<string, unknown> | null | undefined)?.[part] ?? "").trim();
+  if (!given) return undefined;
+  if (!hasChoices(f)) return given;
+  const choices = f.choices ?? [];
+  return (choices.find((c) => c.value === given) ?? choices.find((c) => nameKey(c.label) === nameKey(given)))?.value;
+}
+
+/**
+ * The answers after a resident was picked, changed or cleared (`after`; `before` is what they were):
+ * the questions filled in from that resident (fillFrom) follow, except one somebody answered themselves.
+ */
+export function fillFromResident(doc: Pick<FormDoc, "fields">, residentId: string, before: Values, after: Values): Values {
+  let next = after;
+  for (const f of doc.fields) {
+    if (f.fillFrom?.split(".")[0] !== residentId) continue;
+    const had = before[f.id];
+    if (!isEmptyValue(had) && had !== fillFromAnswer(f, before[residentId])) continue;
+    const now = fillFromAnswer(f, after[residentId]);
+    if (now === had) continue;
+    next = { ...next };
+    if (now === undefined) delete next[f.id];
+    else next[f.id] = now;
+  }
+  return next;
 }
 
 /**
@@ -1421,6 +1470,10 @@ export function lintForm(doc: Pick<FormDoc, "fields" | "settings"> & { tutorial?
       const id = r.field.split(".")[0];
       if (!known.has(id)) problems.push({ path: `${path}.rules[${j}].field`, message: `No field with id "${id}".` });
     });
+  const lintCalendar = (f: Field, path: string) => {
+    if (f.calendar && f.type !== "date") problems.push({ path: `${path}.calendar`, message: "Only a date question goes on the calendar." });
+    if (f.calendar?.title && /[{}]/.test(f.calendar.title)) problems.push({ path: `${path}.calendar.title`, message: "The calendar title goes to Outlook and in emails, so it can't have answers in it." });
+  };
   doc.fields.forEach((f, i) => {
     const p = `fields[${i}]`;
     checkRules(f.conditional, `${p}.conditional`);
@@ -1456,6 +1509,13 @@ export function lintForm(doc: Pick<FormDoc, "fields" | "settings"> & { tutorial?
       const sf = doc.fields.find((x) => x.id === f.siteField);
       if (!sf || sf.type !== "site") problems.push({ path: `${p}.siteField`, message: `siteField must be the id of a Site field.` });
     }
+    lintCalendar(f, p);
+    if (f.fillFrom !== undefined) {
+      const [from, part, more] = f.fillFrom.split(".");
+      if (!["text", "select", "radio"].includes(f.type)) problems.push({ path: `${p}.fillFrom`, message: "Only a text, dropdown or multiple choice question can be filled in from a resident." });
+      if (doc.fields.find((x) => x.id === from)?.type !== "resident") problems.push({ path: `${p}.fillFrom`, message: `"${from}" isn't a Resident question on this form.` });
+      if (more !== undefined || !["name", "unit", "program"].includes(part ?? "")) problems.push({ path: `${p}.fillFrom`, message: 'Say what to fill in: "<resident question>.program", ".unit" or ".name".' });
+    }
     if (f.type === "repeater") {
       if (!(f.fields ?? []).length) problems.push({ path: `${p}.fields`, message: "A repeater needs at least one sub-field." });
       const subIds = new Set<string>();
@@ -1463,6 +1523,8 @@ export function lintForm(doc: Pick<FormDoc, "fields" | "settings"> & { tutorial?
         if (subIds.has(sf.id)) problems.push({ path: `${p}.fields[${j}].id`, message: `"${sf.id}" is repeated inside the repeater.` });
         subIds.add(sf.id);
         if (["repeater", "page", "file", "signature", "code", "resident"].includes(sf.type)) problems.push({ path: `${p}.fields[${j}].type`, message: `A ${sf.type} field can't go inside a repeater.` });
+        if (sf.fillFrom) problems.push({ path: `${p}.fields[${j}].fillFrom`, message: "A question inside a repeater can't be filled in from a resident." });
+        lintCalendar(sf, `${p}.fields[${j}]`);
       });
     }
     if (f.signOff) {

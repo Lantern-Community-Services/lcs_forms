@@ -1,87 +1,31 @@
 import { badRequest, HttpError } from "../http.js";
-import { asked, clientInfoSections, own, type ApplicantFormSection } from "./applicants.js";
+import { clientInfoSections } from "./applicants.js";
 import { clientField, ClientFieldError, fieldApplies, parseClientValue, type ClientField, type ClientValues } from "./clientFields.js";
 import { caseLeadChoices } from "./clientProfile.js";
 
 /**
- * Adding someone to a supportive site's roster while case management is on: their
- * client profile goes in with them, laid out like an application
- * (services/applicants.ts) and asking the same client information questions, so
- * someone added straight to the roster has what an accepted applicant would.
+ * Client information sent with a new resident at a supportive site while case
+ * management is on (POST /api/tenants `client`, and the connector's add_resident).
+ * On the screen everyone comes in as an applicant and gets theirs from the
+ * application (services/applicants.ts); this is for people who live there already.
+ * The SSN isn't taken: it's added on their profile, where it's encrypted and
+ * every look is logged.
  *
- * firstName, lastName and preferredName are the resident's own columns; the
- * rest are client information (services/clientFields.ts), saved to their profile
- * as the resident is added. The unit and move-in date are the roster's, asked on
- * the screen. The SSN isn't asked: it's added on their profile, where it's
- * encrypted and every look is logged.
- *
- * Who: anyone who adds residents (roster.edit) fills in the basics: person,
- * contact, program, case lead, referral. Emergency contacts, demographics,
- * veteran status and data quality are client information: only for people who
- * can change it on a resident's page (clients.edit).
+ * Who: anyone who adds residents (roster.edit) sends the basics. Emergency
+ * contacts, demographics, veteran status and data quality are client
+ * information: only for people who can change it on a resident's page (clients.edit).
  */
-const BASICS: readonly ApplicantFormSection[] = [
-  {
-    key: "person",
-    title: "Person",
-    restricted: false,
-    sensitive: false,
-    fields: [
-      own("firstName", "First name", "text", { required: true, span: 4 }),
-      asked("middleName", { span: 4 }),
-      own("lastName", "Last name", "text", { span: 4 }),
-      own("preferredName", "Goes by", "text", { span: 4, hint: "Shown first everywhere, form dropdowns included." }),
-      asked("dateOfBirth", { type: "date", column: "dateOfBirth", span: 4 }),
-      asked("nameSuffix", { span: 4 }),
-    ],
-  },
-  {
-    key: "contact",
-    title: "Contact",
-    restricted: false,
-    sensitive: false,
-    fields: [asked("phone"), asked("email")],
-  },
-  {
-    key: "program",
-    title: "Program & case lead",
-    restricted: false,
-    sensitive: false,
-    fields: [
-      asked("program", { type: "select", programs: true, span: 12 }),
-      asked("caseLead", { type: "select", staff: true, span: 12, hint: "Anyone who works at the site." }),
-      asked("population", { span: 12 }),
-      asked("unitType", { span: 12 }),
-      asked("supportiveServicesFunder"),
-      asked("projectBasedRentalAssistance"),
-      asked("tenantBasedRentalAssistance", { span: 12 }),
-    ],
-  },
-  {
-    key: "referral",
-    title: "Referral",
-    restricted: false,
-    sensitive: false,
-    fields: [
-      asked("referralDate", { span: 4 }),
-      asked("referralSource", { span: 8 }),
-      asked("referralAgency", { span: 12 }),
-      asked("repeatReferral"),
-    ],
-  },
+const BASICS = [
+  "middleName", "dateOfBirth", "nameSuffix", "phone", "email",
+  "program", "caseLead", "population", "unitType", "supportiveServicesFunder", "projectBasedRentalAssistance", "tenantBasedRentalAssistance",
+  "referralDate", "referralSource", "referralSystem", "referralAgency", "repeatReferral",
 ];
-
-/** The sections this person fills in when adding a resident. */
-export function residentForm(canEditClient: boolean): ApplicantFormSection[] {
-  return [...BASICS, ...(canEditClient ? clientInfoSections() : [])];
-}
-
-const CLIENT_KEYS = new Set([...BASICS, ...clientInfoSections()].flatMap((s) => s.fields.filter((f) => !f.own).map((f) => f.key)));
 const RESTRICTED_KEYS = new Set(clientInfoSections().flatMap((s) => s.fields.map((f) => f.key)));
+const CLIENT_KEYS = new Set([...BASICS, ...RESTRICTED_KEYS]);
 
 /**
  * The client information sent with a new resident, checked: every problem at once
- * as { key: message } (the screen marks each question), or the answers to save
+ * as { key: message }, or the answers to save
  * to their profile. Answers that don't apply (an "Other" box with Other not
  * picked) are dropped; the case lead has to work at the site.
  */
