@@ -1686,6 +1686,16 @@ export const FORM_UI_TEXT = [
   "Sign with your finger, a pen or the mouse.", "Clear", "Sign again", "Signed", "Yes", "No",
   "Search name or room…", "Loading the roster…", "Nobody matches.", "Pick a site above first.",
   "Prefix", "First", "Middle", "Last", "Suffix", "Street address", "Address line 2", "City", "State", "ZIP code", "Country",
+  // The site picker, files, the tenant picker and the answers
+  "Loading…", "Pick a site…", "Finding your location…", "Finding your location", "Picked from your location",
+  "Location is off — tap to try again", "Location is off. Try again", "You seem to be at {site} — tap to switch", "You seem to be at {site}. Switch to it",
+  "Start typing a job title", "Nothing matches.", "On this device", "Kept on this device; it uploads with the entry", "Change",
+  "any size", "up to {mb} MB", "up to {mb} MB (photos any size)", "{n} files", "{name} is bigger than {mb} MB.", "{name} didn't upload.",
+  "Signature", "Waiting for sign-off",
+  // Whether the answers are saved (the line under the form)
+  "Saving…", "Saved {when}", "Saved {when} (signatures and files stay on this device)",
+  "Saved {when} as a separate draft, because it was also changed on another device", "Saved on this device",
+  "These answers are too long to save to your account. They're kept on this device.",
   // Answer checks
   "This is required.", "Please tick to agree.", "Expected text.", "At least {n} characters.", "At most {n} characters.",
   "That isn't in the expected format.", "That's too long.", "Enter an email address, like name@example.org.",
