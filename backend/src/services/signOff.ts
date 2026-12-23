@@ -3,7 +3,7 @@ import { prisma } from "../prisma.js";
 import { HttpError, badRequest, forbidden } from "../http.js";
 import type { CurrentUser } from "../auth/middleware.js";
 import { ENTRY_CREATED, type Recipient, type Route } from "../forms/routingSchema.js";
-import { fieldError, isEmptyValue, signOffFieldIds, visibleFieldIds, type Field, type FormDoc, type Values } from "../forms/engine.js";
+import { fieldError, filerSigns, isEmptyValue, signOffFieldIds, visibleFieldIds, type Field, type FormDoc, type Values } from "../forms/engine.js";
 import { planRoutes } from "./routing.js";
 import { notify, type TypeRule } from "./notifications.js";
 import { ROLES, permissionsFor, roleFor } from "./permissions.js";
@@ -31,7 +31,9 @@ import { isClinicalForm } from "../forms/clinical.js";
  * from when it could first be signed, the backup people are asked (once) and
  * may sign it too. The note and the entry page say it was signed by a backup.
  *
- * Nobody signs off their own entry. Admins may sign any other one, in order.
+ * Nobody signs off their own entry, except where `by` names whoever filed it
+ * (kind "submitter"): staff signing last, after their supervisor has. Admins may
+ * sign any other one, in order.
  */
 
 const DAY = 86_400_000;
@@ -170,7 +172,7 @@ type SignEntry = Pick<FormEntry, "id" | "data" | "siteId" | "createdById">;
 
 /**
  * The people a list of recipients names for this entry (at its site), whoever
- * filed it left out. On a clinical record (forms/clinical.ts), only those who
+ * filed it left out unless it's them it names. On a clinical record (forms/clinical.ts), only those who
  * can see client information (clients.view): signing it means reading it, and
  * nobody else may open its entries, so nobody else is asked or may sign.
  */
@@ -186,7 +188,7 @@ async function peopleFor(form: BuiltForm, by: Recipient[], entry: SignEntry) {
     submitterId: entry.createdById,
     entryId: entry.id,
   });
-  const people = (plan?.people ?? []).filter((p) => p.id !== entry.createdById);
+  const people = (plan?.people ?? []).filter((p) => p.id !== entry.createdById || by.some((r) => r.kind === "submitter"));
   if (!people.length || !isClinicalForm(form)) return people;
   const rows = await prisma.user.findMany({
     where: { id: { in: people.map((p) => p.id) }, status: "active" },
@@ -196,7 +198,7 @@ async function peopleFor(form: BuiltForm, by: Recipient[], entry: SignEntry) {
   return people.filter((p) => sees.has(p.id));
 }
 
-/** The people who may sign this sign-off on this entry (at its site), whoever filed it left out. */
+/** The people who may sign this sign-off on this entry (at its site), whoever filed it left out unless it's theirs to sign. */
 export const signersOf = (form: BuiltForm, field: Field, entry: SignEntry) => peopleFor(form, (field.signOff?.by ?? []) as Recipient[], entry);
 
 /** Its backup people, who may sign it too once it has waited backup.afterDays. */
@@ -275,10 +277,10 @@ export async function describeSigners(by: Recipient[]): Promise<string> {
 
 const isFormAdmin = (user: Pick<CurrentUser, "permissions"> | null | undefined) => Boolean(user?.permissions.includes("forms.manage"));
 
-function cantSign(user: CurrentUser | null | undefined, entry: Pick<FormEntry, "createdById" | "status">): string | null {
+function cantSign(user: CurrentUser | null | undefined, entry: Pick<FormEntry, "createdById" | "status">, f: Field): string | null {
   if (!user) return "Sign in to sign it.";
   if (entry.status !== "active") return "This entry is void.";
-  if (entry.createdById && entry.createdById === user.userId) return "You filed this entry, so someone else signs it.";
+  if (entry.createdById && entry.createdById === user.userId && !filerSigns(f)) return "You filed this entry, so someone else signs it.";
   return null;
 }
 
@@ -294,8 +296,10 @@ async function signerKind(form: BuiltForm, f: Field, entry: SignEntry, user: Cur
 
 /** Each sign-off this entry needs, signed or not, and whether this person can sign it. */
 export async function signOffView(form: BuiltForm, doc: FormDoc, entry: FormEntry, user: CurrentUser | null | undefined, now = new Date()): Promise<SignOffView[]> {
-  const needed = neededSignOffs(doc, JSON.parse(entry.data) as Values);
+  const values = JSON.parse(entry.data) as Values;
+  const needed = neededSignOffs(doc, values);
   if (!needed.length) return [];
+  const vis = visibleFieldIds(doc, values, { includeAdminOnly: true, includeSignOff: true });
   const rec = parseSignOffs(entry.signOffs);
   const signed = signedIn(rec);
   const byId = new Map(doc.fields.map((f) => [f.id, f]));
@@ -303,11 +307,14 @@ export async function signOffView(form: BuiltForm, doc: FormDoc, entry: FormEntr
     needed.map(async (f) => {
       const done = signed[f.id] ?? null;
       const first = done ? null : waitsFor(doc, needed, signed, f);
-      const why = done || first ? null : cantSign(user, entry);
+      const why = done || first ? null : cantSign(user, entry, f);
       const open = !done && !first;
       const backupNow = open && backupOpen(f, rec, entry.createdAt, now);
       const allowed = open && !why && Boolean(await signerKind(form, f, entry, user!, backupNow));
       const backup = f.signOff!.backup;
+      const own = new Set(f.signOff!.fields ?? []);
+      // One this entry hides isn't asked (signEntry leaves it out too), unless it's the signer's other answers that show it.
+      const asked = (x: Field) => vis.has(x.id) || Boolean(x.conditional?.rules.some((r) => own.has(r.field.split(".")[0])));
       return {
         id: f.id,
         label: f.label || f.id,
@@ -315,7 +322,7 @@ export async function signOffView(form: BuiltForm, doc: FormDoc, entry: FormEntr
         signed: done,
         who: await describeSigners(f.signOff!.by as Recipient[]),
         whatToDo: f.signOff!.whatToDo ?? null,
-        fields: (f.signOff!.fields ?? []).map((id) => byId.get(id)).filter((x): x is Field => Boolean(x)),
+        fields: [...own].map((id) => byId.get(id)).filter((x): x is Field => Boolean(x) && asked(x!)),
         canSign: allowed,
         // Only worth saying to someone who'd otherwise be asked.
         cantSignWhy: open && why && user && entry.createdById === user.userId ? why : null,
@@ -326,7 +333,7 @@ export async function signOffView(form: BuiltForm, doc: FormDoc, entry: FormEntr
   );
 }
 
-/** Ask the people each sign-off names to sign it. */
+/** Ask the people each sign-off names to sign it; whoever filed it is told it's their turn. */
 async function askToSign(form: BuiltForm, entry: FormEntry, fields: Field[], reminder: { n: number; days: number } | null) {
   const site = await siteOf(entry.siteId);
   for (const f of fields) {
@@ -336,8 +343,28 @@ async function askToSign(form: BuiltForm, entry: FormEntry, fields: Field[], rem
       continue;
     }
     const at = site ? ` at ${site.name}` : "";
+    const mine = people.filter((p) => p.id === entry.createdById);
+    const others = people.filter((p) => p.id !== entry.createdById);
+    if (mine.length) {
+      await notify({
+        to: { users: mine.map((p) => p.id) },
+        type: "forms.entry",
+        title: reminder ? `Reminder: ${form.title}${at} still needs your signature` : `Ready for you to sign: ${form.title}${at}`,
+        body: `You filed it. “${f.label}” is ${reminder ? "still " : ""}waiting for your signature.`,
+        link: entryPath(form, entry.id),
+        source: `form:${form.slug}`,
+        sourceLabel: form.title,
+        formId: form.id,
+        topic: { key: signOffTopicKey(form.id, "request"), rule: SIGN_OFF_RULE },
+        email: {
+          whatToDo: f.signOff?.whatToDo ?? "Open it, read it through, and sign it.",
+          fields: [{ label: "To sign", value: f.label || f.id }, ...(reminder ? [{ label: "Reminder", value: `${reminder.n} of ${MAX_REMINDERS}` }] : [])],
+        },
+      }).catch((err) => console.error(`[sign-off] couldn't ask the filer for “${f.label}” on ${entry.id}:`, err));
+    }
+    if (!others.length) continue;
     await notify({
-      to: { users: people.map((p) => p.id) },
+      to: { users: others.map((p) => p.id) },
       type: "forms.entry",
       title: reminder ? `Reminder: ${form.title}${at} still needs your signature` : `Sign-off needed: ${form.title}${at}`,
       body: reminder
@@ -439,7 +466,7 @@ export async function signEntry(
   if (signed[field.id]) throw badRequest(`Already signed by ${signed[field.id].byName}.`);
   const first = waitsFor(doc, needed, signed, field);
   if (first) throw badRequest(`This is signed after “${first.label || first.id}”, which isn't signed yet.`);
-  const why = cantSign(user, entry);
+  const why = cantSign(user, entry, field);
   if (why) throw forbidden(why);
   const now = new Date();
   const backupNow = backupOpen(field, rec, entry.createdAt, now);
