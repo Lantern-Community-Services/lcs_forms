@@ -20,6 +20,7 @@ import { ExportEntriesDialog, readPreset, type ExportPreset } from "./ExportEntr
 import { FONTS_URL } from "@/lib/fonts";
 import { attachFrame, frameLoaded, fromFrame, startTutorialFromFrame, tourActive, type FrameCommand, type FrameReport } from "@/lib/tour/frameBridge";
 import { t, tc } from "@/lib/i18n";
+import { useSiteWords } from "@/lib/languages";
 
 /**
  * One page of a code form, in a sandboxed iframe.
@@ -231,6 +232,16 @@ export function AppFrame({
 
   const send = (msg: Record<string, unknown>) => ref.current?.contentWindow?.postMessage({ __lcsHost: 1, ...msg }, "*");
 
+  // The site's own words in the language the page is shown in, for the site's pieces the frame shows (charts,
+  // date ranges, dialogs). The site language's words are already loaded; another one's are one request.
+  // Share-link guests aren't signed in: those pieces stay English for them.
+  const shown = frameLanguage(runtime, lang).lang;
+  const siteWords = useSiteWords(shown, shown !== "en" && !shareToken);
+  const words = shown === "en" ? undefined : siteWords.data?.site;
+  const frameWords = useRef({ lang: shown, dir: "ltr", words });
+  frameWords.current = { lang: shown, dir: runtime.languages?.find((l) => l.code === shown)?.dir ?? "ltr", words };
+  const sendWords = () => send({ t: "siteWords", ...frameWords.current, words: frameWords.current.words ?? {} });
+
   // The guided tutorial's line into this frame (lib/tour/frameBridge.ts).
   const tourFrame = useRef({ element: () => ref.current, send: (msg: FrameCommand) => send(msg) }).current;
   useEffect(() => attachFrame(tourFrame), [tourFrame]);
@@ -255,7 +266,9 @@ export function AppFrame({
     };
   };
 
-  // Keep the page's idea of the URL, the connection and the theme current.
+  // Keep the page's idea of the URL, the connection and the theme current. The words go first, so the
+  // page redraws in the new language with them.
+  useEffect(() => sendWords(), [shown, words]); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => send({ t: "context", context: context() }), [params, page, device, lang]); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => {
     const push = () => send({ t: "context", context: context() });
@@ -610,6 +623,7 @@ export function AppFrame({
       if (e.source !== ref.current?.contentWindow || !e.data || e.data.__lcsApp !== 1) return;
       const d = e.data as { t: string; id?: number; method?: string; args?: unknown[]; level?: ConsoleLine["level"]; message?: string; stack?: string };
       if (d.t === "hello" || d.t === "ready") {
+        sendWords();
         send({ t: "context", context: context() });
         frameLoaded(tourFrame);
         return;
