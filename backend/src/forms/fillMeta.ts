@@ -1,9 +1,10 @@
 import { z } from "zod";
+import { LANGUAGE_CODE_RE } from "./engine.js";
 
 /**
  * How an entry was filled, recorded with every entry (basic forms and code
- * forms alike): the kind of device, and the seconds from the person's first
- * answer to submitting. Both are measured on the filling device and sent with
+ * forms alike): the kind of device, the seconds from the person's first
+ * answer to submitting, and the language the form was shown in. Both are measured on the filling device and sent with
  * the submission (an offline one keeps them in its queue). Entries made by
  * server code, the MCP server or an import have neither.
  */
@@ -18,14 +19,17 @@ const MAX_FILL_SECONDS = 7 * 24 * 60 * 60;
 export const fillMetaFields = {
   deviceKind: z.string().max(40).nullish(),
   fillSeconds: z.number().nullish(),
+  language: z.string().max(20).nullish(),
 };
 
 /** The columns to store, from what the device sent. */
-export function fillMeta(input: { deviceKind?: string | null; fillSeconds?: number | null }) {
+export function fillMeta(input: { deviceKind?: string | null; fillSeconds?: number | null; language?: string | null }) {
   const deviceKind = (DEVICE_KINDS as readonly string[]).includes(input.deviceKind ?? "") ? (input.deviceKind as DeviceKind) : null;
   const s = input.fillSeconds;
   const fillSeconds = typeof s === "number" && Number.isFinite(s) && s >= 0 && s <= MAX_FILL_SECONDS ? Math.round(s) : null;
-  return { deviceKind, fillSeconds };
+  const lang = input.language?.trim().toLowerCase() ?? "";
+  const language = LANGUAGE_CODE_RE.test(lang) ? lang : null;
+  return { deviceKind, fillSeconds, language };
 }
 
 export const deviceLabel = (k: string | null | undefined) => (k === "phone" ? "Phone" : k === "tablet" ? "Tablet" : k === "desktop" ? "Computer" : "");

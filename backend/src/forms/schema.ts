@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { FIELD_ID_RE, FIELD_TYPE_KEYS, FORMAT, FORMAT_VERSION, lintForm, type FormDoc } from "./engine.js";
+import { FIELD_ID_RE, FIELD_TYPE_KEYS, FORMAT, FORMAT_VERSION, LANGUAGE_CODE_RE, lintForm, pruneTranslations, type FormDoc } from "./engine.js";
 import { tutorialSchema } from "../tutorials/schema.js";
 import { recipientSchema } from "./routingSchema.js";
 
@@ -167,6 +167,34 @@ const settings = z.object({
   editLater: z.boolean().optional(),
 }).strict();
 
+/** A language code, as the site's list has it ("es", "ht", "zh-hans"). */
+const languageCode = z.string().trim().toLowerCase().regex(LANGUAGE_CODE_RE, "A language code is 2 or 3 letters, like \"es\" (Spanish) or \"ht\" (Haitian Creole).");
+
+const text = (max: number) => z.string().max(max).optional();
+const fieldTranslation = z.object({
+  label: text(500),
+  description: text(5000),
+  placeholder: text(300),
+  content: text(200_000),
+  consentText: text(5000),
+  nextLabel: text(60),
+  addLabel: text(60),
+  patternMessage: text(300),
+  suffix: text(64),
+  choices: z.record(z.string().max(500)).optional(),
+  statements: z.record(z.string().max(500)).optional(),
+}).strict();
+
+/** The form's words in one other language (engine.ts FormTranslation). */
+export const formTranslationSchema = z.object({
+  title: text(200),
+  description: text(10_000),
+  submitLabel: text(60),
+  confirmation: text(50_000),
+  closedMessage: text(2000),
+  fields: z.record(fieldTranslation).optional(),
+}).strict();
+
 export const formDocSchema = z.object({
   $schema: z.string().optional(),
   format: z.literal(FORMAT).default(FORMAT),
@@ -176,6 +204,8 @@ export const formDocSchema = z.object({
   fields: z.array(field).max(500),
   settings: settings.default({}),
   tutorial: tutorialSchema.optional(),
+  language: languageCode.optional(),
+  translations: z.record(languageCode, formTranslationSchema).optional(),
 }).strict();
 
 export interface DocProblem {
@@ -199,10 +229,13 @@ export function parseFormDoc(input: unknown): { doc: FormDoc; problems: [] } | {
   if (!parsed.success) {
     return { doc: null, problems: parsed.error.issues.slice(0, 50).map((i) => ({ path: pathOf(i.path), message: i.message })) };
   }
-  const { $schema: _ignored, ...doc } = parsed.data;
-  const problems = lintForm(doc as FormDoc);
+  const { $schema: _ignored, ...parsedDoc } = parsed.data;
+  // Words for questions or choices that are gone go with them (engine.ts pruneTranslations).
+  const doc = pruneTranslations(parsedDoc as FormDoc);
+  if (!doc.translations) delete doc.translations;
+  const problems = lintForm(doc);
   if (problems.length) return { doc: null, problems };
-  return { doc: doc as FormDoc, problems: [] };
+  return { doc, problems: [] };
 }
 
 function safeJson(text: string): unknown {

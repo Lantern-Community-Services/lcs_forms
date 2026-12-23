@@ -9,6 +9,8 @@ import { findForm, readDoc } from "../forms/service.js";
 import { canUseBuiltForm } from "../services/staffGroups.js";
 import { canFollowUp, checklistFor, doneFieldsFor, loadFollowUp, requireFollowUp, setFollowUp, setFollowUpItem, wasDoneBefore } from "../services/followUp.js";
 import { fillMetaFields } from "../forms/fillMeta.js";
+import { formLanguages } from "../forms/engine.js";
+import { languageInfo } from "../services/languages.js";
 import { removeEntryDates, syncEntryDates } from "../services/entryDates.js";
 import { signEntry, signOffView } from "../services/signOff.js";
 import { linkUsed, resolveShare, type ShareContext } from "../services/shareLinks.js";
@@ -76,6 +78,9 @@ fillRouter.get(
       canReadEntries: Boolean(req.user) && !clinicalBlocked(form, req.user),
       entriesReach: entryReachOf(form, doc, req.user),
       isAdmin: isFormAdmin(req.user),
+      // The languages it can be filled in (its own first) with the form's words in each: only those on the
+      // site's list and switched on (services/languages.ts). The page picks one from the person's Profile.
+      languages: await languageInfo(formLanguages(doc)),
       ...(share ? { share: { sharedBy: share.link.userName, expiresAt: share.link.expiresAt } } : {}),
     });
   })
@@ -125,6 +130,7 @@ fillRouter.post(
       userAgent: req.headers["user-agent"],
       deviceKind: body.deviceKind,
       fillSeconds: body.fillSeconds,
+      language: body.language,
     });
     if (share && !duplicate) await linkUsed(share.link);
     if (!share) await dropSubmittedDraft(form, req.user, body.draftId);

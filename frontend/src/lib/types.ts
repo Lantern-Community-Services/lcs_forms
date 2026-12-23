@@ -81,6 +81,8 @@ export interface User {
   identityProvider?: string | null;
   defaultLandingPage: LandingPage;
   defaultSiteCode?: string | null;
+  /** The language their forms open in, when the form has it (Profile); null: English. */
+  language?: string | null;
   sites: SiteRef[];
   allSites: boolean;
   lastSignInAt?: string | null;
