@@ -10,7 +10,7 @@
  * From that it works out how likely each value of each hidden count is (by going through a great many sets of
  * records that would give the same reports, likelier ones more often), and counts those it's 95% sure of.
  */
-import { add, chances, countUp, HIDE_UP_TO, isOne, monthsBetween, percent, periodsOf, say, share, tell, type Fact } from "../src/services/smallNumbers.js";
+import { add, chances, countUp, HIDE_UP_TO, isOne, monthsBetween, percent, periodsOf, say, shares, tell, type Fact } from "../src/services/smallNumbers.js";
 import { lengthsToTell, within5 } from "../src/services/summaryReports.js";
 
 const only = process.argv[2];
@@ -65,7 +65,9 @@ if (!only || only === "rounding") {
   check("any months are whole counted periods, each once", covers && few);
   const five = { min: 5, max: 5 }, few5 = { min: 0, max: 4 };
   check("numbers added up are a multiple of 5 too", say(add([few5, few5, { min: 20, max: 20 }])) === "25" && say(add([few5, few5, few5])) === "Fewer than 15" && say(add([five, few5])) === "5");
-  check("a percent of a hidden number isn't given", share(few5, { min: 40, max: 40 }) === null && share(few5, few5) === null && share({ min: 45, max: 45 }, { min: 40, max: 40 }) === 100 && percent(31, 60) === 50);
+  const one = (n: number) => ({ min: n, max: n });
+  check("a percent of a hidden number isn't given", shares([few5, one(40)], one(40)).join() === ",100" && shares([five, few5], few5).join() === "," && percent(31, 60) === 50);
+  check("percents of parts that round up past the whole are of the parts", shares([one(35), one(20), few5], one(40)).join() === "65,35," && shares([one(30), one(5), few5], one(40)).join() === "75,15,");
 }
 
 // ── A reader who knows everything but the records ─────────────────────────

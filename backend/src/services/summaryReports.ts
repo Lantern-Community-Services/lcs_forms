@@ -5,7 +5,7 @@ import { day, todayNY, ymd } from "./checklist.js";
 import { INTERNAL_TRANSFER, LEAVING_REASONS } from "./residency.js";
 import { caseManagementEnabled } from "./settings.js";
 import {
-  addMonths, countUp, endsQuarter, exactly, HIDE_UP_TO, isMonth, isOne, monthsBetween, percent, periodsOf, quarterMonths, quarterOf, share, tell, yearOf,
+  addMonths, countUp, endsQuarter, exactly, HIDE_UP_TO, isMonth, isOne, monthsBetween, percent, periodsOf, quarterMonths, quarterOf, shares, tell, yearOf,
   type Counts, type Fact, type Told,
 } from "./smallNumbers.js";
 
@@ -569,7 +569,8 @@ function checklistSection(c: { all: Counted; items: Item[] } | null, m: Months, 
   const percents = (id: string, a: string, b: string): Cell[] => {
     const people = new Set(c.items.filter((t) => t.month >= a && t.month <= b && (id === ELSEWHERE ? !known.has(t.site) : t.site === id)).map((t) => t.who)).size;
     const due = counts.total({ site: id }, a, b);
-    return STATUSES.map((value) => ({ percent: people > HIDE_UP_TO ? share(counts.total({ site: id, cat: "status", value }, a, b), due) : null }));
+    const each = shares(STATUSES.map((value) => counts.total({ site: id, cat: "status", value }, a, b)), due);
+    return each.map((n) => ({ percent: people > HIDE_UP_TO ? n : null }));
   };
   const labels = ["On time, percent", "Late, percent", "Missing, percent"];
   const months = monthRows(counts.first, m);
@@ -588,7 +589,7 @@ function checklistSection(c: { all: Counted; items: Item[] } | null, m: Months, 
   const line = (a: string, b: string): Cell[] => {
     const due = counts.total({}, a, b);
     const each = STATUSES.map((value) => counts.total({ cat: "status", value }, a, b));
-    return [told(due), ...each.map(told), { percent: share(each[0], due) }];
+    return [told(due), ...each.map(told), { percent: shares(each, due)[0] }];
   };
   const columns = ["Due", ...STATUSES, labels[0]];
   return {

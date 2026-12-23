@@ -170,5 +170,12 @@ export function say(t: Told): string {
 
 /** To the nearest 5 percent. */
 export const percent = (part: number, whole: number) => Math.min(100, Math.round((part / whole) * 20) * 5);
-/** What share one told number is of another. null when either is small: a percent of numbers the page can't give would give them. */
-export const share = (part: Told, whole: Told): number | null => (isOne(part) && isOne(whole) ? percent(part.min, whole.min) : null);
+/**
+ * What share of a told number each of its told parts is. null for a small one: a percent of a number the page can't
+ * give would give it. The parts are rounded by themselves, so when they come to more than the whole they're shares
+ * of what they come to, and never add up to much over 100.
+ */
+export function shares(parts: Told[], whole: Told): (number | null)[] {
+  const all = Math.max(whole.min, parts.reduce((a, p) => a + p.min, 0));
+  return parts.map((p) => (isOne(p) && isOne(whole) ? percent(p.min, all) : null));
+}
