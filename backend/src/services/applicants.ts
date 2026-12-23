@@ -1,37 +1,34 @@
-import type { Applicant, ApplicantContact, ApplicantMember, ApplicantStep, Prisma, Site, Unit } from "@prisma/client";
+import type { Applicant, ApplicantContact, ApplicantMember, ApplicantStep, Prisma, Site } from "@prisma/client";
 import { checkFile, DOCUMENT_ACCEPT } from "./clientDocuments.js";
 import { blobConfigured, deleteBlobs, fileBytes, putBlob } from "./fileStore.js";
-import { CASE_TX, prisma } from "../prisma.js";
+import { prisma } from "../prisma.js";
 import { badRequest, HttpError } from "../http.js";
 import { audit, diff, type Actor } from "./audit.js";
-import { clientField, ClientFieldError, fieldApplies, maskSsn, parseClientValue, programFit, programs, type ClientField, type ClientValue, type ClientValues } from "./clientFields.js";
+import { clientField, ClientFieldError, fieldApplies, maskSsn, parseClientValue, programs, type ClientField, type ClientValue, type ClientValues } from "./clientFields.js";
 import { ageOn, caseLeadChoices, fieldWords, saveProfile } from "./clientProfile.js";
 import { applicantSsnColumns, applicantSsnView, openApplicantSsn, ssnEncryptionAvailable, ssnKeyMissing } from "./ssnCrypto.js";
 import { displayName, type TenantDTO } from "./roster.js";
-import { HEAD, HOUSEHOLD_RELATIONS, moveDate, moveIn, unitsAt } from "./residency.js";
+import { HEAD, HOUSEHOLD_RELATIONS, moveDate, unitsAt } from "./residency.js";
 import { addDays, day, todayNY, ymd } from "./checklist.js";
 
 /**
  * Applicants (case management): people referred for a unit at a supportive
- * site, from the referral to the day they move in (the Referral Intake doc,
- * 2026-12-06; PlanStreet's Applicants tab before it). Everyone is linked to the
- * unit they're referred for, which fills in the program, the referral source
- * and system and the program fit. Each is at one referral status (a stage);
- * every move is kept as a step (stage, day, note, who). Moving in puts them on
- * the roster, through the same route as Add resident, starts their client
- * information from the application and moves them into the unit in one go. The
- * routes (routes/applicants.ts) check the switch, the permission and the site.
+ * site, from the referral to the day they're accepted — PlanStreet's Applicants
+ * tab and its intake form's Applicant section. Each is at one stage; every move
+ * is kept as a step (stage, day, note, who). Accepting puts them on the roster
+ * as not moved in yet, through the same route as Add resident, and starts their
+ * client information from what the referral said; moving in is then the
+ * residency move-in. The routes (routes/applicants.ts) check the switch, the
+ * permission and the site.
  */
 
 // ── Stages ───────────────────────────────────────────────────────────────
 
-/** Referred: eligibility isn't decided yet. The rest are the referral statuses of someone eligible. */
-export const OPEN_STAGES = ["referred", "contacting", "viewing_scheduled", "pending_documents", "pending_funder", "move_in_scheduled"] as const;
-/** withdrawn: only on applicants closed before 2026-12-22; "withdrawn" is a reason under Declined now. */
+export const OPEN_STAGES = ["referred", "eligibility_review", "eligible", "viewing_scheduled"] as const;
 export const CLOSED_STAGES = ["ineligible", "rejected", "declined", "withdrawn"] as const;
 export const STAGES = [...OPEN_STAGES, "accepted", ...CLOSED_STAGES] as const;
-/** The stages a move can go to: moving in is its own step (moveInApplicant). */
-export const MOVE_STAGES = [...OPEN_STAGES, "ineligible", "rejected", "declined"] as const;
+/** The stages a move can go to: accepting is its own step (acceptApplicant). */
+export const MOVE_STAGES = [...OPEN_STAGES, ...CLOSED_STAGES] as const;
 
 export type OpenStage = (typeof OPEN_STAGES)[number];
 export type ClosedStage = (typeof CLOSED_STAGES)[number];
@@ -39,54 +36,44 @@ export type Stage = (typeof STAGES)[number];
 
 export const STAGE_LABELS: Record<Stage, string> = {
   referred: "Referred",
-  contacting: "Attempting to contact",
-  viewing_scheduled: "Unit viewing scheduled",
-  pending_documents: "Accepted, pending documentation",
-  pending_funder: "Accepted, pending funder approval",
-  move_in_scheduled: "Move-in scheduled",
-  // On the roster. Someone accepted before 2026-12-22 may not have moved in yet (outcomeOf).
+  eligibility_review: "Eligibility review",
+  eligible: "Eligible",
+  viewing_scheduled: "Viewing scheduled",
   accepted: "Accepted",
   ineligible: "Ineligible",
   rejected: "Rejected",
   declined: "Declined",
   withdrawn: "Withdrawn",
 };
-/** Stages applicants had before 2026-12-22, as their history still names them. */
-const OLD_STAGE_LABELS: Record<string, string> = { eligibility_review: "Eligibility review", eligible: "Eligible" };
-const stageLabel = (s: string) => STAGE_LABELS[s as Stage] ?? OLD_STAGE_LABELS[s] ?? s;
 
 const STAGE_HINTS: Record<Stage, string> = {
-  referred: "A referral came in. Next: are they eligible?",
-  contacting: "Trying to reach them. Log each try.",
+  referred: "A referral came in.",
+  eligibility_review: "Checking their documents and eligibility.",
+  eligible: "Eligible for the program.",
   viewing_scheduled: "Seeing the unit on a set day.",
-  pending_documents: "Accepted, waiting for their documents.",
-  pending_funder: "Accepted, waiting for the funder to approve them.",
-  move_in_scheduled: "Moving in on a set day.",
-  accepted: "On the roster.",
+  accepted: "On the roster, waiting to move in.",
   ineligible: "Doesn't meet the program's criteria.",
-  rejected: "We returned the referral.",
+  rejected: "We turned the application down.",
   declined: "They turned the unit down.",
   withdrawn: "They stopped the application.",
 };
 
-/** The Referral Intake doc's reasons for each way a referral is returned. */
-export const CLOSE_REASONS: Record<Exclude<ClosedStage, "withdrawn">, readonly string[]> = {
-  ineligible: ["Not chronically homeless", "No qualifying disability", "Over income", "Not a permanent resident", "Incorrect household composition", "Incorrect population"],
-  rejected: ["Unable to contact", "Incomplete unit viewing", "Missing required documentation", "Vacancy filled by another applicant"],
-  declined: [
-    "Already housed",
-    "Prefer independent housing",
-    "Prefer alternative neighborhood",
-    "Prefer private bathroom",
-    "Prefer larger unit",
-    "Referral withdrawn for undisclosed reasons",
-  ],
+/** Accepting needs them found eligible first (a viewing is optional). */
+export const ACCEPT_FROM: readonly Stage[] = ["eligible", "viewing_scheduled"];
+
+const OTHER = "Other";
+/** PlanStreet's reasons (the intake form's, as client information lists them), and Other. */
+const reasonsFrom = (key: string) => [...(clientField(key)?.options ?? []), OTHER];
+export const CLOSE_REASONS: Record<ClosedStage, readonly string[]> = {
+  ineligible: reasonsFrom("ineligibleReason"),
+  rejected: reasonsFrom("rejectedReason"),
+  declined: reasonsFrom("declinedReason"),
+  withdrawn: ["Found other housing", "No longer interested", "Moved away", OTHER],
 };
 
 const isOpen = (s: string): s is OpenStage => (OPEN_STAGES as readonly string[]).includes(s);
 const isClosed = (s: string): s is ClosedStage => (CLOSED_STAGES as readonly string[]).includes(s);
 export const isStage = (s: unknown): s is Stage => typeof s === "string" && (STAGES as readonly string[]).includes(s);
-const canMoveTo = (s: unknown): s is (typeof MOVE_STAGES)[number] => typeof s === "string" && (MOVE_STAGES as readonly string[]).includes(s);
 
 export function applicantMeta(canSeeClient = false, canSeeSsn = false) {
   return {
@@ -96,11 +83,13 @@ export function applicantMeta(canSeeClient = false, canSeeSsn = false) {
     canSeeSsn: canSeeClient && canSeeSsn,
     stages: STAGES.map((key) => ({ key, label: STAGE_LABELS[key], hint: STAGE_HINTS[key], group: isOpen(key) ? "open" : key === "accepted" ? "accepted" : "closed" })),
     closeReasons: CLOSE_REASONS,
+    waitingOn: Object.entries(WAITING_ON).map(([key, w]) => ({ key, label: w.label, hint: w.hint })),
     contactMethods: CONTACT_METHODS,
     contactResults: CONTACT_RESULTS,
-    /** The two packets, and the file picker's types for them. */
-    packets: APPLICANT_DOCUMENTS.map(({ key, label, hint, contains }) => ({ key, label, hint, contains })),
+    acceptFrom: ACCEPT_FROM,
+    /** The file picker's types, for the document checklist. */
     documentAccept: DOCUMENT_ACCEPT,
+    referralSources: clientField("referralSource")?.options ?? [],
     programs: programs(),
   };
 }
@@ -111,19 +100,17 @@ export function applicantMeta(canSeeClient = false, canSeeSsn = false) {
  * Everything an application asks, laid out the way the shelter intake is
  * (services/shelterIntake.ts IntakeSection, drawn by the same questions on the
  * screen). Fields marked `own` are the applicant's own columns (names, date of
- * birth, contact, unit, referral); the rest are client information
+ * birth, contact, program, referral); the rest are client information
  * questions (services/clientFields.ts), kept in Applicant.client by the same
- * keys so moving in copies them to the resident as they are.
+ * keys so Accept copies them to the resident as they are.
  *
- * Fields marked `auto` come from the unit (unitFacts) and can't be edited: the
- * program, the referral source and system, population, unit type, funder and
- * project-based rental assistance. Staff pick only tenant-based rental
- * assistance. Program fit is for everyone who sees applicants. The rest
+ * Program fit (population, unit type, funders, rental assistance) is for
+ * everyone who sees applicants: it's what matches someone to a unit. The rest
  * (demographics, veteran status, emergency contacts, HMIS data quality) is
  * client information: only people with clients.view see or change it, as on a
  * resident's page. So is the SSN: encrypted like a resident's (services/ssnCrypto.ts),
  * shown as its last four, the whole number only for clients.ssn (each look
- * audited), and moved to their profile when they move in.
+ * audited), and moved to their profile when they're accepted.
  */
 type FormFieldType = "text" | "textarea" | "date" | "select" | "multi" | "yesno" | "check" | "phone" | "email" | "contacts" | "ssn";
 export interface ApplicantFormField {
@@ -141,10 +128,10 @@ export interface ApplicantFormField {
   column?: "dateOfBirth";
   /** The applicant's own column, not client information. */
   own?: boolean;
-  /** The unit picker: the chosen site's units (applicantUnits), filled in on the screen. */
-  units?: boolean;
-  /** Filled in from the unit (unitFacts): shown, never edited. */
-  auto?: boolean;
+  /** The program list: the chosen site's programs, filled in on the screen. */
+  programs?: boolean;
+  /** The case lead list: the site's staff, filled in on the screen (Add resident, services/residentForm.ts). */
+  staff?: boolean;
 }
 export interface ApplicantFormSection {
   key: string;
@@ -161,7 +148,7 @@ export interface ApplicantFormSection {
 const ALONE = new Set(["Not Applicable", "Client doesn't know", "Client prefers not to answer", "Data not collected"]);
 
 /** A client information question as a form field. */
-function asked(key: string, extra: Partial<ApplicantFormField> = {}): ApplicantFormField {
+export function asked(key: string, extra: Partial<ApplicantFormField> = {}): ApplicantFormField {
   const f = clientField(key)!;
   const yesNo = f.type === "select" && f.options?.length === 2 && f.options[0] === "Yes" && f.options[1] === "No";
   const type: FormFieldType = yesNo ? "yesno" : f.type === "year" ? "text" : (f.type as FormFieldType);
@@ -180,7 +167,7 @@ function asked(key: string, extra: Partial<ApplicantFormField> = {}): ApplicantF
   };
 }
 
-const own = (key: string, label: string, type: FormFieldType, extra: Partial<ApplicantFormField> = {}): ApplicantFormField => ({ key, label, type, own: true, ...extra });
+export const own = (key: string, label: string, type: FormFieldType, extra: Partial<ApplicantFormField> = {}): ApplicantFormField => ({ key, label, type, own: true, ...extra });
 
 const FORM: readonly ApplicantFormSection[] = [
   {
@@ -192,7 +179,7 @@ const FORM: readonly ApplicantFormSection[] = [
       own("firstName", "First name", "text", { required: true, span: 4 }),
       own("middleName", "Middle name", "text", { span: 4 }),
       own("lastName", "Last name", "text", { required: true, span: 4 }),
-      own("preferredName", "Preferred name", "text", { span: 4 }),
+      own("preferredName", "Goes by", "text", { span: 4 }),
       own("dateOfBirth", "Date of birth", "date", { column: "dateOfBirth", required: true, span: 4 }),
       asked("nameSuffix", { span: 4 }),
     ],
@@ -210,26 +197,25 @@ const FORM: readonly ApplicantFormSection[] = [
     restricted: false,
     sensitive: false,
     fields: [
-      own("unitId", "Unit", "select", { units: true, required: true, span: 12, hint: "The vacant unit they're referred for. It fills in the program, referral source and program fit." }),
-      own("program", "Program", "text", { auto: true, span: 12 }),
-      own("referralSource", "Referral source", "text", { auto: true, span: 6 }),
-      asked("referralSystem", { auto: true, span: 6, hint: undefined }),
-      own("referralDate", "Referral received", "date", { required: true, span: 4 }),
-      own("referralAgency", "Referred by", "text", { hint: "The agency, worker or contact.", span: 8 }),
+      own("program", "Program", "select", { programs: true, span: 12 }),
+      own("referralDate", "Referral date", "date", { span: 4 }),
+      own("referralSource", "Referral source", "select", { options: clientField("referralSource")?.options ?? [], span: 8 }),
+      own("referralAgency", "Referred by", "text", { hint: "The agency, worker or contact.", span: 12 }),
+      asked("repeatReferral"),
       own("eligibilityNotes", "Eligibility notes", "textarea"),
     ],
   },
   {
     key: "fit",
     title: "Program fit",
-    description: "Filled in from the unit. Pick tenant-based rental assistance if they have it.",
+    description: "What they're applying for: what matches them to a unit.",
     restricted: false,
     sensitive: false,
     fields: [
-      asked("population", { auto: true, span: 6 }),
-      asked("unitType", { auto: true, span: 6 }),
-      asked("supportiveServicesFunder", { auto: true, span: 6 }),
-      asked("projectBasedRentalAssistance", { auto: true, span: 6 }),
+      asked("population", { span: 12 }),
+      asked("unitType", { span: 12 }),
+      asked("supportiveServicesFunder"),
+      asked("projectBasedRentalAssistance"),
       asked("tenantBasedRentalAssistance", { span: 12 }),
     ],
   },
@@ -306,7 +292,7 @@ export function applicantForm(canSeeClient: boolean): ApplicantFormSection[] {
 
 /**
  * The client information sections (emergency contacts, demographics, veteran status, data quality):
- * the ones only people with client information fill in. Not the SSN, an application's own column: a resident's goes on their profile.
+ * Add resident asks them too. Not the SSN, an application's own column: a resident's goes on their profile.
  */
 export function clientInfoSections(): readonly ApplicantFormSection[] {
   return FORM.filter((s) => s.restricted && s.fields.some((f) => !f.own));
@@ -315,128 +301,6 @@ export function clientInfoSections(): readonly ApplicantFormSection[] {
 /** The client information keys an application holds, and the ones only clients.view sees. */
 const CLIENT_KEYS = new Set(FORM.flatMap((s) => s.fields.filter((f) => !f.own).map((f) => f.key)));
 const RESTRICTED_KEYS = new Set(FORM.filter((s) => s.restricted).flatMap((s) => s.fields.map((f) => f.key)));
-/** Asked before 2026-12-22: an answer on file is kept (and goes to the resident), but can't be set any more. */
-const RETIRED_KEYS = new Set(["repeatReferral"]);
-
-// ── The unit, and what it fills in ───────────────────────────────────────
-
-type UnitRow = Pick<Unit, "id" | "siteId" | "label" | "unitType" | "program" | "active">;
-/** The client information keys a unit fills in (the `auto` ones that aren't columns). */
-const AUTO_KEYS = FORM.flatMap((s) => s.fields.filter((f) => f.auto && !f.own).map((f) => f.key));
-
-/** A value as client information stores it, or null when it isn't one of its choices any more. */
-function storable(key: string, raw: unknown): ClientValue | null {
-  if (raw === null || raw === undefined) return null;
-  try {
-    return parseClientValue(clientField(key)!, raw);
-  } catch {
-    return null;
-  }
-}
-
-/**
- * What a unit says about anyone referred for it: its program and type, and
- * what the program means (clientFields ProgramFit, from the SH Units workbook).
- * A unit with no program yet leaves the rest blank until it's set (Units page).
- */
-export function unitFacts(u: Pick<Unit, "unitType" | "program">): { program: string | null; referralSource: string | null; client: ClientValues } {
-  const fit = programFit(u.program);
-  const client: ClientValues = {};
-  const facts: Record<string, unknown> = {
-    unitType: u.unitType,
-    population: fit?.population,
-    supportiveServicesFunder: fit?.supportiveServicesFunder,
-    projectBasedRentalAssistance: fit?.projectBasedRentalAssistance,
-    referralSystem: fit?.referralSystem,
-  };
-  for (const key of AUTO_KEYS) {
-    const v = storable(key, facts[key]);
-    if (v !== null) client[key] = v;
-  }
-  return { program: u.program, referralSource: storable("referralSource", fit?.referralSource) as string | null, client };
-}
-type UnitFacts = ReturnType<typeof unitFacts>;
-
-const livedIn = (unitId: string) => prisma.tenant.count({ where: { unitId, status: "active" } });
-
-/** The unit someone is being referred for: at this site, in use, and vacant (or a household site's, to join the people there). */
-async function unitFor(site: UnitSite, raw: unknown): Promise<UnitRow> {
-  if (typeof raw !== "string" || !raw) throw badRequest("Pick the unit they're referred for.");
-  const unit = await prisma.unit.findFirst({ where: { id: raw, siteId: site.id } });
-  if (!unit) throw badRequest(`That unit isn't at ${site.name}. Pick one that is.`);
-  if (!unit.active) throw badRequest(`Unit ${unit.label} is retired. Pick another.`);
-  if (!site.households && (await livedIn(unit.id))) throw badRequest(`Someone lives in ${unit.label}. Pick a vacant unit.`);
-  return unit;
-}
-
-/**
- * The units someone can be referred for at a site, each with what it fills in:
- * the vacant ones and, at a household site, the ones lived in too (to join that
- * household). `applicants`: how many open applicants it has already.
- */
-export async function applicantUnits(site: UnitSite) {
-  const [units, counts] = await Promise.all([
-    unitsAt([site.id]),
-    prisma.applicant.groupBy({ by: ["unitId"], where: { siteId: site.id, stage: { in: [...OPEN_STAGES] }, unitId: { not: null } }, _count: true }),
-  ]);
-  const applying = new Map(counts.map((c) => [c.unitId, c._count]));
-  return units
-    .filter((u) => u.vacant || site.households)
-    .map((u) => {
-      const f = unitFacts(u);
-      return {
-        id: u.id,
-        label: u.label,
-        unitType: u.unitType,
-        program: u.program,
-        vacant: u.vacant,
-        vacantSince: u.vacantSince,
-        status: u.vacancy?.status ?? null,
-        readyOn: u.vacancy?.readyOn ?? null,
-        /** Lived in: whose household they'd join. */
-        head: u.vacant ? null : u.occupants[0].displayName,
-        applicants: applying.get(u.id) ?? 0,
-        fills: { program: f.program, referralSource: f.referralSource, ...f.client } as Record<string, ClientValue | null>,
-      };
-    });
-}
-
-/** A unit's program or type changed: its open applicants' answers follow. */
-export async function refreshApplicantsOf(unitId: string): Promise<void> {
-  const unit = await prisma.unit.findUnique({ where: { id: unitId } });
-  if (!unit) return;
-  const facts = unitFacts(unit);
-  for (const { id } of await prisma.applicant.findMany({ where: { unitId, stage: { in: [...OPEN_STAGES] } }, select: { id: true } })) {
-    // Again if someone saved the application in between.
-    for (let tries = 0; tries < 3; tries++) {
-      const a = await prisma.applicant.findUniqueOrThrow({ where: { id } });
-      const client = withFacts(clientOf(a), facts);
-      const json = Object.keys(client).length ? JSON.stringify(client) : null;
-      if (a.program === facts.program && a.referralSource === facts.referralSource && a.client === json) break;
-      const saved = await prisma.applicant.updateMany({
-        where: { id, version: a.version },
-        data: { program: facts.program, referralSource: facts.referralSource, client: json, version: { increment: 1 } },
-      });
-      if (saved.count) break;
-    }
-  }
-}
-
-/** Answers with the unit's in place of whatever they said before. */
-function withFacts(values: ClientValues, facts: UnitFacts): ClientValues {
-  const next = { ...values };
-  for (const key of AUTO_KEYS) {
-    if (facts.client[key] === undefined) delete next[key];
-    else next[key] = facts.client[key];
-  }
-  return next;
-}
-
-/** The unit's own fields can be sent back as they are (or blank), never as something else. */
-function refuseChanged(label: string, sent: unknown, fact: unknown) {
-  if (sent === undefined || sent === null || sent === "" || (Array.isArray(sent) && !sent.length)) return;
-  if (JSON.stringify(sent) !== JSON.stringify(fact ?? null)) throw badRequest(`${label} comes from the unit, so it can't be changed here. Pick another unit, or change this one on the Units page.`);
-}
 
 /** The intake answers on file. A row that won't parse reads as empty rather than breaking the page. */
 export function clientOf(a: Pick<Applicant, "client">): ClientValues {
@@ -458,20 +322,14 @@ export function clientFor(values: ClientValues, canSeeClient: boolean): ClientVa
  * Apply the intake answers sent to the ones on file: each key sent is set (null
  * or "" clears it), the rest are kept, and answers that stop applying (an
  * "Other" box once Other is unticked) go. Client information is changed only
- * with clients.view. What the unit fills in (`facts`) replaces whatever was
- * there; without a unit it stays as it is. Returns the JSON to store and the
- * labels of what changed.
+ * with clients.view. Returns the JSON to store and the labels of what changed.
  */
-function nextClient(raw: unknown, before: ClientValues, canSeeClient: boolean, facts: UnitFacts | null): { json: string | null; changed: string[] } {
-  if (raw !== undefined && raw !== null && (typeof raw !== "object" || Array.isArray(raw))) throw badRequest("client: expected the answers as { key: value }.");
+function nextClient(raw: unknown, before: ClientValues, canSeeClient: boolean): { json: string | null; changed: string[] } | null {
+  if (raw === undefined) return null;
+  if (raw !== null && (typeof raw !== "object" || Array.isArray(raw))) throw badRequest("client: expected the answers as { key: value }.");
   const sent = (raw ?? {}) as Record<string, unknown>;
-  const next: ClientValues = facts ? withFacts(before, facts) : { ...before };
+  const next: ClientValues = { ...before };
   for (const [key, value] of Object.entries(sent)) {
-    if (AUTO_KEYS.includes(key)) {
-      if (facts || JSON.stringify(value ?? null) !== JSON.stringify(before[key] ?? null)) refuseChanged(clientField(key)!.label, value, facts?.client[key]);
-      continue;
-    }
-    if (RETIRED_KEYS.has(key) && JSON.stringify(value ?? null) === JSON.stringify(before[key] ?? null)) continue;
     if (!CLIENT_KEYS.has(key)) throw badRequest(`"${key}" isn't asked of applicants.`);
     if (RESTRICTED_KEYS.has(key) && !canSeeClient) throw new HttpError(403, "Only people who can see client information can change demographics, veteran status, emergency contacts or data quality.");
     // Sent back as it was: kept, even an answer that's no longer a choice (veteran status
@@ -489,7 +347,6 @@ function nextClient(raw: unknown, before: ClientValues, canSeeClient: boolean, f
   }
   for (const key of Object.keys(next)) {
     const f = clientField(key);
-    if (RETIRED_KEYS.has(key)) continue;
     if (!f || !CLIENT_KEYS.has(key) || !fieldApplies(f as ClientField, next)) delete next[key];
   }
   const changed = [...new Set([...Object.keys(before), ...Object.keys(next)])]
@@ -502,19 +359,11 @@ function nextClient(raw: unknown, before: ClientValues, canSeeClient: boolean, f
 
 type Ctx = { actor: Actor; userId: string | null; byName: string; canSeeClient?: boolean };
 type SiteRow = Pick<Site, "id" | "code" | "name">;
-/** A site as adding, moving and moving in need it: whether its units hold households. */
-type UnitSite = SiteRow & { households: boolean };
 /** An application document's columns without its bytes. */
 export const APPLICANT_DOC_SELECT = { id: true, item: true, name: true, mime: true, size: true, createdAt: true, createdByName: true } satisfies Prisma.ApplicantDocumentSelect;
 type DocRow = Prisma.ApplicantDocumentGetPayload<{ select: typeof APPLICANT_DOC_SELECT }>;
-const UNIT_SELECT = {
-  id: true, label: true, unitType: true, program: true, active: true, vacancyStatus: true, readyOn: true,
-  site: { select: { households: true } },
-  _count: { select: { tenants: { where: { status: "active" } } } },
-} satisfies Prisma.UnitSelect;
-type LinkedUnit = Prisma.UnitGetPayload<{ select: typeof UNIT_SELECT }>;
-type WithSteps = Applicant & { steps: ApplicantStep[]; contacts: ApplicantContact[]; members: ApplicantMember[]; documents: DocRow[]; unit: LinkedUnit | null };
-const WITH_ALL = { steps: true, contacts: true, members: true, documents: { where: { removedAt: null }, select: APPLICANT_DOC_SELECT }, unit: { select: UNIT_SELECT } } as const;
+type WithSteps = Applicant & { steps: ApplicantStep[]; contacts: ApplicantContact[]; members: ApplicantMember[]; documents: DocRow[] };
+const WITH_ALL = { steps: true, contacts: true, members: true, documents: { where: { removedAt: null }, select: APPLICANT_DOC_SELECT } } as const;
 
 const conflict = () => new HttpError(409, "Someone else changed this applicant while you were working on it. Reload and try again.");
 
@@ -527,9 +376,6 @@ export interface ApplicantDetails {
   dateOfBirth?: unknown;
   phone?: unknown;
   email?: unknown;
-  /** The unit they're referred for: fills in program, referralSource and the client keys marked auto. */
-  unitId?: unknown;
-  /** From the unit: may be sent back as it is, not changed. */
   program?: unknown;
   referralSource?: unknown;
   referralAgency?: unknown;
@@ -549,7 +395,7 @@ const DETAIL_KEYS = [
 /** How an edit's summary names each field. */
 const FIELD_WORDS: Record<string, string> = {
   firstName: "first name", middleName: "middle name", lastName: "last name", preferredName: "preferred name", dateOfBirth: "date of birth",
-  phone: "phone", email: "email", unit: "unit", program: "program", referralSource: "referral source", referralAgency: "referred by",
+  phone: "phone", email: "email", program: "program", referralSource: "referral source", referralAgency: "referred by",
   referralDate: "referral date", eligibilityNotes: "eligibility notes", siteId: "site", ssn: "Social Security Number",
 };
 
@@ -576,13 +422,16 @@ function nextSsn(raw: unknown, a: Pick<Applicant, "id" | "ssn"> | null, canSeeCl
 
 const text = (raw: unknown, max: number) => (typeof raw === "string" && raw.trim() ? raw.trim().slice(0, max) : null);
 
+/** A program at this site, or null. */
+const programAt = (site: Pick<Site, "code">, value: string | null | undefined) =>
+  Boolean(value && programs().some((p) => p.value === value && p.site === site.code));
+
 /**
- * Check what was sent. Contact and date of birth are checked as client
- * information checks them, so moving in can copy them over as they are; the
- * program and referral source are the unit's (`facts`). `partial`: only the
- * fields sent change; null or "" clears one that isn't required.
+ * Check what was sent. Contact, date of birth, program and referral source are
+ * checked as client information checks them, so accepting can copy them over
+ * as they are. `partial`: only the fields sent change; null or "" clears one.
  */
-function cleanDetails(input: ApplicantDetails, facts: UnitFacts | null, partial: boolean): Prisma.ApplicantUncheckedUpdateInput {
+function cleanDetails(input: ApplicantDetails, site: SiteRow, partial: boolean): Prisma.ApplicantUncheckedUpdateInput {
   const out: Prisma.ApplicantUncheckedUpdateInput = {};
   const has = (k: keyof ApplicantDetails) => !partial || input[k] !== undefined;
   const asClient = (key: string, raw: unknown) => {
@@ -613,16 +462,16 @@ function cleanDetails(input: ApplicantDetails, facts: UnitFacts | null, partial:
   }
   if (has("phone")) out.phone = asClient("phone", input.phone) as string | null;
   if (has("email")) out.email = asClient("email", input.email) as string | null;
-  if (facts) {
-    refuseChanged("Program", input.program, facts.program);
-    refuseChanged("Referral source", input.referralSource, facts.referralSource);
-    out.program = facts.program;
-    out.referralSource = facts.referralSource;
+  if (has("program")) {
+    const v = asClient("program", input.program) as string | null;
+    if (v && !programAt(site, v)) throw badRequest(`"${v}" isn't one of ${site.name}'s programs.`);
+    out.program = v;
   }
+  if (has("referralSource")) out.referralSource = asClient("referralSource", input.referralSource) as string | null;
   if (has("referralAgency")) out.referralAgency = text(input.referralAgency, 255);
   if (has("referralDate")) {
-    if (input.referralDate === null || input.referralDate === undefined || input.referralDate === "") throw badRequest("Referral received: pick the day it came in.");
-    out.referralDate = day(moveDate(input.referralDate, "Referral received"));
+    const raw = input.referralDate;
+    out.referralDate = raw === null || raw === undefined || raw === "" ? null : day(moveDate(raw, "Referral date"));
   }
   if (has("eligibilityNotes")) out.eligibilityNotes = text(input.eligibilityNotes, 4000);
   return out;
@@ -635,14 +484,13 @@ type ResidentRow = { id: string; firstName: string; lastName: string; preferredN
 const daysBetween = (from: Date, to: Date) => Math.round((to.getTime() - from.getTime()) / 86_400_000);
 
 /**
- * Where they stand: still in the pipeline, or done. They go on the roster when
- * they move in; someone accepted before 2026-12-22 (or whose unit was taken as
- * they were moving in) is on it and still open until they do.
+ * Where they stand: still in the pipeline, or done. Someone accepted stays open
+ * until they move in (PlanStreet's outcome "Moved In"), or leaves the roster first.
  */
 function outcomeOf(a: Applicant, resident: ResidentRow | null): { open: boolean; outcome: string | null } {
   if (isOpen(a.stage)) return { open: true, outcome: null };
-  if (a.stage !== "accepted") return { open: false, outcome: stageLabel(a.stage) };
-  if (!resident || resident.status !== "active") return { open: false, outcome: "Discharged" };
+  if (a.stage !== "accepted") return { open: false, outcome: STAGE_LABELS[a.stage as Stage] ?? a.stage };
+  if (!resident || resident.status !== "active") return { open: false, outcome: "Removed from the roster" };
   return resident.movedIn ? { open: false, outcome: "Moved in" } : { open: true, outcome: "Waiting to move in" };
 }
 
@@ -651,23 +499,12 @@ export function applicantOut(a: WithSteps, extra: { siteName?: string; resident?
   const resident = extra.resident ?? null;
   const dob = a.dateOfBirth ? ymd(a.dateOfBirth) : null;
   const outcome = outcomeOf(a, resident);
+  // Once they've moved in or left, nothing is pending: a tag left from before doesn't count.
+  const waiting = outcome.open && a.waitingOn ? a.waitingOn : null;
   return {
     id: a.id,
     siteId: a.siteId,
     siteName: extra.siteName ?? null,
-    unitId: a.unitId,
-    /** The unit they're referred for. problem: it can't be theirs any more, while they're still applying. */
-    unit: a.unit
-      ? {
-          id: a.unit.id,
-          label: a.unit.label,
-          unitType: a.unit.unitType,
-          vacant: a.unit._count.tenants === 0,
-          status: a.unit._count.tenants ? null : a.unit.vacancyStatus,
-          readyOn: a.unit._count.tenants || !a.unit.readyOn ? null : ymd(a.unit.readyOn),
-          problem: !isOpen(a.stage) ? null : !a.unit.active ? ("retired" as const) : a.unit._count.tenants && !a.unit.site.households ? ("filled" as const) : null,
-        }
-      : null,
     program: a.program,
     firstName: a.firstName,
     middleName: a.middleName,
@@ -687,13 +524,18 @@ export function applicantOut(a: WithSteps, extra: { siteName?: string; resident?
     /** Every intake answer: the routes leave out client information for people without clients.view (clientFor). */
     client: clientOf(a),
     stage: a.stage,
-    stageLabel: a.stage === "accepted" && resident?.movedIn ? "Moved in" : stageLabel(a.stage),
+    stageLabel: STAGE_LABELS[a.stage as Stage] ?? a.stage,
     stageDate: ymd(a.stageDate),
     daysInStage: Math.max(0, daysBetween(a.stageDate, today)),
     viewingDate: a.viewingDate ? ymd(a.viewingDate) : null,
     outcomeReason: a.outcomeReason,
     ...outcome,
-    /** Move-in scheduled: the day they're due to move in (kept after, as the plan they had). */
+    /** What they're held up by (WAITING_ON), and since when: only while they're open. */
+    waitingOn: waiting,
+    waitingLabel: waiting && isWaitingOn(waiting) ? WAITING_ON[waiting].label : null,
+    waitingSince: waiting && a.waitingSince ? ymd(a.waitingSince) : null,
+    waitingDays: waiting && a.waitingSince ? Math.max(0, daysBetween(a.waitingSince, today)) : null,
+    /** Accepted: the day they're due to move in (kept after, as the plan they had). */
     moveInPlanned: a.moveInPlanned ? ymd(a.moveInPlanned) : null,
     caseLead: extra.lead
       ? { id: extra.lead.id, name: extra.lead.name, active: extra.lead.status === "active" }
@@ -704,9 +546,9 @@ export function applicantOut(a: WithSteps, extra: { siteName?: string; resident?
     contacts: [...a.contacts]
       .sort((x, y) => y.date.getTime() - x.date.getTime() || y.createdAt.getTime() - x.createdAt.getTime())
       .map((c) => ({ id: c.id, date: ymd(c.date), method: c.method, result: c.result, note: c.note, byName: c.byName, at: c.createdAt })),
-    /** The intake and lease packets (APPLICANT_DOCUMENTS). */
-    documents: packetsOut(a, a.documents),
-    /** Who's applying with them (household sites), in order; residentId once they've moved in. */
+    /** The document checklist (APPLICANT_DOCUMENTS). */
+    documents: checklistOut(a, a.documents),
+    /** Who's applying with them (household sites), in order; residentId once accepted. */
     household: [...a.members]
       .sort((x, y) => x.sortOrder - y.sortOrder)
       .map((m) => {
@@ -742,7 +584,7 @@ export function applicantOut(a: WithSteps, extra: { siteName?: string; resident?
 function stepLabel(s: ApplicantStep): string {
   switch (s.kind) {
     case "waiting":
-      return s.detail ? `Waiting on ${WAITING_WORDS[s.detail] ?? s.detail}` : "No longer waiting";
+      return s.detail ? `Waiting on ${waitingWords(s.detail)}` : "No longer waiting";
     case "plan":
       return s.detail ? "Move-in planned" : "Planned move-in cleared";
     case "lead":
@@ -750,7 +592,7 @@ function stepLabel(s: ApplicantStep): string {
     case "household":
       return s.detail && s.detail !== "0" ? `Household: ${Number(s.detail) + 1} people` : "Applying on their own";
     default:
-      return s.stage === "accepted" && s.detail === "moved_in" ? "Moved in" : stageLabel(s.stage);
+      return STAGE_LABELS[s.stage as Stage] ?? s.stage;
   }
 }
 
@@ -813,14 +655,13 @@ export async function listApplicants(sites: SiteRow[], filters: { stage?: Stage 
 
 // ── Changes ──────────────────────────────────────────────────────────────
 
-export async function createApplicant(ctx: Ctx, site: UnitSite, input: ApplicantDetails) {
-  const unit = await unitFor(site, input.unitId);
-  const facts = unitFacts(unit);
-  const data = cleanDetails(input, facts, false) as Prisma.ApplicantUncheckedCreateInput;
-  data.unitId = unit.id;
-  data.client = nextClient(input.client, {}, Boolean(ctx.canSeeClient), facts).json;
+export async function createApplicant(ctx: Ctx, site: SiteRow, input: ApplicantDetails) {
+  const data = cleanDetails(input, site, false) as Prisma.ApplicantUncheckedCreateInput;
+  const answers = nextClient(input.client, {}, Boolean(ctx.canSeeClient));
+  if (answers) data.client = answers.json;
   const ssn = nextSsn(input.ssn, null, Boolean(ctx.canSeeClient));
-  const on = data.referralDate as Date;
+  // The referral's day is the day they were referred; without one, today.
+  const on = data.referralDate instanceof Date ? data.referralDate : day(todayNY());
   // The SSN is bound to the row it's on, so it's sealed once the row has its id.
   const a = await prisma.$transaction(async (tx) => {
     const made = await tx.applicant.create({
@@ -841,39 +682,27 @@ export async function createApplicant(ctx: Ctx, site: UnitSite, input: Applicant
     actor: ctx.actor,
     action: "applicant.created",
     siteId: site.id,
-    summary: `Added applicant ${displayName(a)} for ${unit.label} at ${site.name}${a.referralSource ? `, referred by ${a.referralSource}` : ""}`,
+    summary: `Added applicant ${displayName(a)} at ${site.name}${a.referralSource ? `, referred by ${a.referralSource}` : ""}`,
   });
   return viewOf(a.id);
 }
 
-/** Change their details, the unit they're referred for, or the site. */
-export async function updateApplicant(ctx: Ctx, a: Applicant & { site: UnitSite }, version: number, input: ApplicantDetails, toSite?: UnitSite) {
+/** Change their details, or the site they're applying to. */
+export async function updateApplicant(ctx: Ctx, a: Applicant & { site: SiteRow }, version: number, input: ApplicantDetails, toSite?: SiteRow) {
   if (a.version !== version) throw conflict();
   const moving = Boolean(toSite && toSite.id !== a.siteId);
   if (moving && a.stage === "accepted") throw badRequest(`${displayName(a)} is on ${a.site.name}'s roster already. Use Transfer on their page to move them.`);
   const site = moving ? toSite! : a.site;
-  // Another site means another unit; the one they have needs no second check.
-  const before = a.unitId ? await prisma.unit.findUnique({ where: { id: a.unitId } }) : null;
-  const switching = moving || (input.unitId !== undefined && (input.unitId || null) !== a.unitId);
-  if (switching && a.stage === "accepted") throw badRequest(`${displayName(a)} is on the roster already: their unit is changed there.`);
-  if (switching && !input.unitId) throw badRequest(`Pick the unit they're referred for at ${site.name}.`);
-  const unit = switching ? await unitFor(site, input.unitId) : before;
-  if (switching && (await livedIn(unit!.id)) && (await prisma.applicantMember.count({ where: { applicantId: a.id } }))) throw joinsAlone(displayName(a), unit!.label);
-  const facts = unit ? unitFacts(unit) : null;
-  if (!facts) {
-    refuseChanged("Program", input.program, a.program);
-    refuseChanged("Referral source", input.referralSource, a.referralSource);
+  const data = cleanDetails(input, site, true);
+  if (moving) {
+    data.siteId = site.id;
+    // A program belongs to a building: one that isn't the new site's goes.
+    if (data.program === undefined && a.program && !programAt(site, a.program)) data.program = null;
   }
-  const data = cleanDetails(input, facts, true);
-  if (moving) data.siteId = site.id;
   const changes: Record<string, unknown> = diff(a as unknown as Record<string, unknown>, data as Record<string, unknown>, [...DETAIL_KEYS, "siteId"]);
-  if (switching) {
-    data.unitId = unit!.id;
-    changes.unit = { from: before?.label ?? null, to: unit!.label };
-  }
   // The intake answers: which changed, never what they say (client information stays off the audit log).
-  const answers = nextClient(input.client, clientOf(a), Boolean(ctx.canSeeClient), facts);
-  if (answers.changed.length) {
+  const answers = nextClient(input.client, clientOf(a), Boolean(ctx.canSeeClient));
+  if (answers?.changed.length) {
     data.client = answers.json;
     changes.intakeAnswers = answers.changed;
   }
@@ -895,7 +724,7 @@ export async function updateApplicant(ctx: Ctx, a: Applicant & { site: UnitSite 
     siteId: site.id,
     summary: moving
       ? `Moved applicant ${name} from ${a.site.name} to ${site.name}`
-      : `Updated applicant ${name} (${[...Object.keys(changes).filter((k) => k !== "intakeAnswers").map((k) => FIELD_WORDS[k] ?? k), ...answers.changed.map((l) => l.toLowerCase())].join(", ")})`,
+      : `Updated applicant ${name} (${[...Object.keys(changes).filter((k) => k !== "intakeAnswers").map((k) => FIELD_WORDS[k] ?? k), ...(answers?.changed ?? []).map((l) => l.toLowerCase())].join(", ")})`,
     changes,
   });
   return viewOf(a.id);
@@ -909,48 +738,32 @@ function viewingDay(raw: unknown): string {
   return raw;
 }
 
-/** A day they can be due to move in: not long past, not more than a year ahead. */
-function plannedDay(raw: unknown): string {
-  if (typeof raw !== "string" || !/^\d{4}-\d{2}-\d{2}$/.test(raw) || Number.isNaN(day(raw).getTime())) throw badRequest("Move-in: pick the day they're due to move in.");
-  const today = todayNY();
-  if (raw < addDays(today, -30) || raw > addDays(today, 365)) throw badRequest("Move-in: pick a day within a year of today.");
-  return raw;
-}
-
-/** Statuses that hold a day of their own, so moving to the one they're at sets a new day (another viewing). */
-const DATED: readonly Stage[] = ["viewing_scheduled", "move_in_scheduled"];
-
 /**
- * Change their referral status: any of the open ones once they're eligible (in
- * any order: a mistake goes back the same way), returned with a reason, or
- * reopened. Past Referred they need their intake packet on file. Once they've
- * moved in they're a resident, and their page is where things change.
+ * Move them to another stage: forward, back (a mistake), closed with a reason,
+ * or reopened from closed. Once accepted they're a resident, and their page is
+ * where things change.
  */
 export async function moveApplicant(
   ctx: Ctx,
-  a: Applicant & { site: UnitSite },
-  input: { version: number; stage: unknown; date?: unknown; viewingDate?: unknown; moveInDate?: unknown; reason?: unknown; note?: unknown }
+  a: Applicant & { site: SiteRow },
+  input: { version: number; stage: unknown; date?: unknown; viewingDate?: unknown; reason?: unknown; note?: unknown }
 ) {
   if (a.version !== input.version) throw conflict();
   const name = displayName(a);
-  if (a.stage === "accepted") throw badRequest(`${name} is on the roster. Anything else happens on their resident page.`);
+  if (a.stage === "accepted") throw badRequest(`${name} was accepted and is on the roster. Anything else happens on their resident page.`);
   const stage = input.stage;
-  if (stage === "accepted") throw badRequest("Use Move in to put them in their unit.");
-  if (!canMoveTo(stage)) throw badRequest("Pick a referral status.");
-  if (stage === a.stage && !DATED.includes(stage)) throw badRequest(`${name} is already at ${STAGE_LABELS[stage]}.`);
-  if (isOpen(stage) && stage !== "referred" && !(await hasPacket(a, "intake"))) throw badRequest(`Upload ${name}'s intake packet first.`);
-  if (stage === "move_in_scheduled") {
-    if (!a.unitId) throw badRequest(`Pick ${name}'s unit first.`);
-    await unitFor(a.site, a.unitId);
-  }
+  if (stage === "accepted") throw badRequest("Use Accept to put them on the roster.");
+  if (!isStage(stage)) throw badRequest("Pick a stage.");
+  // Rescheduling a viewing is a move to the same stage; nothing else is.
+  if (stage === a.stage && stage !== "viewing_scheduled") throw badRequest(`${name} is already at ${STAGE_LABELS[stage]}.`);
   const date = moveDate(input.date === undefined || input.date === null || input.date === "" ? todayNY() : input.date, "Date");
   const viewing = stage === "viewing_scheduled" ? viewingDay(input.viewingDate) : null;
-  const movingIn = stage === "move_in_scheduled" ? plannedDay(input.moveInDate) : null;
   const note = text(input.note, 2000);
   let reason: string | null = null;
   if (isClosed(stage)) {
     reason = typeof input.reason === "string" ? input.reason : "";
     if (!CLOSE_REASONS[stage].includes(reason)) throw badRequest(`Pick why they're ${STAGE_LABELS[stage].toLowerCase()}.`);
+    if (reason === OTHER && !note) throw badRequest("Say why in the note.");
   }
 
   await prisma.$transaction(async (tx) => {
@@ -960,15 +773,16 @@ export async function moveApplicant(
         stage,
         stageDate: day(date),
         viewingDate: viewing ? day(viewing) : null,
-        moveInPlanned: movingIn ? day(movingIn) : null,
         outcomeReason: reason,
+        // A closed application waits on nothing.
+        ...(isClosed(stage) ? { waitingOn: null, waitingSince: null } : {}),
         updatedById: ctx.userId,
         version: { increment: 1 },
       },
     });
     if (!saved.count) throw conflict();
     await tx.applicantStep.create({
-      data: { applicantId: a.id, stage, detail: movingIn, date: day(date), viewingDate: viewing ? day(viewing) : null, reason, note, byId: ctx.userId, byName: ctx.byName },
+      data: { applicantId: a.id, stage, date: day(date), viewingDate: viewing ? day(viewing) : null, reason, note, byId: ctx.userId, byName: ctx.byName },
     });
   });
 
@@ -977,8 +791,8 @@ export async function moveApplicant(
     actor: ctx.actor,
     action: isClosed(stage) ? "applicant.closed" : reopened ? "applicant.reopened" : "applicant.moved",
     siteId: a.siteId,
-    summary: `${reopened ? "Reopened" : "Moved"} applicant ${name} at ${a.site.name}: ${stageLabel(a.stage)} → ${STAGE_LABELS[stage]}${viewing ? ` (viewing ${viewing})` : ""}${movingIn ? ` (${movingIn})` : ""}${reason ? ` — ${reason}` : ""}`,
-    changes: { stage: [a.stage, stage], date, ...(viewing ? { viewingDate: viewing } : {}), ...(movingIn ? { moveInDate: movingIn } : {}), ...(reason ? { reason } : {}), ...(note ? { note } : {}) },
+    summary: `${reopened ? "Reopened" : "Moved"} applicant ${name} at ${a.site.name}: ${STAGE_LABELS[a.stage as Stage] ?? a.stage} → ${STAGE_LABELS[stage]}${viewing ? ` (viewing ${viewing})` : ""}${reason ? ` — ${reason}` : ""}`,
+    changes: { stage: [a.stage, stage], date, ...(viewing ? { viewingDate: viewing } : {}), ...(reason ? { reason } : {}), ...(note ? { note } : {}) },
   });
   return viewOf(a.id);
 }
@@ -987,8 +801,9 @@ export async function moveApplicant(
  * What their client information starts with: everything the application
  * asked (program fit, demographics, veteran status, emergency contacts, data
  * quality), then date of birth, middle name, contact, program and the referral
- * (services/clientFields.ts keys). A value that no longer passes (a program
- * renamed since) is left out rather than stopping the move-in.
+ * (services/clientFields.ts keys). A value
+ * that no longer passes (a program renamed since) is left out rather than
+ * stopping the accept.
  */
 function clientInfoFrom(a: Applicant, caseLead: string | null): Record<string, unknown> {
   const wanted: Record<string, unknown> = {
@@ -1018,19 +833,28 @@ function clientInfoFrom(a: Applicant, caseLead: string | null): Record<string, u
   return out;
 }
 
-/** How moving in adds the resident: the Add resident route, as the person doing it (routes/applicants.ts). */
+/** How Accept adds the resident: the Add resident route, as the person accepting (routes/applicants.ts). */
 export type AddResident = (body: { site: string; firstName: string; lastName: string; preferredName: string | null }) => Promise<TenantDTO>;
 
-const joinsAlone = (name: string, label: string) =>
-  badRequest(`People already live in ${label}, so ${name} would join their household alone. Add each person moving in as their own applicant, or pick a vacant unit.`);
-
 /**
- * Put them on the roster as not moved in yet: the resident is added, their
- * packets go on their record, their household is added with them and their
- * client information is filled in from the application. The move into the unit
- * is right after (moveInApplicant).
+ * Accept them: they go on the site's roster as not moved in yet (Add resident,
+ * so the roster's own checks, audit and webhooks apply), their client
+ * information is filled from the application, and the applicant points at the
+ * resident. Moving in is next, on the roster.
  */
-async function putOnRoster(ctx: Ctx, a: Applicant & { site: SiteRow }, date: string, addResident: AddResident) {
+export async function acceptApplicant(
+  ctx: Ctx,
+  a: Applicant & { site: SiteRow },
+  input: { version: number; date?: unknown; note?: unknown; moveInPlanned?: unknown },
+  addResident: AddResident
+) {
+  if (a.version !== input.version) throw conflict();
+  const name = displayName(a);
+  if (a.stage === "accepted") throw badRequest(`${name} was accepted already.`);
+  if (!ACCEPT_FROM.includes(a.stage as Stage)) throw badRequest(`Mark ${name} eligible first: only eligible applicants, or ones who've seen the unit, can be accepted.`);
+  const date = moveDate(input.date === undefined || input.date === null || input.date === "" ? todayNY() : input.date, "Accepted on");
+  const note = text(input.note, 2000);
+  const planned = input.moveInPlanned === undefined || input.moveInPlanned === null || input.moveInPlanned === "" ? null : plannedDay(input.moveInPlanned);
   // Their case lead carries over while they still work at the site (the profile would refuse anyone else).
   const lead = a.caseLeadId ? (await caseLeadChoices(a.siteId)).find((u) => u.id === a.caseLeadId) ?? null : null;
   const copy = clientInfoFrom(a, lead?.id ?? null);
@@ -1039,9 +863,9 @@ async function putOnRoster(ctx: Ctx, a: Applicant & { site: SiteRow }, date: str
   const ssn = openApplicantSsn(a);
   if (ssn) copy.ssn = ssn;
 
-  // Claimed first, so two people moving them in at once don't put them on the roster twice.
+  // Claimed first, so two people accepting at once don't put them on the roster twice.
   const claimed = await prisma.applicant.updateMany({
-    where: { id: a.id, version: a.version, stage: a.stage, tenantId: null },
+    where: { id: a.id, version: input.version, stage: { in: [...ACCEPT_FROM] }, tenantId: null },
     data: { version: { increment: 1 } },
   });
   if (!claimed.count) throw conflict();
@@ -1050,13 +874,45 @@ async function putOnRoster(ctx: Ctx, a: Applicant & { site: SiteRow }, date: str
     resident = await addResident({ site: a.siteId, firstName: a.firstName, lastName: a.lastName, preferredName: a.preferredName });
   } catch (err) {
     // Nothing was made: hand the applicant back as it was.
-    await prisma.applicant.updateMany({ where: { id: a.id, version: a.version + 1 }, data: { version: a.version } });
+    await prisma.applicant.updateMany({ where: { id: a.id, version: input.version + 1 }, data: { version: input.version } });
     throw err;
   }
-  await prisma.applicant.update({
-    where: { id: a.id },
-    data: { stage: "accepted", stageDate: day(date), outcomeReason: null, tenantId: resident.id, updatedById: ctx.userId, version: { increment: 1 } },
-  });
+
+  await prisma.$transaction([
+    prisma.applicant.update({
+      where: { id: a.id },
+      data: {
+        stage: "accepted",
+        stageDate: day(date),
+        outcomeReason: null,
+        tenantId: resident.id,
+        moveInPlanned: planned ? day(planned) : null,
+        updatedById: ctx.userId,
+        version: { increment: 1 },
+      },
+    }),
+    prisma.applicantStep.create({ data: { applicantId: a.id, stage: "accepted", date: day(date), note, byId: ctx.userId, byName: ctx.byName } }),
+    ...(planned ? [prisma.applicantStep.create({ data: { ...trackStep(ctx, { ...a, stage: "accepted" }, "plan", planned) } })] : []),
+  ]);
+
+
+  // What they brought for the application goes on their record.
+  let movedDocs: string[] = [];
+  try {
+    movedDocs = await moveDocumentsToResident(ctx, a, resident.id);
+  } catch (err) {
+    console.warn(`[applicants] documents for ${a.id} not moved`, err);
+  }
+  if (movedDocs.length) {
+    await audit({
+      actor: ctx.actor,
+      action: "client.document_added",
+      tenantId: resident.id,
+      siteId: a.siteId,
+      summary: `Added ${movedDocs.length} ${movedDocs.length === 1 ? "document" : "documents"} to ${displayName(resident)}'s record from their application (${movedDocs.join(", ")})`,
+      changes: { documents: movedDocs },
+    });
+  }
 
   // Their household goes on the roster with them, linked to them as head of household.
   const members = await prisma.applicantMember.findMany({ where: { applicantId: a.id }, orderBy: { sortOrder: "asc" } });
@@ -1074,7 +930,7 @@ async function putOnRoster(ctx: Ctx, a: Applicant & { site: SiteRow }, date: str
       }
       added.push(`${who} (${relationWords(m.relation)})`);
     } catch (err) {
-      // One member who can't be added doesn't stop the move-in: they're named, to add by hand.
+      // One member who can't be added doesn't undo the acceptance: they're named, to add by hand.
       console.warn(`[applicants] household member ${m.id} not added`, err);
       missed.push(who);
     }
@@ -1099,203 +955,88 @@ async function putOnRoster(ctx: Ctx, a: Applicant & { site: SiteRow }, date: str
       });
     }
   }
-  return { residentId: resident.id, copied, added, missed };
-}
-
-/**
- * Move them in, with their lease packet on file: onto the roster and into their
- * unit on a day (today or before), household and all. `relation`: joining
- * people who live there (household sites), how they're related to the head.
- *
- * Someone on the roster already (accepted before 2026-12-22, or whose unit was
- * taken in the moment between being added and moving in) only moves into the
- * unit; they may have none linked, so `unitId` picks it.
- */
-export async function moveInApplicant(
-  ctx: Ctx,
-  a: Applicant & { site: UnitSite },
-  input: { version: number; date?: unknown; relation?: unknown; unitId?: unknown },
-  addResident: AddResident,
-  canAccessSite: (siteId: string) => boolean
-) {
-  if (a.version !== input.version) throw conflict();
-  const name = displayName(a);
-  const onRoster = a.stage === "accepted";
-  if (onRoster ? !(await stillOpen(a)) : !isOpen(a.stage)) throw badRequest(onRoster ? `${name} has moved in or left the roster.` : `${name}'s referral was returned. Reopen it first.`);
-  if (a.stage === "referred") throw badRequest(`Say whether ${name} is eligible first.`);
-  if (!onRoster && !(await hasPacket(a, "intake"))) throw badRequest(`Upload ${name}'s intake packet first.`);
-  if (!(await hasPacket(a, "lease"))) throw badRequest(`Upload ${name}'s lease packet first.`);
-  const picked = onRoster && input.unitId ? input.unitId : a.unitId ?? input.unitId;
-  const unit = await unitFor(a.site, picked);
-  const date = moveDate(input.date === undefined || input.date === null || input.date === "" ? todayNY() : input.date, "Move-in date");
-
-  // Joining a household that's there: everything the move-in would refuse, before anyone is added.
-  const joining = (await livedIn(unit.id)) > 0;
-  const relation = joining ? (typeof input.relation === "string" ? input.relation : "") : null;
-  if (joining && !MEMBER_RELATIONS.includes(relation!)) throw badRequest(`Say how ${name} is related to the head of household in ${unit.label}.`);
-  const withThem = onRoster
-    ? await prisma.tenant.count({ where: { householdHeadId: a.tenantId, status: "active", unitId: null } })
-    : await prisma.applicantMember.count({ where: { applicantId: a.id } });
-  if (joining && withThem) throw joinsAlone(name, unit.label);
-
-  const put = onRoster ? { residentId: a.tenantId!, copied: [] as string[], added: [] as string[], missed: [] as string[] } : await putOnRoster(ctx, a, date, addResident);
-
-  // Their packets go on their record.
-  let movedDocs: string[] = [];
-  try {
-    movedDocs = await moveDocumentsToResident(ctx, a, put.residentId);
-  } catch (err) {
-    console.warn(`[applicants] documents for ${a.id} not moved`, err);
-  }
-  if (movedDocs.length) {
-    await audit({
-      actor: ctx.actor,
-      action: "client.document_added",
-      tenantId: put.residentId,
-      siteId: a.siteId,
-      summary: `Added ${movedDocs.length} ${movedDocs.length === 1 ? "document" : "documents"} to ${name}'s record from their application (${movedDocs.join(", ")})`,
-      changes: { documents: movedDocs },
-    });
-  }
-
-  const household = await prisma.tenant.findMany({ where: { householdHeadId: put.residentId, status: "active", unitId: null }, select: { id: true, householdRelation: true } });
-  try {
-    await moveIn(ctx, {
-      unitId: unit.id,
-      date,
-      people: [{ tenantId: put.residentId, relation }, ...household.map((h) => ({ tenantId: h.id, relation: h.householdRelation }))],
-      canAccessSite,
-    });
-  } catch (err) {
-    // On the roster but not in the unit: their application says so, and Move in finishes it.
-    if (!onRoster) await prisma.applicantStep.create({ data: { applicantId: a.id, stage: "accepted", date: day(date), byId: ctx.userId, byName: ctx.byName } });
-    if (err instanceof HttpError) throw new HttpError(409, `${name} is on the roster but not moved in: ${err.message} Reload, then use Move in again.`);
-    throw err;
-  }
-  await prisma.$transaction([
-    prisma.applicant.update({
-      where: { id: a.id },
-      data: { unitId: unit.id, stageDate: day(date), updatedById: ctx.userId, version: { increment: 1 } },
-    }),
-    prisma.applicantStep.create({ data: { applicantId: a.id, stage: "accepted", detail: "moved_in", date: day(date), byId: ctx.userId, byName: ctx.byName } }),
-  ]);
   await audit({
     actor: ctx.actor,
-    action: "applicant.moved_in",
-    tenantId: put.residentId,
+    action: "applicant.accepted",
+    tenantId: resident.id,
     siteId: a.siteId,
-    summary: `Applicant ${name} moved into ${unit.label} at ${a.site.name}${put.added.length ? `, with ${put.added.join(", ")}` : ""}`,
-    changes: { date, unit: unit.label, ...(put.added.length ? { household: put.added } : {}) },
+    summary: `Accepted applicant ${name} at ${a.site.name}: on the roster, not moved in yet${planned ? `, moving in ${planned}` : ""}${added.length ? `, with ${added.join(", ")}` : ""}`,
+    // On the resident's History, which everyone at the site reads: the day, not the note.
+    changes: { date, ...(planned ? { moveInPlanned: planned } : {}), ...(added.length ? { household: added } : {}) },
   });
-  return { applicant: await viewOf(a.id), residentId: put.residentId, copied: put.copied, household: { added: put.added.length, missed: put.missed }, documents: movedDocs.length };
+  return { applicant: await viewOf(a.id), resident, copied, household: { added: added.length, missed }, documents: movedDocs.length };
 }
 
-/**
- * Before the roster's own Move in: someone who came as an applicant goes in from
- * their application, which asks for the lease packet. (Anyone who has lived in
- * a unit before is past that.)
- */
-export async function assertLeasePackets(tenantIds: string[]): Promise<void> {
-  if (!tenantIds.length) return;
-  const came = await prisma.applicant.findMany({ where: { tenantId: { in: tenantIds }, stage: "accepted" } });
-  for (const a of came) {
-    if (marksOf(a.documentStatus).has("lease") || (await prisma.stay.count({ where: { tenantId: a.tenantId! } }))) continue;
-    throw badRequest(`Move ${displayName(a)} in from their application (Roster → Applicants), where their lease packet is uploaded.`);
-  }
-}
-
-// ── Documents: the intake and lease packets ──────────────────────────────
+// ── Documents: the checklist of what's needed to move in ─────────────────
 
 /**
- * The two files an application holds (2026-12-19): one intake packet, asked
- * for as the referral is added, and one lease packet, for moving in. kind: where
- * the file lands on the resident's record (services/clientDocuments.ts
- * DOCUMENT_KINDS) when they move in. contains: what must be in it.
+ * What an application needs before move-in. kind: where the file lands on the
+ * resident's record (services/clientDocuments.ts DOCUMENT_KINDS) when they're accepted.
  */
 export const APPLICANT_DOCUMENTS = [
-  {
-    key: "intake",
-    label: "Intake packet",
-    kind: "intake",
-    hint: "One file with all five documents.",
-    contains: ["Photo ID", "Social Security card", "Proof of income", "HRA approval letter", "Proof of disability or homelessness"],
-  },
-  { key: "lease", label: "Lease packet", kind: "lease", hint: "One file with the signed lease and everything signed with it.", contains: [] },
-] as const satisfies readonly { key: string; label: string; kind: string; hint: string; contains: readonly string[] }[];
-export type Packet = (typeof APPLICANT_DOCUMENTS)[number]["key"];
-/** Before 2026-12-22 the packet's papers were uploaded one by one: those files stay on the application, and go with them. */
-const OLD_DOCUMENTS = [
-  { key: "id", label: "Photo ID", kind: "id" },
-  { key: "ssn", label: "Social Security card", kind: "id" },
-  { key: "income", label: "Proof of income", kind: "income" },
-  { key: "approval", label: "HRA approval letter", kind: "benefits" },
-  { key: "eligibility", label: "Proof of disability or homelessness", kind: "medical" },
+  { key: "id", label: "Photo ID", kind: "id", hint: "State ID, driver's license, passport or IDNYC." },
+  { key: "ssn", label: "Social Security card", kind: "id", hint: null },
+  { key: "income", label: "Proof of income", kind: "income", hint: "Benefits letter, pay stubs, or a letter saying there's none." },
+  { key: "approval", label: "HRA approval letter", kind: "benefits", hint: "The supportive housing approval (2010e)." },
+  { key: "eligibility", label: "Proof of disability or homelessness", kind: "medical", hint: "Whatever their program asks for." },
 ] as const;
-const packetOf = (raw: unknown) => APPLICANT_DOCUMENTS.find((d) => d.key === raw) ?? null;
-const docItem = (raw: unknown) => packetOf(raw) ?? OLD_DOCUMENTS.find((d) => d.key === raw) ?? null;
+export type DocumentItem = (typeof APPLICANT_DOCUMENTS)[number]["key"];
+const docItem = (raw: unknown) => APPLICANT_DOCUMENTS.find((d) => d.key === raw) ?? null;
+const DOCUMENT_MARKS = ["have", "not_needed"] as const;
+type DocumentMark = (typeof DOCUMENT_MARKS)[number];
+/** At most this many files on one application (removed ones not counted). */
+const MAX_APPLICANT_FILES = 40;
 
-/** The packets that have gone to the resident's record (Applicant.documentStatus). */
-function marksOf(raw: string | null): Set<Packet> {
-  if (!raw) return new Set();
+
+function marksOf(raw: string | null): Partial<Record<DocumentItem, DocumentMark>> {
+  if (!raw) return {};
   try {
     const v = JSON.parse(raw) as Record<string, unknown>;
-    return new Set(APPLICANT_DOCUMENTS.map((d) => d.key).filter((k) => v?.[k] === "have"));
+    return Object.fromEntries(Object.entries(v ?? {}).filter(([k, m]) => docItem(k) && (DOCUMENT_MARKS as readonly unknown[]).includes(m))) as Partial<Record<DocumentItem, DocumentMark>>;
   } catch {
-    return new Set();
+    return {};
   }
 }
 
-/** Whether a packet is on file: on the application, or gone to the resident's record. */
-const hasPacket = async (a: Applicant, key: Packet) =>
-  marksOf(a.documentStatus).has(key) || (await prisma.applicantDocument.count({ where: { applicantId: a.id, item: key, removedAt: null } })) > 0;
-
 /**
- * The packets, each received or missing, and any papers uploaded one by one
- * before (`earlier`). Files are listed for people with client information; the
- * routes leave them out for anyone else. `missing`: what's holding them up now,
- * the intake packet from the start and the lease packet once a move-in is scheduled.
+ * The checklist: each item received (a file, or marked as seen), not needed, or
+ * missing. missing / needed is what a card says. Files are listed for people with
+ * client information; the routes leave them out for anyone else (fileCount stays).
  */
-function packetsOut(a: Applicant, files: DocRow[]) {
-  const gone = marksOf(a.documentStatus);
-  const newest = (list: DocRow[]) =>
-    [...list]
-      .sort((x, y) => y.createdAt.getTime() - x.createdAt.getTime())
-      .map((f) => ({ id: f.id, label: docItem(f.item)?.label ?? "Document", name: f.name, mime: f.mime, size: f.size, createdAt: f.createdAt, createdByName: f.createdByName }));
+function checklistOut(a: Applicant, files: DocRow[]) {
+  const marks = marksOf(a.documentStatus);
   const items = APPLICANT_DOCUMENTS.map((d) => {
-    const mine = files.filter((f) => f.item === d.key);
-    return { key: d.key, label: d.label, status: mine.length || gone.has(d.key) ? ("received" as const) : ("missing" as const), files: newest(mine) };
+    const mine = files
+      .filter((f) => f.item === d.key)
+      .sort((x, y) => y.createdAt.getTime() - x.createdAt.getTime())
+      .map((f) => ({ id: f.id, name: f.name, mime: f.mime, size: f.size, createdAt: f.createdAt, createdByName: f.createdByName }));
+    const mark = marks[d.key] ?? null;
+    const status = mine.length || mark === "have" ? "received" : mark === "not_needed" ? "not_needed" : "missing";
+    return { key: d.key, label: d.label, hint: d.hint, status, mark, fileCount: mine.length, files: mine };
   });
-  const lacks = (key: Packet) => items.find((i) => i.key === key)!.status === "missing";
-  const missing: Packet[] = [...(isOpen(a.stage) && lacks("intake") ? (["intake"] as const) : []), ...((a.stage === "move_in_scheduled" || a.stage === "accepted") && lacks("lease") ? (["lease"] as const) : [])];
-  return { items, earlier: newest(files.filter((f) => !packetOf(f.item))), missing };
+  return { items, missing: items.filter((i) => i.status === "missing").length, needed: items.filter((i) => i.status !== "not_needed").length };
 }
 
 const notWhileAccepted = (a: Applicant) =>
   badRequest(a.stage === "accepted" ? `${displayName(a)} is on the roster: their documents are on their record.` : `${displayName(a)}'s application is closed.`);
 
-/** Keep a packet: one file each, so a new one takes the place of the one before (kept, marked removed). */
+/** Keep a file for one checklist item (clients.edit, checked by the route). */
 export async function addApplicantDocument(ctx: Ctx, a: Applicant & { site: SiteRow }, input: { item: unknown; name: string; data: unknown }) {
-  const item = packetOf(input.item);
-  if (!item) throw badRequest(`Pick which packet it is: ${APPLICANT_DOCUMENTS.map((d) => d.label).join(" or ")}.`);
-  if (item.key === "lease" ? !(await stillOpen(a)) : !isOpen(a.stage)) throw notWhileAccepted(a);
-  if (item.key === "lease" && a.stage === "referred") throw badRequest(`Say whether ${displayName(a)} is eligible first: the lease packet is for moving in.`);
+  const item = docItem(input.item);
+  if (!item) throw badRequest(`Pick which document it is: ${APPLICANT_DOCUMENTS.map((d) => d.label).join(", ")}.`);
+  if (!isOpen(a.stage)) throw notWhileAccepted(a);
   const file = checkFile(input.name, input.data);
+  if ((await prisma.applicantDocument.count({ where: { applicantId: a.id, removedAt: null } })) >= MAX_APPLICANT_FILES) {
+    throw badRequest(`An application holds up to ${MAX_APPLICANT_FILES} files. Remove one first.`);
+  }
   const storageKey = blobConfigured() ? await putBlob(`applicants/${a.id}`, file.data, file.mime) : null;
-  let replaced = 0;
   try {
-    replaced = await prisma.$transaction(async (tx) => {
-      const old = await tx.applicantDocument.updateMany({
-        where: { applicantId: a.id, item: item.key, removedAt: null },
-        data: { removedAt: new Date(), removedById: ctx.userId, removedByName: ctx.byName.slice(0, 255) },
-      });
-      await tx.applicantDocument.create({
-        data: {
-          applicantId: a.id, item: item.key, name: file.name, mime: file.mime, size: file.data.length,
-          data: storageKey ? null : file.data, storageKey, createdById: ctx.userId, createdByName: ctx.byName.slice(0, 255),
-        },
-      });
-      return old.count;
-    }, CASE_TX);
+    await prisma.applicantDocument.create({
+      data: {
+        applicantId: a.id, item: item.key, name: file.name, mime: file.mime, size: file.data.length,
+        data: storageKey ? null : file.data, storageKey, createdById: ctx.userId, createdByName: ctx.byName.slice(0, 255),
+      },
+    });
   } catch (err) {
     if (storageKey) await deleteBlobs([storageKey]);
     throw err;
@@ -1304,7 +1045,7 @@ export async function addApplicantDocument(ctx: Ctx, a: Applicant & { site: Site
     actor: ctx.actor,
     action: "applicant.document_added",
     siteId: a.siteId,
-    summary: `${replaced ? "Replaced" : "Added"} the ${item.label.toLowerCase()} (${file.name}) on applicant ${displayName(a)}'s application at ${a.site.name}`,
+    summary: `Added ${item.label} (${file.name}) to applicant ${displayName(a)}'s application at ${a.site.name}`,
     changes: { item: item.key, name: file.name, size: file.data.length },
   });
   return viewOf(a.id);
@@ -1328,7 +1069,6 @@ export const applicantDocumentWords = (d: { item: string; name: string }) => `${
 export async function removeApplicantDocument(ctx: Ctx, a: Applicant & { site: SiteRow }, docId: string) {
   if (!isOpen(a.stage)) throw notWhileAccepted(a);
   const doc = await applicantDocument(a, docId);
-  if (doc.item === "intake" && a.stage !== "referred") throw badRequest("An eligible applicant needs an intake packet. Upload the right one and it takes this one's place.");
   await prisma.applicantDocument.update({ where: { id: doc.id }, data: { removedAt: new Date(), removedById: ctx.userId, removedByName: ctx.byName.slice(0, 255) } });
   await audit({
     actor: ctx.actor,
@@ -1341,14 +1081,44 @@ export async function removeApplicantDocument(ctx: Ctx, a: Applicant & { site: S
 }
 
 /**
- * Moving in: their files move to the resident's record, under the kind each maps
- * to (the bytes, or the blob, go with them), and the packets stay received on
- * the application.
+ * Mark a checklist item: "have" (seen, no copy kept here), "not_needed", or null
+ * to clear the mark. While they're open, accepted and not moved in included.
+ */
+export async function markApplicantDocument(ctx: Ctx, a: Applicant & { site: SiteRow }, input: { version: number; item: unknown; mark: unknown }) {
+  if (a.version !== input.version) throw conflict();
+  const item = docItem(input.item);
+  if (!item) throw badRequest("Pick a document on the checklist.");
+  const mark = input.mark === null || input.mark === "" ? null : (DOCUMENT_MARKS as readonly unknown[]).includes(input.mark) ? (input.mark as DocumentMark) : undefined;
+  if (mark === undefined) throw badRequest('Mark it "have" or "not_needed", or clear it.');
+  if (!(await stillOpen(a))) throw badRequest(`${displayName(a)} has moved in or left: the checklist is done.`);
+  const marks = marksOf(a.documentStatus);
+  if ((marks[item.key] ?? null) === mark) return viewOf(a.id);
+  if (mark) marks[item.key] = mark;
+  else delete marks[item.key];
+  const saved = await prisma.applicant.updateMany({
+    where: { id: a.id, version: input.version },
+    data: { documentStatus: JSON.stringify(marks), updatedById: ctx.userId, version: { increment: 1 } },
+  });
+  if (!saved.count) throw conflict();
+  await audit({
+    actor: ctx.actor,
+    action: "applicant.document_marked",
+    siteId: a.siteId,
+    summary: `${item.label} for applicant ${displayName(a)} at ${a.site.name}: ${mark === "have" ? "seen, no copy kept" : mark === "not_needed" ? "not needed" : "back to missing"}`,
+    changes: { item: item.key, mark },
+  });
+  return viewOf(a.id);
+}
+
+/**
+ * Accept: their documents move to the resident's record, under the kind each
+ * checklist item maps to (the bytes, or the blob, go with them), and the items
+ * they covered stay received on the application.
  */
 async function moveDocumentsToResident(ctx: Ctx, a: Applicant, residentId: string): Promise<string[]> {
   const docs = await prisma.applicantDocument.findMany({ where: { applicantId: a.id, removedAt: null }, orderBy: { createdAt: "asc" } });
   const moved: string[] = [];
-  const gone = marksOf(a.documentStatus);
+  const covered = new Set<DocumentItem>();
   for (const d of docs) {
     const item = docItem(d.item);
     await prisma.$transaction([
@@ -1361,10 +1131,13 @@ async function moveDocumentsToResident(ctx: Ctx, a: Applicant, residentId: strin
       prisma.applicantDocument.delete({ where: { id: d.id } }),
     ]);
     moved.push(applicantDocumentWords(d));
-    const packet = packetOf(d.item);
-    if (packet) gone.add(packet.key);
+    if (item) covered.add(item.key);
   }
-  if (docs.length) await prisma.applicant.update({ where: { id: a.id }, data: { documentStatus: JSON.stringify(Object.fromEntries([...gone].map((k) => [k, "have"]))) } });
+  if (covered.size) {
+    const marks = marksOf(a.documentStatus);
+    for (const k of covered) marks[k] = "have";
+    await prisma.applicant.update({ where: { id: a.id }, data: { documentStatus: JSON.stringify(marks) } });
+  }
   return moved;
 }
 
@@ -1378,19 +1151,16 @@ const relationWords = (r: string) => r.replace(/^Head of household's /, "").repl
 /**
  * Who's applying with them, at a household site: the whole list, replaced.
  * Each needs a first name and how they're related to the applicant (who'll be
- * head of household); a date of birth is optional. Once they've moved in the
+ * head of household); a date of birth is optional. Once they're accepted the
  * members are residents, changed on the roster.
  */
-export async function setHousehold(ctx: Ctx, a: Applicant & { site: UnitSite }, input: { version: number; members: unknown }) {
+export async function setHousehold(ctx: Ctx, a: Applicant & { site: SiteRow & { households: boolean } }, input: { version: number; members: unknown }) {
   if (a.version !== input.version) throw conflict();
   const name = displayName(a);
   if (!isOpen(a.stage)) throw badRequest(a.stage === "accepted" ? `${name} is on the roster: change their household there.` : `${name}'s application is closed.`);
   if (!Array.isArray(input.members)) throw badRequest("List the household members.");
   if (input.members.length && !a.site.households) {
     throw badRequest(`Units at ${a.site.name} hold one person. Mark ${a.site.name} as a household site (Admin → Sites) to take household applications.`);
-  }
-  if (input.members.length && a.unitId && (await livedIn(a.unitId))) {
-    throw joinsAlone(name, (await prisma.unit.findUniqueOrThrow({ where: { id: a.unitId }, select: { label: true } })).label);
   }
   if (input.members.length > MAX_MEMBERS) throw badRequest(`List up to ${MAX_MEMBERS} people besides ${name}.`);
   const rows = input.members.map((raw, i) => {
@@ -1437,7 +1207,7 @@ export async function setHousehold(ctx: Ctx, a: Applicant & { site: UnitSite }, 
 // ── Vacancy matching ─────────────────────────────────────────────────────
 
 /** Open applicants for a vacancy, furthest along first. */
-const furthest = (stage: string) => -(OPEN_STAGES as readonly string[]).indexOf(stage);
+const MATCH_ORDER: Record<string, number> = { viewing_scheduled: 0, eligible: 1, eligibility_review: 2, referred: 3 };
 
 function unitTypeOf(raw: string | null | undefined): string | null {
   if (!raw) return null;
@@ -1450,35 +1220,42 @@ function unitTypeOf(raw: string | null | undefined): string | null {
 }
 
 /**
- * Each vacant unit at these sites with the applicants referred for it, furthest
- * along first, and who could move in now from the roster: people on it without
- * a unit (added before everyone came as an applicant, or restored), by the unit
- * type their client information asks for, longest waiting first. A unit with a
+ * Who fits each vacant unit at these sites, by the unit type their client
+ * information asks for: first the people on the roster waiting to move in
+ * (accepted applicants, people added without a unit), longest waiting first, who
+ * can be moved in now; then open applicants, furthest along first. A unit with a
  * program only fits people for that program or with none yet; a unit with no
- * type fits nobody on the roster (there's nothing to match on).
+ * type fits nobody (there's nothing to match on).
  */
 export async function vacancyMatches(siteIds: string[]) {
-  const units = (await unitsAt(siteIds)).filter((u) => u.vacant);
+  const units = (await unitsAt(siteIds)).filter((u) => u.vacant && u.unitType);
   if (!units.length) return [];
   const [waiting, open] = await Promise.all([
     prisma.tenant.findMany({
-      where: { siteId: { in: siteIds }, status: "active", movedIn: false, unitId: null, householdHeadId: null },
+      where: { siteId: { in: siteIds }, status: "active", movedIn: false, unitId: null },
       select: { id: true, siteId: true, firstName: true, lastName: true, preferredName: true, createdAt: true, profile: { select: { data: true, program: true } } },
       orderBy: { createdAt: "asc" },
     }),
     prisma.applicant.findMany({
-      where: { unitId: { in: units.map((u) => u.id) }, stage: { in: [...OPEN_STAGES] } },
-      select: { id: true, unitId: true, firstName: true, lastName: true, preferredName: true, stage: true, referralDate: true, viewingDate: true, moveInPlanned: true },
+      where: { siteId: { in: siteIds }, stage: { in: [...OPEN_STAGES] } },
+      select: { id: true, siteId: true, firstName: true, lastName: true, preferredName: true, stage: true, referralDate: true, program: true, client: true },
     }),
   ]);
-  // The ones who came as applicants move in from their application.
-  const came = new Map(
-    (await prisma.applicant.findMany({ where: { stage: "accepted", tenantId: { in: waiting.map((t) => t.id) } }, select: { id: true, tenantId: true } })).map((a) => [a.tenantId!, a.id])
+  // An accepted applicant's planned move-in, by their resident.
+  const planned = new Map(
+    (
+      await prisma.applicant.findMany({
+        where: { stage: "accepted", tenantId: { in: waiting.map((t) => t.id) }, moveInPlanned: { not: null } },
+        select: { tenantId: true, moveInPlanned: true },
+      })
+    ).map((a) => [a.tenantId!, ymd(a.moveInPlanned!)])
   );
   const fits = (u: { siteId: string; unitType: string | null; program: string | null }, siteId: string, type: string | null, program: string | null) =>
-    u.siteId === siteId && Boolean(type) && type === u.unitType && (!u.program || !program || program === u.program);
+    u.siteId === siteId && type === u.unitType && (!u.program || !program || program === u.program);
   const ready = waiting.map((t) => ({ t, type: unitTypeOf(t.profile?.data), program: t.profile?.program ?? null }));
-  const applying = open.sort((x, y) => furthest(x.stage) - furthest(y.stage) || (x.referralDate?.getTime() ?? 0) - (y.referralDate?.getTime() ?? 0));
+  const applying = open
+    .map((a) => ({ a, type: unitTypeOf(a.client) }))
+    .sort((x, y) => (MATCH_ORDER[x.a.stage] ?? 9) - (MATCH_ORDER[y.a.stage] ?? 9) || (x.a.referralDate?.getTime() ?? 0) - (y.a.referralDate?.getTime() ?? 0));
   return units.map((u) => ({
     unitId: u.id,
     siteId: u.siteId,
@@ -1488,26 +1265,35 @@ export async function vacancyMatches(siteIds: string[]) {
     vacantSince: u.vacantSince,
     ready: ready
       .filter((r) => fits(u, r.t.siteId, r.type, r.program))
-      .map((r) => ({ tenantId: r.t.id, name: displayName(r.t), applicantId: came.get(r.t.id) ?? null })),
+      .map((r) => ({ tenantId: r.t.id, name: displayName(r.t), moveInPlanned: planned.get(r.t.id) ?? null })),
     applicants: applying
-      .filter((x) => x.unitId === u.id)
-      .map((x) => ({
-        id: x.id, name: displayName(x), stage: x.stage, stageLabel: stageLabel(x.stage),
-        viewingDate: x.viewingDate ? ymd(x.viewingDate) : null, moveInPlanned: x.moveInPlanned ? ymd(x.moveInPlanned) : null,
-      })),
+      .filter((x) => fits(u, x.a.siteId, x.type, x.a.program))
+      .map((x) => ({ id: x.a.id, name: displayName(x.a), stage: x.a.stage, stageLabel: STAGE_LABELS[x.a.stage as Stage] ?? x.a.stage })),
   }));
 }
 export type VacancyMatch = Awaited<ReturnType<typeof vacancyMatches>>[number];
 
-// ── Tracking: the case lead and contact tries ────────────────────────────
+// ── Tracking: what they're waiting on, the case lead, the planned move-in, contact tries ──
 
-/** What applicants could be waiting on before 2026-12-22 (it's the referral status now), as their history still says it. */
-const WAITING_WORDS: Record<string, string> = { contact: "contact", documents: "documents", funder: "funder approval" };
+/**
+ * What an open applicant can be held up by, apart from their stage: PlanStreet's
+ * "Trying to contact", "Pending documentation" and "Pending funder approval".
+ * They aren't steps in order (someone can wait on documents, then on the funder,
+ * then be hard to reach again), so they're a tag on the card, not board columns.
+ */
+export const WAITING_ON = {
+  contact: { label: "Contact", hint: "Trying to reach them." },
+  documents: { label: "Documents", hint: "Waiting for their documents." },
+  funder: { label: "Funder approval", hint: "Waiting for the funder to approve them." },
+} as const;
+export type WaitingOn = keyof typeof WAITING_ON;
+const isWaitingOn = (v: unknown): v is WaitingOn => typeof v === "string" && v in WAITING_ON;
+const waitingWords = (v: string) => (isWaitingOn(v) ? WAITING_ON[v].label.toLowerCase() : v);
 
 export const CONTACT_METHODS = ["Phone call", "Text", "Email", "In person", "Through the referral source"] as const;
 export const CONTACT_RESULTS = ["Reached them", "No answer", "Left a message", "Wrong or disconnected number", "No reply yet"] as const;
 
-/** Open, as tracking needs it: in the pipeline, or on the roster and still not moved in. */
+/** Open, as tracking needs it: in the pipeline, or accepted and still not moved in (and on the roster). */
 async function stillOpen(a: Applicant): Promise<boolean> {
   if (isOpen(a.stage)) return true;
   if (a.stage !== "accepted" || !a.tenantId) return false;
@@ -1516,7 +1302,7 @@ async function stillOpen(a: Applicant): Promise<boolean> {
 }
 
 /** One step on their history that isn't a stage move: the stage stays as it is. */
-const trackStep = (ctx: Ctx, a: Applicant, kind: "lead" | "household", detail: string | null, note: string | null = null) => ({
+const trackStep = (ctx: Ctx, a: Applicant, kind: "waiting" | "plan" | "lead" | "household", detail: string | null, note: string | null = null) => ({
   applicantId: a.id,
   kind,
   detail,
@@ -1527,10 +1313,73 @@ const trackStep = (ctx: Ctx, a: Applicant, kind: "lead" | "household", detail: s
   byName: ctx.byName,
 });
 
+/** What they're waiting on now (contact, documents, funder), or null when nothing. */
+export async function setWaiting(ctx: Ctx, a: Applicant & { site: SiteRow }, input: { version: number; waitingOn: unknown; note?: unknown }) {
+  if (a.version !== input.version) throw conflict();
+  const name = displayName(a);
+  const next = input.waitingOn === null || input.waitingOn === "" ? null : input.waitingOn;
+  if (next !== null && !isWaitingOn(next)) throw badRequest("Pick what they're waiting on: contact, documents or funder approval.");
+  if (!(await stillOpen(a))) throw badRequest(`${name}'s application is done: there's nothing to wait on.`);
+  if (next === a.waitingOn) return viewOf(a.id);
+  const note = text(input.note, 2000);
+  await prisma.$transaction(async (tx) => {
+    const saved = await tx.applicant.updateMany({
+      where: { id: a.id, version: input.version },
+      data: { waitingOn: next, waitingSince: next ? day(todayNY()) : null, updatedById: ctx.userId, version: { increment: 1 } },
+    });
+    if (!saved.count) throw conflict();
+    await tx.applicantStep.create({ data: trackStep(ctx, a, "waiting", next, note) });
+  });
+  await audit({
+    actor: ctx.actor,
+    action: "applicant.waiting",
+    siteId: a.siteId,
+    summary: next ? `Applicant ${name} at ${a.site.name} is waiting on ${waitingWords(next)}` : `Applicant ${name} at ${a.site.name} is no longer waiting on ${waitingWords(a.waitingOn ?? "")}`,
+    changes: { waitingOn: [a.waitingOn, next] },
+  });
+  return viewOf(a.id);
+}
+
+/** A day they can be due to move in: not long past, not more than a year ahead. */
+function plannedDay(raw: unknown): string {
+  if (typeof raw !== "string" || !/^\d{4}-\d{2}-\d{2}$/.test(raw) || Number.isNaN(day(raw).getTime())) throw badRequest("Planned move-in: pick a day.");
+  const today = todayNY();
+  if (raw < addDays(today, -30) || raw > addDays(today, 365)) throw badRequest("Planned move-in: pick a day within a year of today.");
+  return raw;
+}
+
+/** The day an accepted applicant is due to move in (PlanStreet's "Move-in scheduled"), or null to clear it. */
+export async function planMoveIn(ctx: Ctx, a: Applicant & { site: SiteRow }, input: { version: number; date: unknown }) {
+  if (a.version !== input.version) throw conflict();
+  const name = displayName(a);
+  if (a.stage !== "accepted") throw badRequest(`Accept ${name} first: a move-in is planned once they're on the roster.`);
+  if (!(await stillOpen(a))) throw badRequest(`${name} has moved in or left the roster.`);
+  const next = input.date === null || input.date === "" ? null : plannedDay(input.date);
+  const before = a.moveInPlanned ? ymd(a.moveInPlanned) : null;
+  if (next === before) return viewOf(a.id);
+  await prisma.$transaction(async (tx) => {
+    const saved = await tx.applicant.updateMany({
+      where: { id: a.id, version: input.version },
+      data: { moveInPlanned: next ? day(next) : null, updatedById: ctx.userId, version: { increment: 1 } },
+    });
+    if (!saved.count) throw conflict();
+    await tx.applicantStep.create({ data: trackStep(ctx, a, "plan", next) });
+  });
+  await audit({
+    actor: ctx.actor,
+    action: "applicant.move_in_planned",
+    tenantId: a.tenantId,
+    siteId: a.siteId,
+    summary: next ? `Planned ${name}'s move-in at ${a.site.name} for ${next}` : `Cleared ${name}'s planned move-in at ${a.site.name}`,
+    changes: { moveInPlanned: [before, next] },
+  });
+  return viewOf(a.id);
+}
+
 /** Who can work an applicant: the staff who can be a resident's case lead at that site. */
 export const applicantLeadChoices = (a: Pick<Applicant, "siteId">) => caseLeadChoices(a.siteId);
 
-/** The staff member working them, or null. When they move in, they become the resident's case lead. */
+/** The staff member working them, or null. On Accept they become the resident's case lead. */
 export async function setCaseLead(ctx: Ctx, a: Applicant & { site: SiteRow }, input: { version: number; caseLead: unknown }) {
   if (a.version !== input.version) throw conflict();
   const name = displayName(a);
@@ -1565,11 +1414,14 @@ function contactDay(raw: unknown): string {
   return v;
 }
 
-/** Log one try at reaching them: as many as it takes, each on its day. */
+/**
+ * Log one try at reaching them. stopWaiting: they were reached, so they're no
+ * longer waiting on contact (only when that's what they were waiting on).
+ */
 export async function logContact(
   ctx: Ctx,
   a: Applicant & { site: SiteRow },
-  input: { date?: unknown; method: unknown; result: unknown; note?: unknown }
+  input: { date?: unknown; method: unknown; result: unknown; note?: unknown; stopWaiting?: unknown }
 ) {
   const name = displayName(a);
   if (!(await stillOpen(a))) throw badRequest(`${name}'s application is done.`);
@@ -1577,15 +1429,26 @@ export async function logContact(
   if (typeof input.method !== "string" || !(CONTACT_METHODS as readonly string[]).includes(input.method)) throw badRequest("How: pick how you tried.");
   if (typeof input.result !== "string" || !(CONTACT_RESULTS as readonly string[]).includes(input.result)) throw badRequest("Result: pick what happened.");
   const note = text(input.note, 2000);
-  await prisma.applicantContact.create({
-    data: { applicantId: a.id, date: day(date), method: input.method, result: input.result, note, byId: ctx.userId, byName: ctx.byName },
+  const stop = input.stopWaiting === true && a.waitingOn === "contact";
+  await prisma.$transaction(async (tx) => {
+    await tx.applicantContact.create({
+      data: { applicantId: a.id, date: day(date), method: input.method as string, result: input.result as string, note, byId: ctx.userId, byName: ctx.byName },
+    });
+    if (stop) {
+      // Only if it's still contact they're waiting on: someone may have changed it meanwhile.
+      const saved = await tx.applicant.updateMany({
+        where: { id: a.id, waitingOn: "contact" },
+        data: { waitingOn: null, waitingSince: null, updatedById: ctx.userId, version: { increment: 1 } },
+      });
+      if (saved.count) await tx.applicantStep.create({ data: trackStep(ctx, a, "waiting", null, `${input.result} (${(input.method as string).toLowerCase()})`) });
+    }
   });
   await audit({
     actor: ctx.actor,
     action: "applicant.contact_logged",
     siteId: a.siteId,
     // The try, not the note: notes can say things about the person.
-    summary: `Logged a try at reaching applicant ${name} at ${a.site.name}: ${input.method}, ${input.result.toLowerCase()}`,
+    summary: `Logged a try at reaching applicant ${name} at ${a.site.name}: ${input.method}, ${(input.result as string).toLowerCase()}${stop ? "; no longer waiting on contact" : ""}`,
     changes: { date, method: input.method, result: input.result },
   });
   return viewOf(a.id);
@@ -1617,8 +1480,8 @@ const median = (xs: number[]) => {
 };
 
 /**
- * Open applicants by referral status at each site (anyone on the roster still
- * waiting to move in counts under Move-in scheduled), and how many days it took from referral to move-in for the people
+ * Open applicants by stage at each site (accepted ones waiting to move in
+ * included), and how many days it took from referral to move-in for the people
  * who moved in over the last twelve months.
  */
 export async function applicantReport(sites: SiteRow[]) {
@@ -1643,7 +1506,9 @@ export async function applicantReport(sites: SiteRow[]) {
   const firstIn = new Map<string, Date>();
   for (const s of stays) if (!firstIn.has(s.tenantId)) firstIn.set(s.tenantId, s.moveInDate);
 
-  const zero = () => Object.fromEntries(OPEN_STAGES.map((k) => [k, 0])) as Record<OpenStage, number>;
+  const keys = [...OPEN_STAGES, "waiting"] as const;
+  type Counts = Record<(typeof keys)[number], number>;
+  const zero = (): Counts => ({ referred: 0, eligibility_review: 0, eligible: 0, viewing_scheduled: 0, waiting: 0 });
   const perSite = new Map(ids.map((id) => [id, { counts: zero(), days: [] as number[] }]));
   const all: number[] = [];
   for (const r of rows) {
@@ -1656,7 +1521,7 @@ export async function applicantReport(sites: SiteRow[]) {
     if (!t) continue;
     if (!t.movedIn) {
       // Taken off the roster before moving in: neither waiting nor moved in.
-      if (t.status === "active") site.counts.move_in_scheduled++;
+      if (t.status === "active") site.counts.waiting++;
       continue;
     }
     const movedIn = firstIn.get(t.id) ?? t.moveInDate;
@@ -1670,12 +1535,12 @@ export async function applicantReport(sites: SiteRow[]) {
   }
   const bySite = sites.map((s) => {
     const x = perSite.get(s.id)!;
-    return { siteId: s.id, siteName: s.name, ...x.counts, open: OPEN_STAGES.reduce((n, k) => n + x.counts[k], 0), movedIn: x.days.length, medianDays: median(x.days) };
+    return { siteId: s.id, siteName: s.name, ...x.counts, open: keys.reduce((n, k) => n + x.counts[k], 0), movedIn: x.days.length, medianDays: median(x.days) };
   });
   return {
     from,
     to,
-    columns: OPEN_STAGES.map((k) => ({ key: k, label: STAGE_LABELS[k] })),
+    columns: keys.map((k) => ({ key: k, label: k === "waiting" ? "Waiting to move in" : STAGE_LABELS[k] })),
     bySite,
     open: bySite.reduce((n, s) => n + s.open, 0),
     referralToMoveIn: { count: all.length, medianDays: median(all) },

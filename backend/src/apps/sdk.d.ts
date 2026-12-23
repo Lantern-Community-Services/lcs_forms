@@ -1099,7 +1099,7 @@ declare module "@lcs/server" {
     name: string;
     site: { id: string; code: string; name: string };
     program: string | null;
-    /** referred, contacting, viewing_scheduled, pending_documents, pending_funder, move_in_scheduled, or accepted (on the roster, not moved in yet). */
+    /** referred, eligibility_review, eligible, viewing_scheduled or accepted. */
     stage: string;
     stageLabel: string;
     stageDate: string;

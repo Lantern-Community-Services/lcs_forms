@@ -11,6 +11,7 @@ import type {
   ClientFieldsMeta,
   ClientProfileResponse,
   IntakeFieldsMeta,
+  IntakeSection,
   ShelterIntakeResponse,
   ShelterIntakeSensitive,
 } from "./types";
@@ -152,6 +153,20 @@ export function useShelterIntakeSensitive(id: string | undefined, enabled: boole
 export function useIntakeFields(enabled = true) {
   // "2": the profile layout of Dec 2026 (roster fields, widths), so no device keeps drawing the old one.
   return useQuery({ queryKey: ["meta", "intake-fields", 2], queryFn: () => api.get<IntakeFieldsMeta>("/tenants/meta/intake-fields"), enabled, staleTime: Infinity });
+}
+
+/** Add resident at a supportive site with case management on: the client profile questions, the site's programs and staff. */
+export type ResidentFormMeta =
+  | { enabled: false }
+  | { enabled: true; canEditClient: boolean; form: IntakeSection[]; programs: string[]; staff: { id: string; name: string; title: string | null }[] };
+
+export function useResidentForm(site: string | undefined, enabled: boolean) {
+  return useQuery({
+    queryKey: ["roster", "resident-form", site],
+    queryFn: () => api.get<ResidentFormMeta>(`/tenants/meta/resident-form?site=${encodeURIComponent(site!)}`),
+    enabled: enabled && Boolean(site),
+    staleTime: 5 * 60_000,
+  });
 }
 
 export const intakeApi = {

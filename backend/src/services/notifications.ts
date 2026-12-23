@@ -88,13 +88,6 @@ export const NOTIFICATION_TYPES = {
     email: false,
     shownTo: (p) => p.includes("roster.edit") || p.includes("clients.view"),
   },
-  "calendar.reminder": {
-    label: "Calendar reminders",
-    description: "Dates you put on a form, such as a client's next appointment: the day before, and that day.",
-    inApp: true,
-    email: true,
-    shownTo: (p) => p.includes("calendar.view"),
-  },
   announcement: {
     label: "Announcements",
     description: "News from Lantern's admins, for everyone or for your role or site.",
