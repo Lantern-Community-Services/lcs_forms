@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from "react";
+import { setSiteLanguage } from "@/lib/i18n";
 
 /**
  * @lcs/sdk inside the sandboxed frame. Every call is a message to the host page
@@ -82,6 +83,14 @@ export function onHostMessage(data: { t: string; [k: string]: unknown }) {
     applyDevice(ctx.device);
     applyLanguage(ctx);
     ctxListeners.forEach((l) => l());
+  } else if (data.t === "siteWords") {
+    // The site's own words in the page's language, for the site's pieces the frame shows (charts, date
+    // ranges, dialogs: @/lib/i18n). Only for showing: nothing they translate is saved.
+    setSiteLanguage({ lang: String(data.lang || "en"), dir: data.dir === "rtl" ? "rtl" : "ltr", words: (data.words as Record<string, string> | undefined) ?? {} });
+    if (ctx) {
+      ctx = { ...ctx };
+      ctxListeners.forEach((l) => l());
+    }
   } else if (data.t === "event") {
     eventListeners.get(data.name as string)?.forEach((l) => l(data.payload));
   }
